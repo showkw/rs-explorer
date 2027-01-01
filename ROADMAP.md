@@ -29,9 +29,9 @@
 ## 二、导航栏、面包屑地址栏与路径解析 (Navigation & Address Bar)
 - [x] 后退 / 前进 / 向上（支持 `子目录 -> 父目录 -> 此电脑 -> 主文件夹`）/ 刷新（`F5`）与鼠标侧键 4/5 导航
 - [x] 可点击面包屑路径分段与一键进入地址编辑（`Ctrl+L` / `Alt+D`）
-- [x] 环境变量展开（`%USERPROFILE%`、`%APPDATA%`）、盘符补全、正反斜杠规范化、相对路径、引号路径与 UNC 网络路径
+- [x] 环境变量展开（`%USERPROFILE%`、`%APPDATA%`）、`~` 与 `file:///` 解码、盘符补全、正反斜杠规范化、相对路径、引号路径、UNC 网络路径，以及鼠标左键拖选/双击选词/三击全选/失焦退回面包屑
 - [x] 后退 / 前进历史下拉列表（右键后退/前进按钮展开并跳转）
-- [x] 地址栏直接输入命令启动（`cmd`、`wt`、`powershell`、`pwsh`）
+- [x] 地址栏原生命令与网址直达（`https://`/`www.*`/域名直开浏览器、`shell:`/`ms-settings:`、`cmd`/`wt`/`powershell`/`control`/`taskmgr`/`regedit`/`*.msc`/`*.cpl`，以及直接输入文件路径自动用默认程序打开）
 - [ ] 面包屑分隔箭头 `>` 点击展开同级子目录菜单
 - [ ] 地址栏输入路径实时自动补全下拉建议与最近访问地址下拉框
 
@@ -62,7 +62,7 @@
 
 ## 六、文件操作、剪贴板与撤销栈 (File Operations, Clipboard & Undo)
 - [x] 原生 5 项「新建」菜单（文件夹、快捷方式向导、BMP 图像、文本文档、压缩 ZIP 文件夹）与 `Ctrl+Shift+N`，**新建完成立即自动选中并触发原地重命名**
-- [x] 原地 `F2` 重命名（智能仅选不含扩展名的主文件名、完整 IME/UTF-8 边界安全、Windows 非法字符与保留设备名校验、`Tab`/`Shift+Tab` 连续重命名下一项）
+- [x] 原地 `F2` 重命名（智能仅选不含扩展名的主文件名、完整 IME/UTF-8 边界安全、鼠标拖选与点空白处失焦自动保存、删空/仅剩扩展名自动还原默认名、Windows 非法字符与保留设备名校验、`Tab`/`Shift+Tab` 连续重命名下一项）
 - [x] 系统剪贴板 `CF_HDROP` 互通（复制/剪切/粘贴）与「复制文件地址」
 - [x] 真实 Windows 回收站删除（`Delete`）与永久删除（`Shift+Delete`）
 - [x] 本地操作撤销/重做栈（`Ctrl+Z` / `Ctrl+Y`：重命名撤销/重做）
@@ -79,11 +79,11 @@
 - [ ] 只读穿透浏览压缩包（ZIP / 7z / TAR）如同普通文件夹
 - [ ] 独立 `shellguard` 沙箱子进程隔离高危第三方 Shell 缩略图与右键扩展
 
-## 八、极速搜索与筛选 (Everything-Class Search & Filtering)
+## 八、极速搜索与筛选 (Everything + Flow Launcher 超越级搜索)
 - [x] 普通目录、主文件夹与「此电脑」全覆盖实时筛选（支持中文拼音首字母与快捷清除/深度搜索按钮）
-- [x] 双引擎深度搜索：NTFS `$MFT`（`FSCTL_ENUM_USN_DATA`）紧凑 FRN 索引 + 零提权流式递归搜索（多词、`ext:`、`kind:`、`size:`、通配符与拼音首字母）
-- [ ] NTFS USN Journal 实时增量常驻维护全盘 `$MFT` 索引（含可选提权助手服务）与毫秒级全盘瞬时搜索
-- [ ] 更多高级搜索语法（`dm:today`、`path:`、布尔组合与正则）与搜索历史下拉
+- [x] 四层自动级联搜索引擎（零 UAC、零外部依赖）：NTFS `$MFT` + USN 增量（覆盖子目录） / 可选 Everything IPC / 内置纯 Rust 单区扁平内存池 + 3-Gram 倒排索引（热搜 `< 1 ms`，原子落盘快照 ~10 MB，LRU ≤2 盘） / 2–4 线程低优先级零分配优先扫描（冷搜首条 `4 ms` 直推并同步建索引与友好实时提示）
+- [x] Everything + Flow Launcher 高阶查询面板（`Ctrl+Shift+F` / `Ctrl+K`）：范围切换（当前目录/当前磁盘/全部磁盘）、一键类型/大小/时间筛选标签、完整语法（`ext:rs;md`、`!排除`、`a|b`、`"精确短语"`、`*`/`?`、`size:1mb..50mb`、`dm:today|thisweek|thismonth|thisyear`、`file:`/`folder:`、`path:`、`case:`、`regex:`）、Flow 模糊首字母相关性打分、结果行内联父目录路径与 `Ctrl+Enter` 直达所在目录
+- [ ] NTFS USN Journal 常驻可选提权助手服务与搜索历史下拉
 
 ## 九、预览窗格、详细信息窗格与状态栏 (Preview, Details Pane & Status Bar)
 - [x] 底部原生风格状态栏：项目计数、多选数量与总字节数、右下角「详细信息 / 大图标」原生视图快速切换按钮

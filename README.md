@@ -33,12 +33,14 @@
 | UI 主线程阻塞（枚举、COM、图标、慢速网络盘/U 盘） | **0 ms**（全后台线程 + 代际号瞬时取消） | 历史 COM/Shell 耦合易拖死整个窗口 |
 | 空闲 CPU 占用 | **0%**（`crossbeam_channel::Select::ready` 零轮询） | 后台外壳与 WinUI 叠加开销 |
 | 桌面端真实常驻内存（E2E 实测 Working Set） | **约 62–73 MB**（纯 D3D11 原生渲染，零 Electron/WebView） | 多进程 `explorer.exe` + XAML Islands |
-| 极速搜索 | 双引擎：NTFS `$MFT` 平坦 FRN 索引 + 零提权流式回退 | 依赖系统索引或缓慢递归遍历 |
+| 极速全盘搜索（`C:\` 零提权，未安装 Everything） | 首次冷搜首条命中 **4.00 ms**；3-Gram 索引热搜 **0.48 ms**（25 万项，磁盘快照仅 **10.99 MB**） | 依赖系统索引或缓慢递归卡顿 |
+| Everything 复合语法 / Flow 模糊首字母（25 万项） | `ext:rs !node_modules` **43.96 ms** / `wprof` **46.09 ms** | 不支持复合排除、范围与模糊首字母 |
 
-随时在你的本机一键复现基准测试：
+随时在你的本机一键复现基准测试（支持目录枚举、10 万项排序与全盘搜索实测）：
 
 ```powershell
 cargo run --release -p bench-probe -- --dir C:\Windows\System32 --synthetic 100000
+cargo run --release -p bench-probe -- --search C:\ .codex
 ```
 
 ## ✨ 特性
@@ -50,14 +52,14 @@ cargo run --release -p bench-probe -- --dir C:\Windows\System32 --synthetic 1000
 </tr>
 <tr>
 <td width="50%" valign="top"><b>全自绘双层 Windows 11 Fluent 右键菜单</b><br>一层菜单 0ms 瞬开，内置快捷操作条、打开/打开方式/以管理员运行/固定到快速访问/压缩为 ZIP/解压缩全部/复制路径/属性，并自动前置常用第三方应用扩展；「显示更多选项」在 GPUI 内完整渲染全部 Windows <code>IContextMenu</code> 扩展、真实图标与级联子菜单。</td>
-<td width="50%" valign="top"><b>融合 Everything 核心理念的双引擎搜索</b><br>普通目录、主文件夹与「此电脑」均支持零延迟实时筛选；按 <kbd>Enter</kbd> 触发深度搜索——有权限时自动调用 NTFS <code>$MFT</code>（<code>FSCTL_ENUM_USN_DATA</code> + <code>FSCTL_READ_USN_JOURNAL</code> 增量更新），普通权限/U 盘/网络盘无缝回退流式搜索。支持多词、<code>ext:</code>、<code>kind:</code>、<code>size:&gt;10MB</code> 与中文拼音首字母。</td>
+<td width="50%" valign="top"><b>超越 Everything + 融合 Flow Launcher 的四层极速搜索</b><br>内置纯 Rust <b>四层自动级联引擎</b>（无需管理员权限、无需安装第三方软件）：① NTFS <code>$MFT</code> + USN 增量；② 可选 Everything IPC 零提权直连；③ <b>内置扁平内存池 + 3-Gram 倒排索引</b>（单盘 ≤25 万常用项、仅占约 10 MB 磁盘且优先存放非 C 盘固定卷隐藏缓存目录，热搜 <b>&lt; 1 ms</b>，首次冷搜自动建索引并带友好实时提示）；④ 2–4 线程低优先级零分配优先扫描（首条 <b>4 ms</b> 直推）。附带独立可折叠<b>高阶查询面板</b>（<kbd>Ctrl+Shift+F</kbd>/<kbd>Ctrl+K</kbd>）：范围切换（当前目录/当前磁盘/全部磁盘）、一键类型/大小/时间标签、完整 Everything 语法（<code>ext:rs;md</code>、<code>!排除</code>、<code>a|b</code>、<code>size:1mb..50mb</code>、<code>dm:today</code>、<code>path:</code>、<code>regex:</code>）、Flow Launcher 智能模糊首字母排序、结果内联所在路径与 <kbd>Ctrl+Enter</kbd> 直达目录。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>完整导航、全虚拟化多视图与右侧窗格</b><br>一体化多标签页与标签右键菜单、可编辑面包屑（支持 <code>%ENV%</code> 与直输 <code>cmd</code>/<code>wt</code>/<code>pwsh</code> 启动）、可展开多级侧边栏树（主文件夹/图库/OneDrive/快速访问/此电脑/网络/Linux WSL）、全部 8 种全虚拟化 Windows 视图模式、项目复选框、列宽拖拽持久化、预览窗格（<kbd>Alt+P</kbd>）与详细信息窗格（<kbd>Alt+Shift+P</kbd>）。</td>
+<td width="50%" valign="top"><b>完整导航、全虚拟化多视图与原生预览窗格</b><br>一体化多标签页与标签右键菜单、原生可鼠标拖选编辑的地址栏（支持 <code>%ENV%</code> / <code>~</code> / <code>file:///</code>、直开网址 <code>https://</code> / <code>www.*</code>、<code>shell:</code> / <code>ms-settings:</code>、<code>cmd</code>/<code>wt</code>/<code>pwsh</code>/<code>control</code>/<code>*.msc</code> 与直接打开文件路径）、可展开多级侧边栏树（主文件夹/图库/OneDrive/快速访问/此电脑/网络/Linux WSL）、全部 8 种全虚拟化视图、项目复选框、列宽与预览窗格拖拽持久化、硬件级图片/视频/PDF 缩略图预览（含适应/1:1/缩放）与纯 Rust Markdown 富文本渲染（<kbd>Alt+P</kbd>/<kbd>Alt+Shift+P</kbd>）、选中压缩包顶栏自动呈现「全部解压缩」。</td>
 <td width="50%" valign="top"><b>可替换 JSON 皮肤与 7 语外置词典</b><br>默认原生 Windows 11 <code>MicaAlt</code> 材质（不破坏远程桌面与录屏）并自动跟随浅/深色；将 JSON 皮肤放入 <code>%APPDATA%\rs-explorer\themes\</code> 即可热加载。全部界面文案外置为 7 种独立 JSON 多语言词典，自动跟随 Windows 系统显示语言。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>原生文件操作与肌肉记忆</b><br>系统剪贴板 <code>CF_HDROP</code> 复制/剪切/粘贴互通、真实回收站与永久删除、5 项原生「新建」菜单（文件夹/快捷方式/BMP/文本文档/ZIP）且新建立即进入原地重命名、<kbd>F2</kbd> 智能仅选主文件名与 <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> 连续重命名、确认制本地撤销/重做（<kbd>Ctrl+Z</kbd>/<kbd>Ctrl+Y</kbd>）。</td>
+<td width="50%" valign="top"><b>原生文件操作与肌肉记忆</b><br>系统剪贴板 <code>CF_HDROP</code> 复制/剪切/粘贴互通、真实回收站与永久删除、5 项原生「新建」菜单（文件夹/快捷方式/BMP/文本文档/ZIP）且新建立即进入原地重命名、<kbd>F2</kbd> 智能仅选主文件名与 <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> 连续重命名、点空白处自动保存与清空还原默认名、鼠标拖选/双击选词/三击全选、确认制本地撤销/重做（<kbd>Ctrl+Z</kbd>/<kbd>Ctrl+Y</kbd>）。</td>
 <td width="50%" valign="top"><b>克制、抗崩与隐私优先</b><br>不劫持任务栏、不篡改文件关联；配置经 <code>.tmp</code> + <code>sync_all</code> + <code>.bak</code> 原子写入防蓝屏丢失；Release 保留 <code>panic = "unwind"</code> 单任务异常不拖垮主窗；零遥测、零追踪（<a href="PRIVACY.md">隐私政策</a>）。</td>
 </tr>
 </table>
@@ -85,8 +87,9 @@ cargo run --release -p bench-probe -- --dir C:\Windows\System32 --synthetic 1000
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>Ctrl</kbd>+<kbd>W</kbd> | 新建标签页 / 关闭当前标签页 |
 | <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | 下一个 / 上一个标签页 |
 | <kbd>Alt</kbd>+<kbd>Left</kbd> / <kbd>Alt</kbd>+<kbd>Right</kbd> / <kbd>Alt</kbd>+<kbd>Up</kbd> / <kbd>Backspace</kbd> | 后退 / 前进 / 返回上级目录 |
-| <kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>Alt</kbd>+<kbd>D</kbd> | 编辑地址栏（支持 `%ENV%` 展开与直输 `cmd`/`wt`/`pwsh`） |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd> | 聚焦实时筛选与深度搜索（`Enter` 深度搜索，`Esc` 退出） |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>Alt</kbd>+<kbd>D</kbd> | 编辑地址栏（支持鼠标拖选、`%ENV%`/`~`/`file:///`、直开网址、`shell:`/`ms-settings:` 与 `cmd`/`wt`/`pwsh`/`control`） |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> / <kbd>Ctrl</kbd>+<kbd>K</kbd> | 聚焦搜索框 / 展开收起 Everything + Flow 高阶查询面板（即输即搜，`Esc` 退出） |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | 在搜索结果中直接跳转到选中文件所在目录 |
 | <kbd>F5</kbd> / <kbd>Ctrl</kbd>+<kbd>R</kbd> | 刷新当前目录、侧边栏与皮肤列表 |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> / <kbd>F2</kbd> | 新建文件夹（自动进入重命名） / 原地重命名（支持 `Tab`/`Shift+Tab` 连续重命名） |
 | <kbd>Enter</kbd> | 进入文件夹或使用系统默认程序打开文件 |

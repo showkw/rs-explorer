@@ -9,7 +9,7 @@
 `rs-explorer` 在用户本机完成全部目录浏览、文件搜索（含 NTFS `$MFT` 与流式搜索）、图标提取、缩略图/文本预览、皮肤渲染与设置保存工作。
 
 - **零遥测与零追踪**：`rs-explorer` 不包含任何使用行为遥测、广告 SDK、设备指纹采集或自动崩溃上报。
-- **数据完全留在本机**：应用配置（`%APPDATA%\rs-explorer\config.json`）、自定义皮肤（`%APPDATA%\rs-explorer\themes\`）与收藏列表全部保存在本机，绝不自动上传您的文件名、目录路径、文件内容、账户名或使用历史。
+- **数据完全留在本机**：应用配置（`%APPDATA%\rs-explorer\config.json`）、自定义皮肤（`%APPDATA%\rs-explorer\themes\`）、本地极速搜索索引快照（优先存放在非 C 盘固定卷隐藏目录 `<Drive>:\.rs-explorer-cache\indexes\`，单盘环境回退 `%LOCALAPPDATA%\rs-explorer\indexes\`）与收藏列表全部保存在本机，绝不自动上传您的文件名、目录路径、文件内容、账户名或使用历史。
 - **只读继承 Windows 原生痕迹**：`rs-explorer` 仅在本地只读读取 Windows 资源管理器的公开设置、快速访问与最近使用记录用于还原熟悉体验，不篡改、不清空、不对外传输这些数据。
 
 ### 联网功能与用户控制
@@ -32,7 +32,7 @@
 `rs-explorer` performs all directory browsing, file search (including NTFS `$MFT` and streaming search), icon extraction, preview rendering, skin loading, and settings persistence strictly on your local machine.
 
 - **Zero Telemetry & Zero Tracking**: `rs-explorer` contains no usage analytics, advertising trackers, device fingerprinting, or automatic crash uploads.
-- **Local-Only Data**: Application settings (`%APPDATA%\rs-explorer\config.json`), custom skins (`%APPDATA%\rs-explorer\themes\`), and favorites stay strictly on your device. File names, directory paths, file contents, account names, and browsing history are never uploaded.
+- **Local-Only Data**: Application settings (`%APPDATA%\rs-explorer\config.json`), custom skins (`%APPDATA%\rs-explorer\themes\`), compact local search index snapshots (stored on a non-`C:` fixed drive at `<Drive>:\.rs-explorer-cache\indexes\` whenever available, falling back to `%LOCALAPPDATA%\rs-explorer\indexes\` on `C:`-only hosts), and favorites stay strictly on your device. File names, directory paths, file contents, account names, and browsing history are never uploaded.
 - **Read-Only Inheritance of Windows Preferences**: `rs-explorer` reads native Windows Explorer preferences, Quick Access items, and Recent files locally in read-only mode to preserve your familiar setup without altering or transmitting them.
 
 ### Network Features and Controls

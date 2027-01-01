@@ -203,6 +203,40 @@ pub fn render_toolbar(
                         })
                         .child(
                             div()
+                                .id("search-panel-toggle-btn")
+                                .w(px(22.0))
+                                .h(px(22.0))
+                                .rounded(px(4.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .font_family(icon_font.clone())
+                                .text_size(px(11.0))
+                                .bg(if app.search_panel_open {
+                                    theme.row_selected_bg
+                                } else {
+                                    ExplorerTheme::transparent()
+                                })
+                                .text_color(if app.search_panel_open {
+                                    theme.accent
+                                } else {
+                                    theme.text_muted
+                                })
+                                .hover(|st| st.bg(theme.row_hover_bg).text_color(theme.text_primary))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.search_panel_open = !this.search_panel_open;
+                                    if this.search_panel_open {
+                                        this.search_input
+                                            .update(cx, |f, cx| f.focus_and_select_all(window, cx));
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(fluent_icons::FILTER),
+                        )
+                        .child(
+                            div()
                                 .id("search-submit-btn")
                                 .w(px(22.0))
                                 .h(px(22.0))

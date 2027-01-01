@@ -88,6 +88,60 @@ pub fn open_path(hwnd_raw: isize, path: &Path) -> Result<(), ShellError> {
     Ok(())
 }
 
+/// Open a URL (`https://...`), Windows URI (`shell:...`, `ms-settings:...`), or command/applet
+/// via `ShellExecuteW` with an optional working directory (matching native Explorer address bar).
+#[cfg(windows)]
+pub fn open_target(
+    hwnd_raw: isize,
+    target: &str,
+    work_dir: Option<&Path>,
+) -> Result<(), ShellError> {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{PCWSTR, w};
+
+    let target_w: Vec<u16> = std::ffi::OsStr::new(target)
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    let dir_w: Option<Vec<u16>> = work_dir.map(to_utf16_nul);
+    let dir_ptr = dir_w
+        .as_ref()
+        .map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr()));
+    let hwnd = HWND(hwnd_raw as *mut c_void);
+
+    // SAFETY: `target_w` and optional `dir_w` are NUL-terminated UTF-16 buffers valid across call.
+    let res = unsafe {
+        ShellExecuteW(
+            Some(hwnd),
+            w!("open"),
+            PCWSTR(target_w.as_ptr()),
+            PCWSTR::null(),
+            dir_ptr,
+            SW_SHOWNORMAL,
+        )
+    };
+    if (res.0 as isize) <= 32 {
+        return Err(ShellError::Windows(format!(
+            "无法打开 '{target}' (code={})",
+            res.0 as isize
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn open_target(
+    _hwnd: isize,
+    _target: &str,
+    _work_dir: Option<&Path>,
+) -> Result<(), ShellError> {
+    Err(ShellError::Unsupported)
+}
+
 #[cfg(not(windows))]
 pub fn open_path(_hwnd_raw: isize, _path: &Path) -> Result<(), ShellError> {
     Ok(())

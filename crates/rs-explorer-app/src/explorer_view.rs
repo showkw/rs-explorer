@@ -12,7 +12,7 @@ use rs_explorer_core::entry::{DriveInfo, QuickAccessItem, RecentFileItem};
 use rs_explorer_core::fs_win::default_start_directory;
 use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::loader::DirectoryLoader;
-use rs_explorer_core::search::SearchEngine;
+use rs_explorer_core::search::{SearchEngine, SearchOptions, SearchScope};
 use rs_explorer_core::skin::{ThemeSkin, windows11_native_skin};
 use rs_explorer_core::watcher::DirectoryWatcher;
 use rs_explorer_core::win_profile::{OneDriveFolder, WslDistro};
@@ -22,14 +22,15 @@ use rs_explorer_view::{ExplorerWorkspace, TabLocation};
 use crate::actions::{
     CancelInlineEdit, CloseTab, CopySelected, CutSelected, DeleteSelected, FocusAddressBar,
     FocusSearch, GoBack, GoForward, GoUp, MoveDown, MoveUp, NewFolder, NewTab, NextTab,
-    OpenSelected, OpenTerminal, PasteFiles, PermanentDeleteSelected, PrevTab, RedoAction, Refresh,
-    SelectAll, SelectDown, SelectUp, ShowProperties, StartRename, ToggleDetailsPane, ToggleHidden,
-    TogglePreviewPane, UndoAction,
+    OpenContainingFolder, OpenSelected, OpenTerminal, PasteFiles, PermanentDeleteSelected, PrevTab,
+    RedoAction, Refresh, SelectAll, SelectDown, SelectUp, ShowProperties, StartRename,
+    ToggleDetailsPane, ToggleHidden, TogglePreviewPane, ToggleSearchPanel, UndoAction,
 };
 use crate::explorer_ops::undo_ops::UndoEntry;
 use crate::file_list::render_file_list;
 use crate::icon_cache::IconCache;
 use crate::input::TextField;
+use crate::search_ui::render_search_panel;
 use crate::sidebar::render_sidebar;
 use crate::statusbar::render_statusbar;
 use crate::theme::ExplorerTheme;
@@ -71,6 +72,11 @@ pub struct ExplorerApp {
     pub search_input: Entity<TextField>,
     pub rename_input: Entity<TextField>,
     pub editing_address: bool,
+    pub search_panel_open: bool,
+    pub search_scope: SearchScope,
+    pub search_options: SearchOptions,
+    pub indexed_entries_count: usize,
+    pub indexing_in_progress: bool,
     pub renaming_path: Option<PathBuf>,
     pub pending_rename_path: Option<PathBuf>,
     pub ready_rename_path: Option<PathBuf>,
@@ -232,6 +238,11 @@ impl ExplorerApp {
             search_input,
             rename_input,
             editing_address: false,
+            search_panel_open: false,
+            search_scope: SearchScope::CurrentDir,
+            search_options: SearchOptions::default(),
+            indexed_entries_count: 0,
+            indexing_in_progress: false,
             renaming_path: None,
             pending_rename_path: None,
             ready_rename_path: None,
@@ -447,6 +458,20 @@ impl Render for ExplorerApp {
                 this.search_input
                     .update(cx, |f, cx| f.focus_and_select_all(window, cx));
             }))
+            .on_action(cx.listener(|this, _: &ToggleSearchPanel, window, cx| {
+                this.dismiss_context_menu(cx);
+                this.search_panel_open = !this.search_panel_open;
+                if this.search_panel_open {
+                    this.search_input
+                        .update(cx, |f, cx| f.focus_and_select_all(window, cx));
+                } else {
+                    this.focus_list(window, cx);
+                }
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &OpenContainingFolder, window, cx| {
+                this.open_selected_containing_folder(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &CancelInlineEdit, window, cx| {
                 this.dismiss_context_menu(cx);
                 this.editing_address = false;
@@ -536,6 +561,10 @@ impl Render for ExplorerApp {
             }))
             .child(titlebar)
             .child(toolbar)
+            .when(
+                self.search_panel_open || self.workspace.active_tab().is_deep_search(),
+                |el| el.child(render_search_panel(self, &theme, cx)),
+            )
             .child(
                 div()
                     .flex_1()

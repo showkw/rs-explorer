@@ -127,11 +127,32 @@ impl ExplorerApp {
                                 tab_id,
                                 generation,
                                 elapsed_ms,
-                                used_mft,
+                                engine,
+                                indexed_entries,
                                 ..
                             } => {
+                                if indexed_entries > 0 {
+                                    self.indexed_entries_count = indexed_entries;
+                                }
                                 if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
-                                    tab.finish_load(generation, true, elapsed_ms, used_mft);
+                                    tab.finish_load_with_engine(
+                                        generation, true, elapsed_ms, engine,
+                                    );
+                                }
+                            }
+                            SearchEvent::IndexStatus {
+                                total_entries,
+                                indexing,
+                                ..
+                            } => {
+                                let was_indexing = self.indexing_in_progress;
+                                self.indexed_entries_count = total_entries;
+                                self.indexing_in_progress = indexing;
+                                if was_indexing && !indexing && total_entries > 0 {
+                                    self.toast_message = Some((
+                                        current_strings().search_index_ready.to_string(),
+                                        false,
+                                    ));
                                 }
                             }
                         }
@@ -355,6 +376,32 @@ impl ExplorerApp {
                         Some((current_strings().fallback_home_toast.to_string(), true));
                 } else if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
                     tab.fail_load(generation, false, message);
+                }
+            }
+            LoadEvent::OpenFileInstead {
+                tab_id,
+                generation,
+                path,
+            } => {
+                // Path entered/clicked is a regular file (e.g. `.zip`/`.txt`): launch via Windows
+                // Shell and cleanly return the tab to its previous location instead of erroring.
+                self.shell_worker
+                    .send(rs_explorer_shell::ShellRequest::Open { hwnd: 0, path });
+                if let Some(tab) = self.workspace.tab_by_id_mut(tab_id)
+                    && tab.active_generation == generation
+                {
+                    if let Some(prev) = tab.peek_back().cloned() {
+                        let next_gen = match prev {
+                            TabLocation::Directory(ref dir) => {
+                                self.loader.request_load(tab_id, dir.clone())
+                            }
+                            _ => 0,
+                        };
+                        tab.go_back_location(next_gen);
+                        self.pending_title_sync = true;
+                    } else {
+                        tab.is_loading = false;
+                    }
                 }
             }
             LoadEvent::DrivesUpdated(drives) => {

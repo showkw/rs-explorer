@@ -8,7 +8,7 @@
 ┌──────────────────────────────────────────────────────────────┐
 │                   rs-explorer-app (GPUI)                     │
 │  薄渲染壳：MicaAlt 窗口 / 嵌入原生图标 / 虚拟化列表与 8 视图  │
-│  全自绘双层右键 / 预览与详细信息窗格 / 键盘上下文隔离         │
+│  全自绘双层右键 / 预览与详细信息窗格 / 高阶搜索面板 / 键鼠隔离│
 └───────────────┬──────────────────────────────┬───────────────┘
                 │                              │
                 ▼                              ▼
@@ -26,7 +26,7 @@
 │  FindFirstFileExW(LARGE_FETCH) 流式枚举 / 代际取消加载器      │
 │  7 语外置 JSON i18n / 原生 Windows 配置·快速访问·WSL 只读继承 │
 │  ReadDirectoryChangesW 监听 / 自然排序 / 拼音 / 原子配置      │
-│  可替换 JSON 皮肤 / NTFS $MFT + 流式双引擎搜索               │
+│  可替换 JSON 皮肤 / 四层极速搜索（MFT + IPC + 3-Gram + 并行） │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -55,5 +55,10 @@
 - **全自绘双层 Windows 11 右键菜单与单真源几何（`menu_geom.rs`）**：第一层 Fluent 菜单 0ms 瞬开并前置高频第三方扩展；点击「显示更多选项」后在 GPUI 浮层内完整绘制所有 `IContextMenu` 项、真实图标与像素级对齐级联子菜单，强制保留上下安全边距避免触底裁切。
 - **原样继承用户原生 Windows 配置与痕迹 + 外置 7 语 JSON 词典**：只读查询 `HKCU\...\Explorer\Advanced`（含 `Hidden` 与 `ShowSuperHidden`）、Windows Shell `Quick Access`、`Recent`、OneDrive、WSL `Lxss` 注册表与 `desktop.ini` 本地化目录名；全部界面文案统一存放在 `crates/rs-explorer-core/locales/*.json`（7 种语言，经 `OnceLock` 零每帧分配加载），按 `GetUserDefaultUILanguage` / `RS_EXPLORER_LANG` 自动切换。
 - **键盘上下文隔离**：所有列表快捷键绑定于 `Explorer && !TextField`，保证搜索框、地址栏与原地重命名输入框完全不受列表快捷键劫持。
-- **Everything 风格双引擎搜索**：优先采用 NTFS `$MFT` (`FSCTL_QUERY_USN_JOURNAL` + `FSCTL_ENUM_USN_DATA`) 紧凑平坦 `(frn, parent_frn)` 内存索引按需重建路径，并基于 `(journal_id, next_usn)` 通过 `FSCTL_READ_USN_JOURNAL` 增量同步；无提权或非 NTFS 卷自动无缝降级为 `FindFirstFileExW(LARGE_FETCH)` 流式搜索，支持多词、`ext:`、`kind:`、`size:` 与中文拼音首字母。
+- **四层极速搜索架构（Everything + Flow Launcher 融合，零 UAC 零外部依赖）**：
+  1. **L1 NTFS `$MFT` + USN Journal**（`search_mft.rs`）：有卷读取权限时支持整盘与任意子目录增量检索。
+  2. **L2 Everything IPC**（`search/everything.rs`）：本机已运行 Everything 时零提权 `WM_COPYDATA` (`EVERYTHING_IPC_QUERY2`) 直连；未安装时 0.01ms 无感跳过。
+  3. **L3 纯 Rust 单区 UTF-8 扁平池 + 3-Gram 倒排索引**（`search/instant_index.rs` + `index_io.rs`）：单盘严格上限 25 万用户/应用项（跳过 `WinSxS`/浏览器缓存防内存与磁盘膨胀，单盘快照约 10 MB 且**优先存放在非 C 盘固定卷隐藏目录** `<Drive>:\.rs-explorer-cache\indexes\`，仅单盘主机回退 `%LOCALAPPDATA%`，支持 `RS_EXPLORER_INDEX_DIR` 覆盖，内存最多保留最近 2 盘 LRU），热搜 `< 1 ms` 且自带真实大小与修改时间支持秒查 `size:`/`dm:`，叠加 Flow Launcher 模糊首字母相关性打分。
+  4. **L4 2–4 线程 `THREAD_PRIORITY_BELOW_NORMAL` 零分配优先级扫描**（`search/walker.rs` + `walker_scan.rs`）：无 `desktop.ini` I/O，ASCII 栈小写匹配零堆分配，用户/浅层目录优先于 `WinSxS`/缓存，**首条命中 0ms 立即推送**，首次全盘扫完同步构建并原子落盘 L3 快照并给出友好实时进度提示。
+- **高阶搜索查询面板与原生输入体验**：`search_ui/mod.rs` 提供零显存额外占用的极薄纯平查询工作室面板（`Ctrl+Shift+F`/`Ctrl+K`），支持范围切换、模糊/路径/大小写/正则开关、一键类型/大小/时间标签及 `Ctrl+Enter` 直达父目录；`input/mod.rs` 支持鼠标左键拖选、双击选词、三击全选、失焦自动保存重命名（空/仅剩扩展名还原默认名）及地址栏直开网址、`shell:`/`ms-settings:` 与系统工具命令。
 - **零空转事件驱动主循环**：后台加载器、搜索器、目录监听与 COM STA 线程统一经 `crossbeam_channel::Select::ready()` 唤醒 UI，空闲时 0 轮询、0% CPU。

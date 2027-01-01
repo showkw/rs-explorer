@@ -33,7 +33,7 @@
 4. **零玩具代码与伪数据**
    - 严禁在正式代码路径留置 `todo!()`、`unimplemented!()`、`dbg!()`、空错误处理或硬编码假数据；所有错误须显式传播或记录日志并向用户可见反馈。
 5. **文档、代码、测试必须完全同步（Docs = Code = Tests 铁律）**
-   - 任何架构调整、功能增删、配置字段/皮肤 Schema 变更、快捷键、多语言键或搜索行为变化，必须在**同一次提交 / PR 中同步更新对应文档**（`README.md`、`docs/i18n/README.*.md`、`ARCHITECTURE.md`、`ROADMAP.md`、`CHANGELOG.md`、`AGENTS.md`）与自动化测试。
+   - 任何架构调整、功能增删、性能跑分更新、配置字段/皮肤 Schema 变更、快捷键、多语言键或搜索行为变化，**每次提交前必须逐一核查并同步更新对应文档**（`README.md`、`docs/i18n/README.*.md`、`ARCHITECTURE.md`、`ROADMAP.md`、`CHANGELOG.md`、`AGENTS.md`）与自动化测试，严禁只改代码不更新文档。
    - 增删或升级 Cargo 依赖后，必须运行 `pwsh -File scripts/notices.ps1`（或 Windows PowerShell 5.1 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/notices.ps1`）并同步提交 `THIRD-PARTY-NOTICES.txt`。
 6. **Codex 漏洞评审与 3 轮终审收敛铁律**
    - 每完成一个独立功能或阶段性里程碑，必须提交 **Codex** 进行深度防御性评审（并发安全、内存/句柄泄漏、Win32/COM 边界与安全隐患）。
@@ -53,7 +53,7 @@
 ## 3. Workspace 分层与依赖边界
 
 ```text
-crates/rs-explorer-core   → Win32 流式枚举 / 代际加载 / 监听 / 自然排序 / 拼音 / 7 语 JSON i18n / 原生 Windows 配置与快速访问·最近文件·WSL 只读继承 / 原子配置 / 可替换皮肤 / NTFS MFT 双引擎搜索（零 UI 依赖）
+crates/rs-explorer-core   → Win32 流式枚举 / 代际加载 / 监听 / 自然排序 / 拼音 / 7 语 JSON i18n / 原生 Windows 配置与快速访问·最近文件·WSL 只读继承 / 原子配置 / 可替换皮肤 / 四层极速搜索（NTFS $MFT + Everything IPC + 纯 Rust 3-Gram 索引 + 低优先级并行流式，零 UI 依赖）
 crates/rs-explorer-view   → 纯 Rust 无 UI 状态机：多标签 / 主文件夹·此电脑·网络·Linux 虚拟位置 / 导航历史 / 面包屑 / 过滤排序 / 多选 / 视图模式（零 GPUI 依赖）
 crates/rs-explorer-shell  → 专用 COM STA 线程：独立宿主窗原生右键解析与真图标提取 / 异步 `IconWorker` / 回收站 / 剪贴板 / 打开方式 / 压缩解压 / 属性 / 窗口图标（彻底隔离阻塞调用）
 crates/rs-explorer-app    → 极薄 GPUI D3D11 + DirectComposition 前端渲染壳（嵌入 `.ico` 资源、全自绘双层右键、多视图、预览/详情窗格）

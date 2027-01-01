@@ -6,6 +6,7 @@ mod explorer_view;
 mod file_list;
 mod icon_cache;
 mod input;
+mod search_ui;
 mod sidebar;
 mod statusbar;
 mod theme;

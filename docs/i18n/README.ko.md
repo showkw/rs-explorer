@@ -27,12 +27,13 @@
 | 10만 항목 자연 정렬 / 빠른 필터 | **200.4 ms** / **36.0 ms** | 수 초간 멈춤 또는 응답 없음 |
 | UI 메인 스레드 블로킹 (I/O, COM, 느린 SMB/USB) | **0 ms** (완전 백그라운드 + 세대 취소) | COM/Shell 결합으로 창 전체 멈춤 |
 | 유휴 CPU / 데스크톱 메모리 사용량 | **0%** / **약 62.6 MB** | 다중 프로세스 및 WinUI 오버헤드 |
+| `C:\` 무권한 고속 검색 (Everything 불필요) | 첫 냉검색 첫 결과 **4.00 ms** / 3-Gram 재검색 **0.48 ms** (10.99 MB) | 느린 시스템 색인·재귀 탐색 |
 
 ## ✨ 주요 기능
 
 - **절대 멈추지 않는 구조**: `FindFirstFileExW(FIND_FIRST_EX_LARGE_FETCH)`, `ReadDirectoryChangesW`, 전용 COM STA 워커, 탭별 원자적 세대 토큰 즉시 취소.
 - **Windows 11 1:1 재현 및 기존 설정 읽기 전용 유지**: 숨김 파일·확장자·즐겨찾기(빠른 액세스)·최근 파일·OneDrive·Linux (WSL)를 훼손 없이 그대로 계승. 8가지 보기 모드, 미리 보기/세부 정보 창, 2단 Fluent 컨텍스트 메뉴, 7개 언어 외부 JSON 사전 지원.
-- **Everything 스타일 듀얼 검색 엔진**: NTFS `$MFT` 플랫 FRN 인덱스 + 무권한 스트리밍 검색(`ext:`, `kind:`, `size:`, 와일드카드 지원).
+- **Everything + Flow Launcher 4단 초고속 검색 엔진**: NTFS `$MFT` + 선택적 Everything IPC + 내장 순수 Rust 3-Gram 역인덱스(`< 1 ms`) + 저우선순위 병렬 스캔; 고급 검색 패널(`Ctrl+Shift+F`/`Ctrl+K`)에서 `ext:`, `!제외`, `a|b`, `size:`, `dm:`, `path:`, `regex:`, Flow 퍼지 이니셜 점수 지원.
 - **교체 가능한 JSON 스킨 & 프라이버시 우선**: 네이티브 `MicaAlt`, 텔레메트리 제로([PRIVACY.md](../../PRIVACY.md)), [코드 서명 정책](../../docs/CODE_SIGNING.md), [업데이트 안내](../../docs/guide/settings/updates.md), [THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt).
 
 ## 🔧 빌드 및 테스트

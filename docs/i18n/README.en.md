@@ -33,12 +33,14 @@ Measured with the reproducible [`bench-probe`](../../tools/bench-probe) release 
 | UI main-thread blocking (I/O, COM, icons, slow SMB/USB) | **0 ms** (strictly off-UI-thread + generation cancel) | Coupled STA shell calls can stall the entire window |
 | Idle CPU usage | **0%** (`crossbeam_channel::Select::ready` event-driven) | Background shell & WinUI overhead |
 | Live desktop RAM footprint (working set) | **~62–73 MB** (pure native D3D11, zero Electron/WebView) | Multi-process `explorer.exe` + WinUI/XAML islands |
-| Instant search | Dual engine: NTFS `$MFT` flat FRN index + zero-elevation streaming fallback | Slow Windows Search indexer or sluggish recursive crawl |
+| Instant full-drive search (`C:\`, zero UAC, no Everything installed) | Cold first-hit **4.00 ms**; 3-Gram `InstantIndex` warm query **0.48 ms** (250k items, **10.99 MB** disk snapshot) | Slow Windows Search indexer or sluggish crawl |
+| Everything compound / Flow fuzzy query (250k items) | `ext:rs !node_modules` **43.96 ms** / `wprof` **46.09 ms** | No compound exclusion, range, or fuzzy acronym rank |
 
 Reproduce these numbers on your own machine anytime:
 
 ```powershell
 cargo run --release -p bench-probe -- --dir C:\Windows\System32 --synthetic 100000
+cargo run --release -p bench-probe -- --search C:\ .codex
 ```
 
 ## ✨ Features
@@ -50,10 +52,10 @@ cargo run --release -p bench-probe -- --dir C:\Windows\System32 --synthetic 1000
 </tr>
 <tr>
 <td width="50%" valign="top"><b>Custom Dual-Layer Win11 Fluent Context Menu</b><br>0ms Layer-1 Fluent menu with quick icon bar, Open / Open With / Run as Admin / Pin to Quick Access / Compress to ZIP / Extract All / Copy Path / Properties, plus promoted Windows &amp; third-party app extensions. "Show more options" renders full Win32 <code>IContextMenu</code> trees, real icons, and cascading submenus cleanly inside GPUI.</td>
-<td width="50%" valign="top"><b>Everything-Class Dual-Engine Search</b><br>Zero-latency live filtering in regular folders, Home, and This PC; press <kbd>Enter</kbd> for deep search via compact NTFS <code>$MFT</code> (<code>FSCTL_ENUM_USN_DATA</code> + incremental <code>FSCTL_READ_USN_JOURNAL</code>) or zero-elevation streaming recursion. Supports multi-term AND, <code>ext:</code>, <code>kind:</code>, <code>size:&gt;10MB</code>, wildcards, and Chinese Pinyin initials.</td>
+<td width="50%" valign="top"><b>4-Tier Everything + Flow Launcher Search Engine</b><br>Zero-UAC, zero-dependency cascade: (1) NTFS <code>$MFT</code> + USN Journal; (2) optional zero-UAC Everything IPC; (3) <b>built-in pure-Rust Flat-Arena + 3-Gram InstantIndex</b> (lean ≤250k user/app cap, ~10 MB snapshot stored on a non-<code>C:</code> fixed drive when available, <b>&lt; 1 ms</b> warm lookup with friendly first-time indexing notice); (4) 2–4 thread below-normal zero-alloc priority walker (<b>4 ms</b> cold first hit). Collapsible <b>Advanced Query Panel</b> (<kbd>Ctrl+Shift+F</kbd>/<kbd>Ctrl+K</kbd>) with scope pills, one-click type/size/date chips, full Everything syntax (<code>ext:rs;md</code>, <code>!not</code>, <code>a|b</code>, <code>size:1mb..50mb</code>, <code>dm:today</code>, <code>path:</code>, <code>regex:</code>), Flow fuzzy acronym scoring, inline parent paths, and <kbd>Ctrl+Enter</kbd> jump to folder.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Full Navigation, Virtualized Multi-View &amp; Side Panes</b><br>Multi-tab strip with tab context menu, editable breadcrumbs with <code>%ENV%</code> expansion &amp; direct command launch (<code>cmd</code> / <code>wt</code> / <code>pwsh</code>), expandable sidebar tree (Home / Gallery / OneDrive / Quick Access / This PC / Network / Linux WSL), all 8 virtualized Windows view modes, item checkboxes, draggable column widths, Preview Pane (<kbd>Alt+P</kbd>), and Details Pane (<kbd>Alt+Shift+P</kbd>).</td>
+<td width="50%" valign="top"><b>Full Navigation, Virtualized Multi-View &amp; Native Previews</b><br>Multi-tab strip, native drag-selectable address bar (<code>%ENV%</code>, <code>~</code>, <code>file:///</code>, direct URLs <code>https://</code>/<code>www.*</code>, <code>shell:</code>, <code>ms-settings:</code>, <code>cmd</code>/<code>wt</code>/<code>pwsh</code>/<code>control</code>/<code>*.msc</code>, and direct file launch), expandable sidebar tree (Home / Gallery / OneDrive / Quick Access / This PC / Network / Linux WSL), all 8 virtualized views, resizable Preview/Details pane with hardware-speed image/video/PDF thumbnails (Fit/1:1/zoom) &amp; pure-Rust Markdown rendering (<kbd>Alt+P</kbd>/<kbd>Alt+Shift+P</kbd>), and contextual toolbar <i>Extract all</i> on archives.</td>
 <td width="50%" valign="top"><b>Replaceable Skins &amp; 7-Language External JSON i18n</b><br>Ships with native Windows 11 <code>MicaAlt</code> DWM backdrop (screen-capture &amp; RDP friendly) and automatic Light/Dark theme sync. Drop custom JSON skins into <code>%APPDATA%\rs-explorer\themes\</code> to restyle live. UI text automatically follows Windows OS display language via 7 external JSON dictionaries.</td>
 </tr>
 <tr>
@@ -85,8 +87,9 @@ Download official portable Windows archives (`x64` & `ARM64`) and `SHA256SUMS.tx
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>Ctrl</kbd>+<kbd>W</kbd> | New tab / Close active tab |
 | <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | Next / Previous tab |
 | <kbd>Alt</kbd>+<kbd>Left</kbd> / <kbd>Alt</kbd>+<kbd>Right</kbd> / <kbd>Alt</kbd>+<kbd>Up</kbd> / <kbd>Backspace</kbd> | Back / Forward / Up one level |
-| <kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>Alt</kbd>+<kbd>D</kbd> | Edit address bar (supports `%ENV%` expansion & `cmd`/`wt`/`pwsh`) |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Focus live filter & deep search (`Enter` for `$MFT`/recursive search, `Esc` to exit) |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>Alt</kbd>+<kbd>D</kbd> | Edit address bar (mouse drag-select, `%ENV%`/`~`/`file:///`, URLs, `shell:`/`ms-settings:`, `cmd`/`wt`/`pwsh`/`control`) |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> / <kbd>Ctrl</kbd>+<kbd>K</kbd> | Focus search / Toggle Everything + Flow Advanced Search Panel (live as-you-type, `Esc` to exit) |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Jump directly to the selected search result's containing folder |
 | <kbd>F5</kbd> / <kbd>Ctrl</kbd>+<kbd>R</kbd> | Refresh active view, sidebar, and skins |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> / <kbd>F2</kbd> | New folder (auto inline rename) / Inline rename (`Tab`/`Shift+Tab` continuous rename) |
 | <kbd>Enter</kbd> | Open folder or launch file with default system handler |

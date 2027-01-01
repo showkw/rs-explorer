@@ -88,9 +88,34 @@ pub fn parent_directory(path: &Path) -> Option<PathBuf> {
 #[must_use]
 pub fn normalize_user_input(input: &str, current_dir: &Path) -> PathBuf {
     let expanded = expand_env_vars(input.trim());
-    let trimmed = expanded.trim().trim_matches('"');
+    let mut trimmed = expanded.trim().trim_matches('"').to_string();
     if trimmed.is_empty() {
         return current_dir.to_path_buf();
+    }
+
+    // Handle `file:///C:/Users/...` or `file://server/share/...` URIs.
+    if let Some(rest) = trimmed
+        .strip_prefix("file:///")
+        .or_else(|| trimmed.strip_prefix("FILE:///"))
+    {
+        trimmed = percent_decode_utf8(rest);
+    } else if let Some(rest) = trimmed
+        .strip_prefix("file://")
+        .or_else(|| trimmed.strip_prefix("FILE://"))
+    {
+        trimmed = format!(r"\\{}", percent_decode_utf8(rest));
+    }
+
+    // Expand leading `~` to `%USERPROFILE%`.
+    if (trimmed == "~" || trimmed.starts_with("~/") || trimmed.starts_with(r"~\"))
+        && let Ok(home) = std::env::var("USERPROFILE")
+    {
+        let tail = trimmed[1..].trim_start_matches(['/', '\\']);
+        trimmed = if tail.is_empty() {
+            home
+        } else {
+            format!(r"{home}\{tail}")
+        };
     }
 
     // Bare drive letter like `D:` -> `D:\`
@@ -105,6 +130,26 @@ pub fn normalize_user_input(input: &str, current_dir: &Path) -> PathBuf {
     } else {
         current_dir.join(candidate)
     }
+}
+
+fn percent_decode_utf8(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Ok(val) = u8::from_str_radix(hex, 16)
+        {
+            out.push(val);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Expand `%ENV_NAME%` tokens while preserving literal `%` characters when no matching variable

@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use rs_explorer_core::entry::FileEntry;
+use rs_explorer_core::search::SearchEngineKind;
 use rs_explorer_core::sort::{SortColumn, SortDirection, sort_entries};
 
 use crate::breadcrumb::parent_directory;
@@ -20,7 +21,11 @@ pub enum SelectionMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TabContentMode {
     Directory,
-    DeepSearch { query: String, used_mft: bool },
+    DeepSearch {
+        query: String,
+        used_mft: bool,
+        engine: SearchEngineKind,
+    },
 }
 
 /// Complete headless state machine for a single Explorer tab.
@@ -221,6 +226,7 @@ impl TabState {
         self.content_mode = TabContentMode::DeepSearch {
             query,
             used_mft: false,
+            engine: SearchEngineKind::ParallelStream,
         };
         self.reset_for_load(search_generation, true);
     }
@@ -262,19 +268,38 @@ impl TabState {
         elapsed_ms: u64,
         used_mft: bool,
     ) -> bool {
+        let engine = if used_mft {
+            SearchEngineKind::NtfsMft
+        } else {
+            SearchEngineKind::ParallelStream
+        };
+        self.finish_load_with_engine(generation, from_search, elapsed_ms, engine)
+    }
+
+    /// Mark load or deep search complete while preserving the exact [`SearchEngineKind`].
+    pub fn finish_load_with_engine(
+        &mut self,
+        generation: u64,
+        from_search: bool,
+        elapsed_ms: u64,
+        engine: SearchEngineKind,
+    ) -> bool {
         if generation != self.active_generation || from_search != self.is_deep_search() {
             return false;
         }
         if let TabContentMode::DeepSearch {
             used_mft: ref mut flag,
+            engine: ref mut eng,
             ..
         } = self.content_mode
         {
-            *flag = used_mft;
+            *flag = engine.is_indexed();
+            *eng = engine;
         }
         self.is_loading = false;
         self.last_elapsed_ms = Some(elapsed_ms);
-        self.rebuild_view(true);
+        // Preserve Flow Launcher relevance order when an indexed engine returns ranked hits.
+        self.rebuild_view(!from_search || !engine.is_indexed());
         true
     }
 

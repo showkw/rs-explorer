@@ -37,6 +37,11 @@ pub enum ShellRequest {
         hwnd: isize,
         path: PathBuf,
     },
+    OpenTarget {
+        hwnd: isize,
+        target: String,
+        work_dir: Option<PathBuf>,
+    },
     OpenWith {
         hwnd: isize,
         path: PathBuf,
@@ -269,6 +274,12 @@ fn run_sta_loop(
     drop(active_menu);
 }
 
+fn err_only(res: Result<(), crate::ShellError>) -> Option<ShellEvent> {
+    res.err().map(|e| ShellEvent::Error {
+        message: e.to_string(),
+    })
+}
+
 fn handle_request(
     req: ShellRequest,
     active_menu: &mut Option<(u64, NativeMenuSession)>,
@@ -276,36 +287,16 @@ fn handle_request(
     let s = rs_explorer_core::i18n::current_strings();
     match req {
         ShellRequest::Shutdown => None,
-        ShellRequest::Open { hwnd, path } => match open_path(hwnd, &path) {
-            Ok(()) => None,
-            Err(e) => Some(ShellEvent::Error {
-                message: e.to_string(),
-            }),
-        },
-        ShellRequest::OpenWith { hwnd, path } => match open_with_dialog(hwnd, &path) {
-            Ok(()) => None,
-            Err(e) => Some(ShellEvent::Error {
-                message: e.to_string(),
-            }),
-        },
-        ShellRequest::RunAsAdmin { hwnd, path } => match run_as_admin(hwnd, &path) {
-            Ok(()) => None,
-            Err(e) => Some(ShellEvent::Error {
-                message: e.to_string(),
-            }),
-        },
-        ShellRequest::ShowProperties { hwnd, path } => match show_properties(hwnd, &path) {
-            Ok(()) => None,
-            Err(e) => Some(ShellEvent::Error {
-                message: e.to_string(),
-            }),
-        },
-        ShellRequest::OpenTerminal { dir } => match open_in_terminal(&dir) {
-            Ok(()) => None,
-            Err(e) => Some(ShellEvent::Error {
-                message: e.to_string(),
-            }),
-        },
+        ShellRequest::Open { hwnd, path } => err_only(open_path(hwnd, &path)),
+        ShellRequest::OpenTarget {
+            hwnd,
+            target,
+            work_dir,
+        } => err_only(crate::ops::open_target(hwnd, &target, work_dir.as_deref())),
+        ShellRequest::OpenWith { hwnd, path } => err_only(open_with_dialog(hwnd, &path)),
+        ShellRequest::RunAsAdmin { hwnd, path } => err_only(run_as_admin(hwnd, &path)),
+        ShellRequest::ShowProperties { hwnd, path } => err_only(show_properties(hwnd, &path)),
+        ShellRequest::OpenTerminal { dir } => err_only(open_in_terminal(&dir)),
         ShellRequest::OpenNewWindow { exe, dir } => match Command::new(&exe)
             .arg(&dir)
             .stdin(Stdio::null())

@@ -1,6 +1,8 @@
+mod address_parse;
 mod events;
 mod input_ops;
 mod menu_ops;
+mod preview_ops;
 pub mod undo_ops;
 
 use std::path::PathBuf;
@@ -107,10 +109,12 @@ impl ExplorerApp {
         let tab_id = self.workspace.active_tab().id;
         let root = self.workspace.active_tab().current_path.clone();
         self.loader.cancel_tab(tab_id);
-        let search_gen = self.search_engine.start_search_with_visibility(
+        let search_gen = self.search_engine.start_advanced_search(
             tab_id,
             root.clone(),
+            self.search_scope,
             trimmed,
+            self.search_options,
             5_000,
             self.workspace.show_hidden,
             self.workspace.show_super_hidden,
@@ -121,6 +125,60 @@ impl ExplorerApp {
         }
         tab.begin_deep_search(trimmed.to_string(), search_gen);
         cx.notify();
+    }
+
+    pub fn rerun_active_search(&mut self, cx: &mut Context<Self>) {
+        let q = self.search_input.read(cx).text();
+        if !q.trim().is_empty() {
+            self.start_deep_search(&q, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_search_token(
+        &mut self,
+        token: &str,
+        group_prefixes: &[&str],
+        cx: &mut Context<Self>,
+    ) {
+        let cur = self.search_input.read(cx).text();
+        let next = crate::search_ui::apply_token_toggle(&cur, token, group_prefixes);
+        self.search_input
+            .update(cx, |f, cx| f.set_text(next.clone(), None, cx));
+        if next.trim().is_empty() {
+            self.exit_deep_search(cx);
+        } else {
+            self.start_deep_search(&next, cx);
+        }
+    }
+
+    pub fn rebuild_current_drive_index(&mut self, cx: &mut Context<Self>) {
+        let drives = match self.search_scope {
+            rs_explorer_core::search::SearchScope::AllDrives => Vec::new(),
+            _ => {
+                let p = self.workspace.active_tab().current_path.to_string_lossy();
+                let b = p.as_bytes();
+                if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+                    vec![(b[0] as char).to_ascii_uppercase()]
+                } else {
+                    Vec::new()
+                }
+            }
+        };
+        self.indexing_in_progress = true;
+        self.search_engine.rebuild_index_for_drives(drives);
+        cx.notify();
+    }
+
+    pub fn open_selected_containing_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(entry) = self.workspace.active_tab().focused_entry().cloned() else {
+            return;
+        };
+        if let Some(parent) = entry.path.parent().map(PathBuf::from) {
+            self.search_panel_open = false;
+            self.navigate_active_tab(parent, window, cx);
+        }
     }
 
     pub fn exit_deep_search(&mut self, cx: &mut Context<Self>) {

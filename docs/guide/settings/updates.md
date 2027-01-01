@@ -39,7 +39,7 @@
 2. **SHA-256 完整性校验**：下载完成后比对发布清单及 `SHA256SUMS.txt` 中的哈希值；支持 HTTP Range 断点续传，若远端文件变更或分段不匹配则丢弃旧分片重新完整下载。
 3. **密码学签名与 Authenticode 校验**：
    - 更新清单与更新说明须通过内置公钥签名校验（防镜像或代理篡改）。
-   - 官方发布二进制接入开源免费代码签名后（见 [docs/CODE_SIGNING.md](../CODE_SIGNING.md)），安装前同步核验 Windows Authenticode 签名链与时间戳。
+   - 官方发布二进制接入开源免费代码签名后（见 [docs/CODE_SIGNING.md](../../CODE_SIGNING.md)），安装前同步核验 Windows Authenticode 签名链与时间戳。
 4. **占用检测与可重试**：若 `rs-explorer.exe` 正被其他进程锁定，更新流程清晰报告错误码与日志路径，允许用户关闭占用后重试或安全取消保留旧版。
 
 ## 4. 升级、降级与用户数据安全

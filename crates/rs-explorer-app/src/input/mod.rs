@@ -1,15 +1,20 @@
 mod element;
+mod helpers;
 
 use std::ops::Range;
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, EventEmitter,
-    FocusHandle, Focusable, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, Pixels,
-    Point, Render, ShapedLine, SharedString, UTF16Selection, Window, div, point, prelude::*, px,
+    FocusHandle, Focusable, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ShapedLine, SharedString, UTF16Selection,
+    Window, div, point, prelude::*, px,
 };
-use unicode_segmentation::UnicodeSegmentation;
 
 use self::element::TextFieldElement;
+use self::helpers::{
+    clamp_boundary as clamp_b, clamp_range as clamp_r, next_grapheme, next_word_boundary,
+    offset_from_utf16 as from_u16, offset_to_utf16 as to_u16, prev_grapheme, prev_word_boundary,
+};
 
 /// Events emitted by [`TextField`] to parent views.
 #[derive(Debug, Clone)]
@@ -27,6 +32,8 @@ pub struct TextField {
     pub(super) content: SharedString,
     pub(super) placeholder: SharedString,
     pub(super) selected_range: Range<usize>,
+    pub(super) selection_anchor: usize,
+    pub(super) is_selecting: bool,
     pub(super) marked_range: Option<Range<usize>>,
     pub(super) last_layout: Option<ShapedLine>,
     pub(super) last_bounds: Option<Bounds<Pixels>>,
@@ -59,6 +66,8 @@ impl TextField {
             content: SharedString::default(),
             placeholder: placeholder.into(),
             selected_range: 0..0,
+            selection_anchor: 0,
+            is_selecting: false,
             marked_range: None,
             last_layout: None,
             last_bounds: None,
@@ -118,11 +127,15 @@ impl TextField {
             Some(r) => self.clamp_range(r),
             None => len..len,
         };
+        self.selection_anchor = self.selected_range.start;
+        self.is_selecting = false;
         cx.notify();
     }
 
     pub fn focus_and_select_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.selected_range = 0..self.content.len();
+        self.selection_anchor = 0;
+        self.is_selecting = false;
         self.focus_handle.focus(window, cx);
         cx.notify();
     }
@@ -134,22 +147,18 @@ impl TextField {
         cx: &mut Context<Self>,
     ) {
         self.selected_range = self.clamp_range(range);
+        self.selection_anchor = self.selected_range.start;
+        self.is_selecting = false;
         self.focus_handle.focus(window, cx);
         cx.notify();
     }
 
     pub(super) fn clamp_boundary(&self, offset: usize) -> usize {
-        let mut idx = offset.min(self.content.len());
-        while idx > 0 && !self.content.is_char_boundary(idx) {
-            idx -= 1;
-        }
-        idx
+        clamp_b(&self.content, offset)
     }
 
     pub(super) fn clamp_range(&self, range: Range<usize>) -> Range<usize> {
-        let a = self.clamp_boundary(range.start);
-        let b = self.clamp_boundary(range.end);
-        if a <= b { a..b } else { b..a }
+        clamp_r(&self.content, range)
     }
 
     fn handle_key_down(
@@ -162,7 +171,7 @@ impl TextField {
         let (ctrl, shift) = (ks.modifiers.control, ks.modifiers.shift);
 
         match ks.key.as_str() {
-            "enter" => cx.emit(TextFieldEvent::Submit(self.content.to_string())),
+            "enter" | "numpadenter" => cx.emit(TextFieldEvent::Submit(self.content.to_string())),
             "escape" => cx.emit(TextFieldEvent::Cancel),
             "tab" => {
                 if shift {
@@ -173,7 +182,11 @@ impl TextField {
             }
             "backspace" => {
                 if self.selected_range.is_empty() {
-                    let prev = self.prev_boundary(self.selected_range.start);
+                    let prev = if ctrl {
+                        self.prev_word_boundary(self.selected_range.start)
+                    } else {
+                        self.prev_boundary(self.selected_range.start)
+                    };
                     self.selected_range = prev..self.selected_range.start;
                 }
                 self.replace_text_in_range(None, "", window, cx);
@@ -186,45 +199,40 @@ impl TextField {
                 self.replace_text_in_range(None, "", window, cx);
             }
             "left" => {
-                self.selected_range = if shift {
-                    self.prev_boundary(self.selected_range.start)..self.selected_range.end
-                } else if self.selected_range.is_empty() {
-                    let p = self.prev_boundary(self.selected_range.start);
-                    p..p
+                let active = self.active_cursor();
+                let next_pos = if ctrl {
+                    self.prev_word_boundary(active)
+                } else if !shift && !self.selected_range.is_empty() {
+                    self.selected_range.start
                 } else {
-                    self.selected_range.start..self.selected_range.start
+                    self.prev_boundary(active)
                 };
+                self.set_cursor_or_extend(next_pos, shift);
                 cx.notify();
             }
             "right" => {
-                self.selected_range = if shift {
-                    self.selected_range.start..self.next_boundary(self.selected_range.end)
-                } else if self.selected_range.is_empty() {
-                    let n = self.next_boundary(self.selected_range.end);
-                    n..n
+                let active = self.active_cursor();
+                let next_pos = if ctrl {
+                    self.next_word_boundary(active)
+                } else if !shift && !self.selected_range.is_empty() {
+                    self.selected_range.end
                 } else {
-                    self.selected_range.end..self.selected_range.end
+                    self.next_boundary(active)
                 };
+                self.set_cursor_or_extend(next_pos, shift);
                 cx.notify();
             }
             "home" => {
-                self.selected_range = if shift {
-                    0..self.selected_range.end
-                } else {
-                    0..0
-                };
+                self.set_cursor_or_extend(0, shift);
                 cx.notify();
             }
             "end" => {
                 let len = self.content.len();
-                self.selected_range = if shift {
-                    self.selected_range.start..len
-                } else {
-                    len..len
-                };
+                self.set_cursor_or_extend(len, shift);
                 cx.notify();
             }
             "a" if ctrl => {
+                self.selection_anchor = 0;
                 self.selected_range = 0..self.content.len();
                 cx.notify();
             }
@@ -258,42 +266,19 @@ impl TextField {
     }
 
     fn prev_boundary(&self, offset: usize) -> usize {
-        self.content
-            .grapheme_indices(true)
-            .rev()
-            .find_map(|(idx, _)| (idx < offset).then_some(idx))
-            .unwrap_or(0)
+        prev_grapheme(&self.content, offset)
     }
 
     fn next_boundary(&self, offset: usize) -> usize {
-        self.content
-            .grapheme_indices(true)
-            .find_map(|(idx, _)| (idx > offset).then_some(idx))
-            .unwrap_or(self.content.len())
+        next_grapheme(&self.content, offset)
     }
 
     fn offset_from_utf16(&self, offset: usize) -> usize {
-        let (mut utf8, mut utf16) = (0usize, 0usize);
-        for ch in self.content.chars() {
-            if utf16 >= offset {
-                break;
-            }
-            utf16 += ch.len_utf16();
-            utf8 += ch.len_utf8();
-        }
-        utf8
+        from_u16(&self.content, offset)
     }
 
     fn offset_to_utf16(&self, offset: usize) -> usize {
-        let (mut utf8, mut utf16) = (0usize, 0usize);
-        for ch in self.content.chars() {
-            if utf8 >= offset {
-                break;
-            }
-            utf16 += ch.len_utf16();
-            utf8 += ch.len_utf8();
-        }
-        utf16
+        to_u16(&self.content, offset)
     }
 
     fn range_from_utf16(&self, r: &Range<usize>) -> Range<usize> {
@@ -304,6 +289,43 @@ impl TextField {
         self.offset_to_utf16(r.start)..self.offset_to_utf16(r.end)
     }
 
+    fn active_cursor(&self) -> usize {
+        if self.selected_range.start == self.selection_anchor {
+            self.selected_range.end
+        } else {
+            self.selected_range.start
+        }
+    }
+
+    fn set_cursor_or_extend(&mut self, pos: usize, extend: bool) {
+        let p = self.clamp_boundary(pos);
+        if extend {
+            let a = self.clamp_boundary(self.selection_anchor);
+            self.selected_range = if p >= a { a..p } else { p..a };
+        } else {
+            self.selection_anchor = p;
+            self.selected_range = p..p;
+        }
+    }
+
+    fn prev_word_boundary(&self, offset: usize) -> usize {
+        prev_word_boundary(&self.content, offset)
+    }
+
+    fn next_word_boundary(&self, offset: usize) -> usize {
+        next_word_boundary(&self.content, offset)
+    }
+
+    fn index_for_mouse_x(&self, x: Pixels) -> usize {
+        let (Some(bounds), Some(layout)) = (self.last_bounds, self.last_layout.as_ref()) else {
+            return self.content.len();
+        };
+        if x <= bounds.left() {
+            return 0;
+        }
+        self.clamp_boundary(layout.closest_index_for_x(x - bounds.left()))
+    }
+
     fn on_mouse_down(
         &mut self,
         event: &MouseDownEvent,
@@ -312,19 +334,61 @@ impl TextField {
     ) {
         self.focus_handle.focus(window, cx);
         if self.content.is_empty() {
-            // `last_layout` holds the shaped placeholder when empty; never index into it.
             self.selected_range = 0..0;
-        } else if event.click_count >= 2 {
+            self.selection_anchor = 0;
+            self.is_selecting = false;
+        } else if event.click_count >= 3 {
+            self.selection_anchor = 0;
             self.selected_range = 0..self.content.len();
-        } else if let Some(bounds) = self.last_bounds
-            && let Some(layout) = self.last_layout.as_ref()
-        {
-            let raw = layout.closest_index_for_x(event.position.x - bounds.left());
-            let idx = self.clamp_boundary(raw);
-            self.selected_range = idx..idx;
+            self.is_selecting = false;
+        } else if event.click_count == 2 {
+            let idx = self.index_for_mouse_x(event.position.x);
+            let start = self.prev_word_boundary(idx);
+            let end = self.next_word_boundary(idx);
+            self.selection_anchor = start;
+            self.selected_range = start..end;
+            self.is_selecting = false;
+        } else {
+            let idx = self.index_for_mouse_x(event.position.x);
+            if event.modifiers.shift {
+                self.set_cursor_or_extend(idx, true);
+            } else {
+                self.selection_anchor = idx;
+                self.selected_range = idx..idx;
+            }
+            self.is_selecting = true;
         }
         cx.notify();
         cx.stop_propagation();
+    }
+
+    fn on_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_selecting {
+            return;
+        }
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.is_selecting = false;
+            return;
+        }
+        if !self.content.is_empty() {
+            let idx = self.index_for_mouse_x(event.position.x);
+            self.set_cursor_or_extend(idx, true);
+            cx.notify();
+        }
+    }
+
+    fn on_mouse_up(
+        &mut self,
+        _event: &MouseUpEvent,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) {
+        self.is_selecting = false;
     }
 }
 
@@ -410,6 +474,7 @@ impl EntityInputHandler for TextField {
         let cursor = range.start + new_text.len();
         self.content = updated.clone().into();
         self.selected_range = cursor..cursor;
+        self.selection_anchor = cursor;
         self.marked_range = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.emit(TextFieldEvent::Changed(updated));
@@ -523,6 +588,9 @@ impl Render for TextField {
             .overflow_hidden()
             .on_key_down(cx.listener(Self::handle_key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .child(TextFieldElement { input: cx.entity() })
     }
 }

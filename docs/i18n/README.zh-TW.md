@@ -27,12 +27,13 @@
 | 10 萬項自然排序 / 拼音首字母篩選 | **200.4 ms** / **36.0 ms** | 明顯停頓或無回應 |
 | UI 主執行緒阻塞（I/O、COM、慢速網路磁碟） | **0 ms**（全背景 + 代際號取消） | COM/Shell 耦合易卡死視窗 |
 | 閒置 CPU / 桌面工作集記憶體 | **0%** / **約 62.6 MB** | 多程序與 XAML Islands 開銷 |
+| `C:\` 零提權極速搜尋（無需 Everything） | 首次冷搜首條 **4.00 ms** / 3-Gram 熱搜 **0.48 ms**（快照 10.99 MB） | 依賴系統索引或緩慢遍歷 |
 
 ## ✨ 核心特色
 
 - **永不卡死**：`FindFirstFileExW(FIND_FIRST_EX_LARGE_FETCH)` 串流列舉、`ReadDirectoryChangesW` 監聽、專用 COM STA 執行緒與按分頁原子代際號瞬間取消。
 - **1:1 還原 Windows 11 與唯讀繼承**：完整繼承隱藏檔、受保護系統檔、副檔名顯示、緊湊模式、快速存取、最近檔案、OneDrive 與 Linux (WSL)；支援 8 種檢視模式、預覽/詳細資料窗格、全自繪雙層右鍵選單與外部 7 語 JSON 詞典。
-- **雙引擎極速搜尋**：NTFS `$MFT` 平坦 FRN 索引 + 零提權串流遞迴，支援 `ext:`、`kind:`、`size:`、萬用字元與拼音首字母。
+- **超越 Everything + 融合 Flow Launcher 的四層搜尋**：NTFS `$MFT` + 可選 Everything IPC + 內建純 Rust 扁平 3-Gram 索引（熱搜 `< 1 ms`）+ 低優先級併發串流（冷搜首條 4 ms）；附高階查詢面板（`Ctrl+Shift+F`/`Ctrl+K`），完整支援 `ext:`、`!排除`、`a|b`、`size:`、`dm:`、`path:`、`regex:` 與 Flow 模糊首字母排序。
 - **可替換 JSON 皮膚與隱私優先**：原生 `MicaAlt` 材質、零遙測（[PRIVACY.md](../../PRIVACY.md)）、[程式碼簽章策略](../../docs/CODE_SIGNING.md)、[更新說明](../../docs/guide/settings/updates.md) 與完整第三方聲明（[THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt)）。
 
 ## 🔧 建置與測試

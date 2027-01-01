@@ -1,14 +1,16 @@
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rs_explorer_core::entry::{EntryAttributes, FileEntry, FileKind};
 use rs_explorer_core::fs_win::stream_directory_entries;
+use rs_explorer_core::search::{SearchEngine, SearchEvent};
 use rs_explorer_core::sort::{SortColumn, SortDirection, sort_entries};
 use rs_explorer_view::TabState;
 
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut target_dir: Option<PathBuf> = None;
+    let mut search_spec: Option<(PathBuf, String)> = None;
     let mut synthetic_count: usize = 100_000;
 
     while let Some(arg) = args.next() {
@@ -16,6 +18,11 @@ fn main() {
             "--dir" => {
                 if let Some(p) = args.next() {
                     target_dir = Some(PathBuf::from(p));
+                }
+            }
+            "--search" => {
+                if let (Some(p), Some(q)) = (args.next(), args.next()) {
+                    search_spec = Some((PathBuf::from(p), q));
                 }
             }
             "--synthetic" => {
@@ -30,6 +37,83 @@ fn main() {
     }
 
     println!("=== rs-explorer bench-probe ===");
+
+    if let Some((root, query)) = search_spec {
+        let engine = SearchEngine::spawn();
+        let start = Instant::now();
+        let gen_id = engine.start_search(1, root.clone(), &query, 5_000);
+        let mut first_hit_ms: Option<f64> = None;
+        let mut total_hits = 0usize;
+        let mut final_engine = String::new();
+        let mut indexed = 0usize;
+        while let Ok(evt) = engine.receiver().recv_timeout(Duration::from_secs(60)) {
+            match evt {
+                SearchEvent::Batch {
+                    generation,
+                    entries,
+                    ..
+                } if generation == gen_id => {
+                    if first_hit_ms.is_none() && !entries.is_empty() {
+                        first_hit_ms = Some(start.elapsed().as_secs_f64() * 1000.0);
+                    }
+                    total_hits += entries.len();
+                }
+                SearchEvent::Finished {
+                    generation,
+                    engine: eng,
+                    indexed_entries,
+                    ..
+                } if generation == gen_id => {
+                    final_engine = format!("{eng:?}");
+                    indexed = indexed_entries;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        println!(
+            "[search-cold] root={} query={} engine={} first_hit={:.2}ms total={:.2}ms hits={} indexed={}",
+            root.display(),
+            query,
+            final_engine,
+            first_hit_ms.unwrap_or(-1.0),
+            start.elapsed().as_secs_f64() * 1000.0,
+            total_hits,
+            indexed
+        );
+
+        let warm_start = Instant::now();
+        let gen2 = engine.start_search(1, root.clone(), &query, 5_000);
+        let mut warm_hits = 0usize;
+        let mut warm_engine = String::new();
+        while let Ok(evt) = engine.receiver().recv_timeout(Duration::from_secs(30)) {
+            match evt {
+                SearchEvent::Batch {
+                    generation,
+                    entries,
+                    ..
+                } if generation == gen2 => warm_hits += entries.len(),
+                SearchEvent::Finished {
+                    generation,
+                    engine: eng,
+                    ..
+                } if generation == gen2 => {
+                    warm_engine = format!("{eng:?}");
+                    break;
+                }
+                _ => {}
+            }
+        }
+        println!(
+            "[search-warm] root={} query={} engine={} elapsed={:.2}ms hits={}",
+            root.display(),
+            query,
+            warm_engine,
+            warm_start.elapsed().as_secs_f64() * 1000.0,
+            warm_hits
+        );
+        return;
+    }
 
     // 1. Real Win32 directory streaming enumeration benchmark (if requested).
     if let Some(dir) = target_dir {

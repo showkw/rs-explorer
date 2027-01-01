@@ -50,6 +50,13 @@ pub enum LoadEvent {
         path: PathBuf,
         message: String,
     },
+    /// Target path entered or clicked turned out to be an existing file (e.g. `.zip`/`.txt`),
+    /// detected off the UI thread so the shell opens it instead of showing "Invalid directory".
+    OpenFileInstead {
+        tab_id: u64,
+        generation: u64,
+        path: PathBuf,
+    },
     DrivesUpdated(Vec<DriveInfo>),
     QuickAccessUpdated(Vec<QuickAccessItem>),
     RecentFilesUpdated(Vec<RecentFileItem>),
@@ -403,12 +410,20 @@ fn run_load_dir(
             });
         }
         Err(err) => {
-            let _ = event_tx.send(LoadEvent::Failed {
-                tab_id,
-                generation,
-                path,
-                message: err.to_string(),
-            });
+            if path.is_file() {
+                let _ = event_tx.send(LoadEvent::OpenFileInstead {
+                    tab_id,
+                    generation,
+                    path,
+                });
+            } else {
+                let _ = event_tx.send(LoadEvent::Failed {
+                    tab_id,
+                    generation,
+                    path,
+                    message: err.to_string(),
+                });
+            }
         }
     }
 }

@@ -179,9 +179,29 @@ impl NtfsVolumeIndex {
         show_hidden: bool,
         show_super_hidden: bool,
     ) -> Vec<FileEntry> {
+        self.query_filtered_under(query, None, limit, show_hidden, show_super_hidden)
+    }
+
+    /// Query live MFT nodes optionally restricted to a directory subtree `scope_root`.
+    #[must_use]
+    pub fn query_filtered_under(
+        &self,
+        query: &SearchQuery,
+        scope_root: Option<&std::path::Path>,
+        limit: usize,
+        show_hidden: bool,
+        show_super_hidden: bool,
+    ) -> Vec<FileEntry> {
         if query.is_empty() || limit == 0 || query.size_filter.is_some() {
             return Vec::new();
         }
+        let scope_lower = scope_root.map(|root| {
+            let mut s = root.to_string_lossy().replace('/', "\\").to_lowercase();
+            if !s.ends_with('\\') {
+                s.push('\\');
+            }
+            s
+        });
         let mut hits = Vec::with_capacity(limit.min(256));
         for (slot, node) in self.nodes.iter().enumerate() {
             if !node.alive {
@@ -204,6 +224,12 @@ impl NtfsVolumeIndex {
             if query.matches_parts(&node.name_lower, &node.pinyin_initials, ext)
                 && let Some(path) = self.resolve_visible_path(slot, show_hidden, show_super_hidden)
             {
+                if let Some(ref prefix) = scope_lower {
+                    let path_low = path.to_string_lossy().to_lowercase();
+                    if !path_low.starts_with(prefix) {
+                        continue;
+                    }
+                }
                 hits.push(FileEntry::new(
                     node.name.clone(),
                     path,

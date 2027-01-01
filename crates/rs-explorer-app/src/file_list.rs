@@ -450,13 +450,7 @@ fn render_row(
                                     }),
                             )
                         })
-                        .child(if let Some(sys_icon) = icon {
-                            img(sys_icon)
-                                .w(px(16.0))
-                                .h(px(16.0))
-                                .flex_none()
-                                .into_any_element()
-                        } else {
+                        .child(
                             div()
                                 .w(px(16.0))
                                 .h(px(16.0))
@@ -464,25 +458,37 @@ fn render_row(
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .font_family(theme.icon_font.clone())
-                                .text_size(px(14.0))
-                                .text_color(if is_dir {
-                                    theme.folder_tint
+                                .child(if let Some(sys_icon) = icon {
+                                    img(sys_icon)
+                                        .w(px(16.0))
+                                        .h(px(16.0))
+                                        .flex_none()
+                                        .into_any_element()
                                 } else {
-                                    theme.text_secondary
-                                })
-                                .child(if is_dir {
-                                    fluent_icons::FOLDER
-                                } else {
-                                    fluent_icons::DOCUMENT
-                                })
-                                .into_any_element()
-                        })
+                                    div()
+                                        .font_family(theme.icon_font.clone())
+                                        .text_size(px(14.0))
+                                        .text_color(if is_dir {
+                                            theme.folder_tint
+                                        } else {
+                                            theme.text_secondary
+                                        })
+                                        .child(if is_dir {
+                                            fluent_icons::FOLDER
+                                        } else {
+                                            fluent_icons::DOCUMENT
+                                        })
+                                        .into_any_element()
+                                }),
+                        )
                         .child(if renaming {
                             div()
                                 .flex_1()
+                                .min_w_0()
                                 .h(px(24.0))
-                                .px_1p5()
+                                .px_1()
+                                .flex()
+                                .items_center()
                                 .rounded(px(4.0))
                                 .bg(theme.input_bg)
                                 .border_1()
@@ -490,13 +496,43 @@ fn render_row(
                                 .child(app.rename_input.clone())
                                 .into_any_element()
                         } else {
+                            let parent_hint = app.workspace.active_tab().is_deep_search().then(|| {
+                                entry
+                                    .path
+                                    .parent()
+                                    .map(|p| p.to_string_lossy().into_owned())
+                                    .unwrap_or_default()
+                            });
                             div()
                                 .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap_2()
                                 .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_size(px(12.0))
-                                .text_color(theme.text_primary)
-                                .child(display_name)
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(12.0))
+                                        .text_color(theme.text_primary)
+                                        .whitespace_nowrap()
+                                        .child(display_name),
+                                )
+                                .when_some(
+                                    parent_hint.filter(|p| !p.is_empty()),
+                                    |el, parent| {
+                                        el.child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .text_size(px(11.0))
+                                                .text_color(theme.text_muted)
+                                                .child(parent),
+                                        )
+                                    },
+                                )
                                 .into_any_element()
                         }),
                 )

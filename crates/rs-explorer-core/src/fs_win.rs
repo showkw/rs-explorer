@@ -437,7 +437,7 @@ fn resolve_localized_folder_name(path: &Path) -> Option<String> {
 }
 
 #[cfg(windows)]
-fn build_win32_wildcard(dir: &Path) -> Vec<u16> {
+pub(crate) fn build_win32_wildcard(dir: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
 
     let raw = dir.as_os_str().to_string_lossy().replace('/', "\\");
@@ -459,13 +459,13 @@ fn build_win32_wildcard(dir: &Path) -> Vec<u16> {
 }
 
 #[cfg(windows)]
-fn utf16_nul_to_string(buf: &[u16]) -> String {
+pub(crate) fn utf16_nul_to_string(buf: &[u16]) -> String {
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..end])
 }
 
 #[cfg(windows)]
-fn filetime_to_unix_secs(high: u32, low: u32) -> Option<i64> {
+pub(crate) fn filetime_to_unix_secs(high: u32, low: u32) -> Option<i64> {
     const WINDOWS_TO_UNIX_EPOCH_100NS: u64 = 116_444_736_000_000_000;
     let ticks = (u64::from(high) << 32) | u64::from(low);
     let unix_ticks = ticks.checked_sub(WINDOWS_TO_UNIX_EPOCH_100NS)?;

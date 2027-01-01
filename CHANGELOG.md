@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Externalized 7-Language JSON Dictionaries**: Moved all UI strings out of Rust source into standalone `crates/rs-explorer-core/locales/{en-US,zh-CN,zh-TW,ja-JP,ko-KR,de-DE,ru-RU}.json` files validated in CI by `scripts/check-locales.ps1`.
 
 ### Added
+- **4-Tier Everything + Flow Launcher Search Engine & Query Studio Panel** (zero UAC, zero third-party dependency):
+  - Tier 1: Direct NTFS `$MFT` + USN Journal (extended to support subdirectories under the volume).
+  - Tier 2: Optional zero-elevation Everything IPC (`EVERYTHING_IPC_QUERY2`, 0.01 ms no-op when not installed).
+  - Tier 3: Built-in lean pure-Rust single-arena UTF-8 + 3-Gram `InstantIndex` (capped at 250k user/app items & 2 LRU drives in RAM, ~10.99 MB atomic disk snapshot stored preferentially on a non-`C:` fixed drive at `<Drive>:\.rs-explorer-cache\indexes\`, **0.48 ms** warm `C:\` `.codex` query) with Flow Launcher fuzzy acronym relevance scoring.
+  - Tier 4: 2–4 thread `THREAD_PRIORITY_BELOW_NORMAL` zero-allocation priority `FindFirstFileExW` walker (**4.00 ms** cold first-hit streaming on `C:\`, zero `desktop.ini` reads, simultaneously builds L3 snapshot with friendly localized first-time indexing progress notices).
+  - Collapsible zero-VRAM Advanced Search Panel (`Ctrl+Shift+F` / `Ctrl+K`) with scope pills (`This folder` / `This drive` / `All drives`), mode toggles (`Smart fuzzy` / `Full path` / `Match case` / `Regex`), one-click type/size/date chips, full Everything syntax (`ext:rs;md`, `!not`, `a|b`, `"phrase"`, `size:1mb..50mb`, `dm:today|thisweek|thismonth`, `file:`, `folder:`, `path:`, `regex:`), inline parent-path subtitles in search results, `Ctrl+Enter` open containing folder, and `--search` mode in `bench-probe`.
+- **Native Input, Address Bar & Quick Access Polish**:
+  - Full `TextField` mouse drag-selection, Shift+click range extension, double-click word select, triple-click select all, `Ctrl+Left/Right` word jump, `Ctrl+Backspace`, bidirectional `Shift+arrows`, and `on_blur` auto-commit for inline rename (reverting to default name when cleared or stem-only `.txt`) & breadcrumb exit for address bar.
+  - Full native Windows Explorer address-bar routing: direct web URLs (`https://`, `www.*`, bare domains), `shell:` / `ms-settings:` URIs, `file:///` & `~` expansion, system applets (`control`, `taskmgr`, `regedit`, `notepad`, `calc`, `*.msc`, `*.cpl`), and background `LoadEvent::OpenFileInstead` detection so entering/clicking a file path opens it with the default app instead of erroring.
 - **Custom Windows 11 Application Icon**: Designed and embedded multi-resolution `assets/rs-explorer.ico` (`16..256px`) & `assets/rs-explorer.png` via zero-dependency `build.rs` + `rc.exe` resource compilation and runtime `WM_SETICON` (`ICON_BIG`/`ICON_SMALL`).
 - **Native Windows 11 Parity**:
   - Full sidebar with Gallery, OneDrive, Quick Access (solid pin glyphs), collapsible This PC, async multi-level expandable folder tree, Network, Linux (WSL via read-only `Lxss` registry), and draggable sidebar resizer.
@@ -23,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Extended search filters (`ext:`, `kind:`, `size:`) across regular directories, Home, and This PC.
 
 ### Fixed
+- Fixed Quick Access sidebar listing `.zip` compressed archives by filtering out `SFGAO_STREAM` items in `win_profile/mod.rs`, fixed inline-rename row icon/input vertical & horizontal alignment in `file_list.rs`, and fixed the broken relative link (`../CODE_SIGNING.md` -> `../../CODE_SIGNING.md`) in `docs/guide/settings/updates.md`.
 - Fixed 64-bit GDI `HBITMAP` sign-extension check in `menu_bitmap.rs` (plus `MIIM_CHECKMARKS` & `HBMMENU_CALLBACK` DIB rendering) that previously dropped ~50% of real Windows context menu icons.
 - Fixed extended context menu bottom clipping and cascading submenu misalignment via single-source-of-truth `menu_geom.rs` + `.flex_none()` + `ScrollHandle` offset tracking.
 - Fixed non-full-width details rows (`file_list.rs`) so right-clicking empty space to the right of columns opens the directory background menu and left-clicking clears selection.

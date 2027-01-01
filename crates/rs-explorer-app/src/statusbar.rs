@@ -5,6 +5,7 @@ use gpui::{
 use rs_explorer_core::config::ViewMode;
 use rs_explorer_core::entry::format_size;
 use rs_explorer_core::i18n::current_strings;
+use rs_explorer_core::search::SearchEngineKind;
 use rs_explorer_view::{TabContentMode, TabLocation};
 
 use crate::explorer_view::ExplorerApp;
@@ -51,18 +52,21 @@ pub fn render_statusbar(
         String::new()
     } else {
         match &tab.content_mode {
-            TabContentMode::DeepSearch { used_mft, .. } => {
-                if summary.is_loading {
+            TabContentMode::DeepSearch { engine, .. } => {
+                if app.indexing_in_progress {
+                    s.search_first_indexing.to_string()
+                } else if summary.is_loading {
                     s.status_searching_deep.to_string()
                 } else {
-                    let engine = if *used_mft {
-                        s.status_engine_mft
-                    } else {
-                        s.status_engine_stream
+                    let label = match engine {
+                        SearchEngineKind::NtfsMft => s.status_engine_mft,
+                        SearchEngineKind::EverythingIpc => s.search_engine_everything,
+                        SearchEngineKind::InstantIndex => s.search_engine_instant,
+                        SearchEngineKind::ParallelStream => s.status_engine_stream,
                     };
                     match summary.elapsed_ms {
-                        Some(ms) => format!("{engine} · {ms} ms ({})", s.status_esc_return),
-                        None => format!("{engine} ({})", s.status_esc_return),
+                        Some(ms) => format!("{label} · {ms} ms ({})", s.status_esc_return),
+                        None => format!("{label} ({})", s.status_esc_return),
                     }
                 }
             }

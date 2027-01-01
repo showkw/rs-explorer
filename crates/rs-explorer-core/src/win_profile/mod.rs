@@ -166,7 +166,7 @@ fn enumerate_quick_access_shell_folders(
     known: &[QuickAccessItem],
     drives: &[DriveInfo],
 ) -> Result<Vec<QuickAccessItem>, ()> {
-    use windows::Win32::System::SystemServices::SFGAO_FOLDER;
+    use windows::Win32::System::SystemServices::{SFGAO_FOLDER, SFGAO_STREAM};
     use windows::Win32::UI::Shell::{
         BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName,
         SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY,
@@ -208,10 +208,11 @@ fn enumerate_quick_access_shell_folders(
             break;
         };
 
-        // Keep folders only for Quick Access cards & sidebar pins.
+        // Keep genuine filesystem folders only for Quick Access cards & sidebar pins;
+        // exclude compressed archives like `.zip` which carry `SFGAO_FOLDER | SFGAO_STREAM`.
         // SAFETY: Valid `IShellItem`.
-        let attrs = unsafe { item.GetAttributes(SFGAO_FOLDER) }.unwrap_or_default();
-        if (attrs & SFGAO_FOLDER).0 == 0 {
+        let attrs = unsafe { item.GetAttributes(SFGAO_FOLDER | SFGAO_STREAM) }.unwrap_or_default();
+        if (attrs & SFGAO_FOLDER).0 == 0 || (attrs & SFGAO_STREAM).0 != 0 {
             continue;
         }
 

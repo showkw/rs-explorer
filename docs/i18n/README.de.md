@@ -27,12 +27,13 @@
 | Natürliche Sortierung / Filter bei 100.000 Einträgen | **200,4 ms** / **36,0 ms** | Mehrssekündige Hänger |
 | UI-Hauptthread-Blockierung (I/O, COM, SMB/USB) | **0 ms** (vollständig asynchron + Generation-Token) | COM/Shell-Kopplung blockiert das Fenster |
 | Leerlauf-CPU / Desktop-RAM (E2E Working Set) | **0 %** / **ca. 62,6 MB** | Mehrere Prozesse + WinUI-Overhead |
+| `C:\` Vollsuche ohne Admin/Everything | Erster Treffer **4,00 ms** / 3-Gram-Index **0,48 ms** (10,99 MB) | Langsamer Indexdienst / Rekursion |
 
 ## ✨ Kernfunktionen
 
 - **Niemals einfrieren**: `FindFirstFileExW(FIND_FIRST_EX_LARGE_FETCH)`, `ReadDirectoryChangesW`, dedizierter COM-STA-Thread und sofortiger Generation-Token-Abbruch pro Tab.
 - **1:1 Windows-11-Treue & schreibgeschützte Übernahme**: Übernimmt bestehende Windows-Einstellungen, Schnellzugriff, Zuletzt verwendet, OneDrive und WSL-Distributionen unverändert. 8 Ansichtsmodi, Vorschau-/Detailbereich, 2-stufiges GPUI-Kontextmenü und 7 externe JSON-Sprachdateien.
-- **Everything-inspirierte Dual-Engine-Suche**: Kompakter NTFS-`$MFT`-Index + Streaming-Suche ohne Admin-Rechte (`ext:`, `kind:`, `size:`, Wildcards).
+- **4-stufige Everything- & Flow-Launcher-Suche**: NTFS-`$MFT` + optionales Everything IPC + eingebauter Rust-3-Gram-Index (`< 1 ms`) + paralleler Low-Priority-Scanner; erweitertes Suchpanel (`Ctrl+Shift+F`/`Ctrl+K`) mit `ext:`, `!not`, `a|b`, `size:`, `dm:`, `path:`, `regex:` und Fuzzy-Scoring.
 - **Austauschbare JSON-Skins & Datenschutz**: Natives `MicaAlt`, keinerlei Telemetrie ([PRIVACY.md](../../PRIVACY.md)), [Code-Signing-Richtlinie](../../docs/CODE_SIGNING.md), [Update-Leitfaden](../../docs/guide/settings/updates.md), [THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt).
 
 ## 🔧 Kompilieren & Testen

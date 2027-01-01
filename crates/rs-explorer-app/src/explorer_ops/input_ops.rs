@@ -1,17 +1,16 @@
 use std::path::{Path, PathBuf};
 
-use gpui::{Context, Entity, Subscription, Window};
+use gpui::{Context, Entity, Focusable, Subscription, Window};
 use rs_explorer_core::config::{RightPaneMode, ViewMode};
-use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::sort::{SortColumn, SortDirection};
 use rs_explorer_shell::ShellRequest;
 use rs_explorer_view::{TabLocation, normalize_user_input};
 
+use crate::explorer_ops::address_parse::{AddressAction, classify_address_input};
+use crate::explorer_ops::preview_ops::{PreviewPayload, load_preview_payload};
 use crate::explorer_view::ExplorerApp;
 use crate::input::{TextField, TextFieldEvent};
 use crate::views::{ActivePopover, PreviewState};
-
-const MAX_PREVIEW_BYTES: u64 = 64 * 1024;
 
 impl ExplorerApp {
     pub(crate) fn wire_input_subscriptions(
@@ -21,7 +20,21 @@ impl ExplorerApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Subscription> {
+        let addr_focus = address_input.read(cx).focus_handle(cx);
+        let rename_focus = rename_input.read(cx).focus_handle(cx);
         vec![
+            cx.on_blur(&addr_focus, window, |this, _, cx| {
+                if this.editing_address {
+                    this.editing_address = false;
+                    cx.notify();
+                }
+            }),
+            cx.on_blur(&rename_focus, window, |this, window, cx| {
+                if this.renaming_path.is_some() {
+                    let current = this.rename_input.read(cx).text();
+                    this.commit_inline_rename(&current, 0, window, cx);
+                }
+            }),
             cx.subscribe_in(
                 address_input,
                 window,
@@ -47,9 +60,19 @@ impl ExplorerApp {
                 |this, _, event: &TextFieldEvent, window, cx| match event {
                     TextFieldEvent::Changed(query) => {
                         let is_deep = this.workspace.active_tab().is_deep_search();
-                        if query.trim().is_empty() && is_deep {
-                            this.exit_deep_search(cx);
-                        } else if !is_deep {
+                        if query.trim().is_empty() {
+                            if is_deep {
+                                this.exit_deep_search(cx);
+                            } else {
+                                this.workspace
+                                    .active_tab_mut()
+                                    .set_filter_query(String::new());
+                                cx.notify();
+                            }
+                        } else if this.search_panel_open || is_deep {
+                            // Flow Launcher / Everything instant live search while panel or deep mode is open!
+                            this.start_deep_search(query, cx);
+                        } else {
                             // Live-filter in BOTH physical folders AND virtual Home / This PC!
                             this.workspace
                                 .active_tab_mut()
@@ -92,29 +115,29 @@ impl ExplorerApp {
     }
 
     fn submit_address_bar(&mut self, raw: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let trimmed = raw.trim();
-        let s = current_strings();
-        if trimmed.eq_ignore_ascii_case("home") || trimmed == s.home {
-            self.navigate_location(TabLocation::Home, window, cx);
-            return;
+        match classify_address_input(raw) {
+            AddressAction::NavigateLocation(loc) => {
+                self.navigate_location(loc, window, cx);
+            }
+            AddressAction::OpenTerminal => {
+                let dir = self.workspace.active_tab().current_path.clone();
+                self.shell_worker.send(ShellRequest::OpenTerminal { dir });
+            }
+            AddressAction::OpenTarget(target) => {
+                let work_dir = (!self.workspace.active_tab().is_virtual())
+                    .then(|| self.workspace.active_tab().current_path.clone());
+                self.shell_worker.send(ShellRequest::OpenTarget {
+                    hwnd: super::extract_hwnd(window),
+                    target,
+                    work_dir,
+                });
+            }
+            AddressAction::NavigatePath => {
+                let cur = self.workspace.active_tab().current_path.clone();
+                let target = normalize_user_input(raw, &cur);
+                self.navigate_active_tab(target, window, cx);
+            }
         }
-        if trimmed.eq_ignore_ascii_case("this pc") || trimmed == s.this_pc {
-            self.navigate_location(TabLocation::ThisPc, window, cx);
-            return;
-        }
-        // Native Windows Explorer address-bar quick command execution (`cmd`, `wt`, `powershell`).
-        let low = trimmed.to_ascii_lowercase();
-        if matches!(
-            low.as_str(),
-            "cmd" | "cmd.exe" | "wt" | "wt.exe" | "powershell" | "pwsh"
-        ) {
-            let dir = self.workspace.active_tab().current_path.clone();
-            self.shell_worker.send(ShellRequest::OpenTerminal { dir });
-            return;
-        }
-        let cur = self.workspace.active_tab().current_path.clone();
-        let target = normalize_user_input(raw, &cur);
-        self.navigate_active_tab(target, window, cx);
     }
 
     fn commit_inline_rename(
@@ -126,10 +149,17 @@ impl ExplorerApp {
     ) {
         if let Some(src) = self.renaming_path.take() {
             let trimmed = new_name.trim();
-            let unchanged = src
+            let orig_name = src
                 .file_name()
-                .is_some_and(|n| n.to_string_lossy() == trimmed);
-            if !unchanged && !trimmed.is_empty() {
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            // Match native Windows Explorer: clearing the entire name (or deleting the entire
+            // stem of a non-dotfile so only `.txt` remains) cleanly preserves the default name!
+            let empty_stem_only = !orig_name.starts_with('.')
+                && trimmed.starts_with('.')
+                && trimmed.len() > 1
+                && !trimmed[1..].contains('.');
+            if !trimmed.is_empty() && !empty_stem_only && orig_name != trimmed {
                 self.shell_worker.send(ShellRequest::Rename {
                     src,
                     new_name: trimmed.to_string(),
@@ -512,74 +542,4 @@ impl ExplorerApp {
             self.go_forward(window, cx);
         }
     }
-}
-
-enum PreviewPayload {
-    Image(rs_explorer_shell::IconPixels),
-    Text { text: String, is_markdown: bool },
-    Unsupported,
-}
-
-fn load_preview_payload(path: &Path, text_enabled: bool) -> PreviewPayload {
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    let is_visual = matches!(
-        ext.as_str(),
-        "png"
-            | "jpg"
-            | "jpeg"
-            | "webp"
-            | "bmp"
-            | "gif"
-            | "ico"
-            | "heic"
-            | "heif"
-            | "tif"
-            | "tiff"
-            | "svg"
-            | "avif"
-            | "psd"
-            | "pdf"
-            | "mp4"
-            | "mkv"
-            | "mov"
-            | "avi"
-            | "wmv"
-            | "webm"
-            | "m4v"
-            | "docx"
-            | "xlsx"
-            | "pptx"
-    );
-
-    if is_visual && let Some(pixels) = rs_explorer_shell::extract_file_thumbnail(path, 1024) {
-        return PreviewPayload::Image(pixels);
-    }
-    if text_enabled && let Some(text) = read_text_preview(path) {
-        let is_markdown = matches!(ext.as_str(), "md" | "markdown" | "mdx");
-        return PreviewPayload::Text { text, is_markdown };
-    }
-    if !is_visual && let Some(pixels) = rs_explorer_shell::extract_file_thumbnail(path, 1024) {
-        return PreviewPayload::Image(pixels);
-    }
-    PreviewPayload::Unsupported
-}
-
-fn read_text_preview(path: &Path) -> Option<String> {
-    use std::io::Read;
-    let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() {
-        return None;
-    }
-    let file = std::fs::File::open(path).ok()?;
-    let mut buf = Vec::with_capacity(meta.len().min(MAX_PREVIEW_BYTES) as usize);
-    file.take(MAX_PREVIEW_BYTES).read_to_end(&mut buf).ok()?;
-    if buf.contains(&0) {
-        return None;
-    }
-    let text = String::from_utf8(buf).ok()?;
-    let preview: String = text.lines().take(240).collect::<Vec<_>>().join("\n");
-    Some(preview)
 }
