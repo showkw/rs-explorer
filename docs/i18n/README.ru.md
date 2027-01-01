@@ -1,74 +1,50 @@
 <div align="center">
 
+<img src="../../assets/rs-explorer.png" width="112" height="112" alt="Логотип rs-explorer">
+
 # rs-explorer
 
-**Аутентичный, сверхбыстрый и никогда не зависающий Проводник Windows, написанный с нуля на Rust + GPUI.**
+**Аутентичный, сверхбыстрый и никогда не зависающий проводник Windows, написанный с нуля на Rust + GPUI.**
 
-[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-blue.svg)](../../LICENSE)
+[English](../../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · **Русский**
+
+[![Release](https://img.shields.io/github/v/release/showkw/rs-explorer?include_prereleases&sort=semver&label=Release&color=2f80ed)](https://github.com/showkw/rs-explorer/releases)
 [![CI](https://github.com/showkw/rs-explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/showkw/rs-explorer/actions/workflows/ci.yml)
-
-[English](../../README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Deutsch](README.de.md) | **Русский**
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64%20%C2%B7%20ARM64)-0078D4)](../../README.md#-system-requirements)
+[![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](../../LICENSE)
 
 </div>
 
 ---
 
-## Зачем нужен rs-explorer?
+`rs-explorer` напрямую использует официальные привязки Microsoft [`windows-rs`](https://github.com/microsoft/windows-rs) и [GPUI](https://www.gpui.rs/) (Direct3D 11 / DirectWrite / DirectComposition), обеспечивая привычный интерфейс Windows 11, мгновенный отклик, минимальное потребление памяти и полное отсутствие зависаний.
 
-Встроенный Проводник Windows страдает от многолетней связанности COM/Shell и накладных расходов WinUI: белые экраны при переключении вкладок, медленное контекстное меню, зависание окна при обращении к медленным сетевым дискам или флешкам и медленный поиск. Многие альтернативы используют тяжёлый WebView/Electron либо агрессивно подменяют панель задач и системную оболочку.
+## ⚡ Замеры производительности (`release` `bench-probe` + E2E)
 
-У `rs-explorer` одна цель: **воссоздать привычный, максимально отзывчивый, не зависающий и предельно лёгкий Проводник Windows на чистом Rust + GPUI (Direct3D 11 / DirectWrite / DirectComposition).**
+| Показатель | rs-explorer | Стандартный проводник Windows |
+| --- | --- | --- |
+| Потоковая загрузка `C:\Windows\System32` (4 730 объектов) | **11,55 мс** (медиана 3 запусков) | Подтормаживания и задержка столбцов |
+| Естественная сортировка / фильтр 100 000 объектов | **200,4 мс** / **36,0 мс** | Многосекундные зависания |
+| Блокировка главного UI-потока (I/O, COM, SMB/USB) | **0 мс** (фоновые потоки + токены поколений) | Связка с COM/Shell способна повесить окно |
+| Нагрузка CPU в простое / память (E2E Working Set) | **0%** / **~62,6 МБ** | Многопроцессность + WinUI overhead |
 
-## Ключевые инженерные принципы
+## ✨ Ключевые возможности
 
-- **Никаких зависаний (0 блокировок в UI-потоке)**: чтение каталогов, опрос дисков, наблюдение за файлами, запись конфигурации, сканирование тем и вызовы COM/Shell полностью вынесены в фоновые потоки. Токены поколений по каждой вкладке мгновенно отменяют устаревшие запросы, а `crossbeam_channel::Select::ready` обеспечивает 0 % нагрузки на CPU в простое.
-- **Максимальная производительность и минимум памяти**: потоковое перечисление через Win32 `FindFirstFileExW` (`FindExInfoBasic` + `FIND_FIRST_EX_LARGE_FETCH`) и виртуализация списка `uniform_list` обеспечивают плавную прокрутку даже в папках со 100 000+ файлами.
-- **Аутентичный UI Windows 11 23H2 + сменные скины**: нативный DWM `MicaAlt` (не ломает удалённый рабочий стол и запись экрана), `Segoe Fluent Icons`, кэшированные реальные системные значки Win32, встроенная панель вкладок, редактируемая строка пути с «хлебными крошками», индикаторы заполнения дисков и автопереключение светлой/тёмной темы. Пользовательские JSON-скины загружаются из `%APPDATA%\rs-explorer\themes\` ([docs/THEMING.md](../THEMING.md)).
-- **Двухдвижковый поиск в стиле Everything**: мгновенная фильтрация текущей папки и глубокий поиск по `Enter`. При наличии прав на чтение тома NTFS используется компактный индекс `$MFT` (`FSCTL_QUERY_USN_JOURNAL` + `FSCTL_ENUM_USN_DATA` + инкрементальная синхронизация `FSCTL_READ_USN_JOURNAL`) в памяти; без прав администратора или на exFAT/SMB поиск автоматически переключается на потоковый рекурсивный обход с мгновенной отменой (поддержка нескольких слов, `ext:pdf` / `*.rs`).
-- **Сдержанность и отказоустойчивость**: не захватывает панель задач и файловые ассоциации; конфигурация сохраняется атомарно (`.tmp` + `sync_all` + `.bak`); в Release-сборках сохраняется `panic = "unwind"`, чтобы сбой фоновой задачи никогда не закрывал главное окно.
+- **Никаких зависаний**: `FindFirstFileExW(FIND_FIRST_EX_LARGE_FETCH)`, `ReadDirectoryChangesW`, выделенный COM STA-поток и мгновенная отмена устаревших загрузок по токену поколения.
+- **Точность Windows 11 и сохранение системных настроек**: Только чтение ваших настроек Проводника, Быстрого доступа, Недавних файлов, OneDrive и дистрибутивов Linux (WSL). 8 режимов просмотра, панели предпросмотра и сведений, двухуровневое контекстное меню GPUI и 7 внешних JSON-словарей локализации.
+- **Двухдвижковый поиск в духе Everything**: Компактный индекс NTFS `$MFT` + потоковый поиск без прав администратора (`ext:`, `kind:`, `size:`, маски).
+- **Сменные JSON-темы и приватность**: Нативный `MicaAlt`, ноль телеметрии ([PRIVACY.md](../../PRIVACY.md)), [политика подписи кода](../../docs/CODE_SIGNING.md), [руководство по обновлениям](../../docs/guide/settings/updates.md), [THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt).
 
-## Архитектура Workspace
-
-Подробности см. в [ARCHITECTURE.md](../../ARCHITECTURE.md) и [AGENTS.md](../../AGENTS.md).
-
-| Crate | Назначение |
-| :--- | :--- |
-| `crates/rs-explorer-core` | Потоковое перечисление Win32, загрузчик по вкладкам, trailing-edge watcher, естественная сортировка, атомарный конфиг, скины, поиск NTFS `$MFT` + рекурсивный |
-| `crates/rs-explorer-view` | Чистая машина состояний без GPUI (вкладки, история, путь, сортировка/фильтрация, множественное выделение) с быстрыми модульными тестами |
-| `crates/rs-explorer-shell` | Выделенный поток COM STA: системное меню `IContextMenu`, буфер обмена `CF_HDROP`, Корзина/удаление, Свойства, запуск терминала, извлечение значков Win32 |
-| `crates/rs-explorer-app` | Тонкий десктопный клиент Windows на GPUI D3D11 + DirectComposition |
-| `crates/rs-explorer-e2e` | Полный автоматический E2E-набор (FS, поиск, COM STA буфер обмена/удаление/значки, запуск реального окна, память и `WM_CLOSE`) |
-| `tools/bench-probe` | Инструмент замера пропускной способности чтения каталогов и задержки сортировки/фильтрации 100 тыс. элементов |
-
-## Быстрый старт
-
-- Требования: Windows 10 22H2 / Windows 11 (x64), Rust `1.100+` (MSVC) и Windows SDK (ускорение сборки: [docs/BUILD.md](../BUILD.md)).
+## 🔧 Сборка и тестирование
 
 ```powershell
 cargo run -p rs-explorer-app
 cargo t
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
 cargo build --profile quick -p rs-explorer-app -p bench-probe
 cargo e2e
-cargo probe -- --dir C:\Windows\System32 --synthetic 100000
-cargo build --release -p rs-explorer-app
+cargo run --release -p bench-probe -- --dir C:\Windows\System32 --synthetic 100000
 ```
 
-## Горячие клавиши
+## 📄 Лицензия
 
-| Сочетание | Действие |
-| :--- | :--- |
-| `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | Новая вкладка / Закрыть вкладку / Следующая вкладка |
-| `Alt+Left` / `Alt+Right` / `Alt+Up` / `Backspace` | Назад / Вперёд / Вверх на уровень |
-| `Ctrl+L` / `Alt+D` / `Ctrl+F` | Редактировать адресную строку / Фильтр и глубокий поиск |
-| `F5` / `Ctrl+Shift+N` / `F2` / `Enter` | Обновить / Новая папка / Переименовать (без расширения) / Открыть |
-| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` / `Ctrl+A` | Копировать / Вырезать / Вставить (`CF_HDROP`) / Выделить всё |
-| `Delete` / `Shift+Delete` / `Alt+Enter` | В Корзину / Удалить навсегда / Свойства |
-| `Ctrl+H` / `Ctrl+Shift+T` | Показать/скрыть скрытые файлы / Открыть терминал здесь |
-
-## Дорожная карта, участие и лицензия
-
-- Дорожная карта: [ROADMAP.md](../../ROADMAP.md) · Руководство участника: [CONTRIBUTING.md](../../CONTRIBUTING.md)
-- Распространяется по лицензии **MIT + NO CLAUDE License (MITNC-1.0)** — полный текст в [LICENSE](../../LICENSE).
+`rs-explorer` — свободное ПО под лицензией [GNU Affero General Public License](../../LICENSE) версии 3.0 или выше (`AGPL-3.0-or-later`). Приветствуем Issue и Pull Request ([CONTRIBUTING.md](../../CONTRIBUTING.md)).

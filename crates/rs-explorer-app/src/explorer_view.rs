@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -6,7 +7,7 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, ParentElement, Render,
     ScrollStrategy, Styled, Subscription, UniformListScrollHandle, Window, div, prelude::*,
 };
-use rs_explorer_core::config::AppConfig;
+use rs_explorer_core::config::{AppConfig, RightPaneMode, ViewMode};
 use rs_explorer_core::entry::{DriveInfo, QuickAccessItem, RecentFileItem};
 use rs_explorer_core::fs_win::default_start_directory;
 use rs_explorer_core::i18n::current_strings;
@@ -14,26 +15,30 @@ use rs_explorer_core::loader::DirectoryLoader;
 use rs_explorer_core::search::SearchEngine;
 use rs_explorer_core::skin::{ThemeSkin, windows11_native_skin};
 use rs_explorer_core::watcher::DirectoryWatcher;
+use rs_explorer_core::win_profile::{OneDriveFolder, WslDistro};
 use rs_explorer_shell::{ShellRequest, ShellWorker};
-use rs_explorer_view::{ExplorerWorkspace, TabLocation, normalize_user_input};
+use rs_explorer_view::{ExplorerWorkspace, TabLocation};
 
 use crate::actions::{
     CancelInlineEdit, CloseTab, CopySelected, CutSelected, DeleteSelected, FocusAddressBar,
     FocusSearch, GoBack, GoForward, GoUp, MoveDown, MoveUp, NewFolder, NewTab, NextTab,
-    OpenSelected, OpenTerminal, PasteFiles, PermanentDeleteSelected, PrevTab, Refresh, SelectAll,
-    SelectDown, SelectUp, ShowProperties, StartRename, ToggleHidden,
+    OpenSelected, OpenTerminal, PasteFiles, PermanentDeleteSelected, PrevTab, RedoAction, Refresh,
+    SelectAll, SelectDown, SelectUp, ShowProperties, StartRename, ToggleDetailsPane, ToggleHidden,
+    TogglePreviewPane, UndoAction,
 };
+use crate::explorer_ops::undo_ops::UndoEntry;
 use crate::file_list::render_file_list;
 use crate::icon_cache::IconCache;
-use crate::input::{TextField, TextFieldEvent};
+use crate::input::TextField;
 use crate::sidebar::render_sidebar;
 use crate::statusbar::render_statusbar;
 use crate::theme::ExplorerTheme;
 use crate::titlebar::render_titlebar;
 use crate::toolbar::render_toolbar;
 use crate::views::{
-    ContextMenuState, render_context_menu, render_home_view, render_overflow_menu,
-    render_this_pc_view,
+    ActivePopover, ContextMenuState, HomeSubTab, PreviewState, render_active_popover,
+    render_context_menu, render_home_view, render_icon_grid, render_linux_view,
+    render_network_view, render_side_pane, render_this_pc_view,
 };
 
 /// Root GPUI view uniting the headless workspace state machine with non-blocking workers.
@@ -51,17 +56,34 @@ pub struct ExplorerApp {
     pub quick_access: Vec<QuickAccessItem>,
     pub recent_files: Vec<RecentFileItem>,
     pub drives: Vec<DriveInfo>,
+    pub wsl_distros: Vec<WslDistro>,
+    pub onedrive_folders: Vec<OneDriveFolder>,
+    pub this_pc_expanded: bool,
+    pub linux_expanded: bool,
+    pub expanded_tree_dirs: HashSet<PathBuf>,
+    pub tree_children_cache: HashMap<PathBuf, Vec<(String, PathBuf)>>,
+    pub tree_generation: u64,
     pub focus_handle: FocusHandle,
     pub list_scroll_handle: UniformListScrollHandle,
+    pub grid_scroll_handle: UniformListScrollHandle,
+    pub grid_cols: usize,
     pub address_input: Entity<TextField>,
     pub search_input: Entity<TextField>,
     pub rename_input: Entity<TextField>,
     pub editing_address: bool,
     pub renaming_path: Option<PathBuf>,
+    pub pending_rename_path: Option<PathBuf>,
+    pub ready_rename_path: Option<PathBuf>,
+    pub undo_stack: Vec<UndoEntry>,
+    pub redo_stack: Vec<UndoEntry>,
+    pub undo_in_flight: bool,
     pub context_menu: Option<ContextMenuState>,
-    pub overflow_menu_open: bool,
+    pub active_popover: Option<ActivePopover>,
+    pub home_tab: HomeSubTab,
+    pub preview_state: PreviewState,
     pub next_menu_session_id: u64,
     pub resizing_col: Option<(usize, f32, f32)>,
+    pub resizing_sidebar: Option<(f32, f32)>,
     pub selected_home_item: Option<(PathBuf, bool)>,
     pub startup_fallback_gen: Option<u64>,
     pub pending_title_sync: bool,
@@ -115,6 +137,7 @@ impl ExplorerApp {
             config.sort_column,
             config.sort_direction,
         );
+        workspace.set_show_super_hidden(config.show_super_hidden);
 
         let loader = DirectoryLoader::spawn();
         let search_engine = SearchEngine::spawn();
@@ -193,17 +216,34 @@ impl ExplorerApp {
             quick_access: Vec::new(),
             recent_files: Vec::new(),
             drives: Vec::new(),
+            wsl_distros: Vec::new(),
+            onedrive_folders: Vec::new(),
+            this_pc_expanded: true,
+            linux_expanded: false,
+            expanded_tree_dirs: HashSet::new(),
+            tree_children_cache: HashMap::new(),
+            tree_generation: 1,
             focus_handle: cx.focus_handle(),
             list_scroll_handle: UniformListScrollHandle::new(),
+            grid_scroll_handle: UniformListScrollHandle::new(),
+            grid_cols: 1,
             address_input,
             search_input,
             rename_input,
             editing_address: false,
             renaming_path: None,
+            pending_rename_path: None,
+            ready_rename_path: None,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            undo_in_flight: false,
             context_menu: None,
-            overflow_menu_open: false,
+            active_popover: None,
+            home_tab: HomeSubTab::Recent,
+            preview_state: PreviewState::default(),
             next_menu_session_id: 1,
             resizing_col: None,
+            resizing_sidebar: None,
             selected_home_item: None,
             startup_fallback_gen,
             pending_title_sync: false,
@@ -214,102 +254,11 @@ impl ExplorerApp {
             _subscriptions: subscriptions,
         };
 
+        app.apply_window_icon(window);
         app.sync_watcher_and_title(window);
         app.spawn_event_bridge(cx);
         app.focus_handle.focus(window, cx);
         app
-    }
-
-    fn wire_input_subscriptions(
-        address_input: &Entity<TextField>,
-        search_input: &Entity<TextField>,
-        rename_input: &Entity<TextField>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<Subscription> {
-        vec![
-            cx.subscribe_in(
-                address_input,
-                window,
-                |this, _, event: &TextFieldEvent, window, cx| match event {
-                    TextFieldEvent::Submit(raw) => {
-                        this.editing_address = false;
-                        let trimmed = raw.trim();
-                        let s = current_strings();
-                        if trimmed.eq_ignore_ascii_case("home") || trimmed == s.home {
-                            this.navigate_location(TabLocation::Home, window, cx);
-                        } else if trimmed.eq_ignore_ascii_case("this pc") || trimmed == s.this_pc {
-                            this.navigate_location(TabLocation::ThisPc, window, cx);
-                        } else {
-                            let cur = this.workspace.active_tab().current_path.clone();
-                            let target = normalize_user_input(raw, &cur);
-                            this.navigate_active_tab(target, window, cx);
-                        }
-                        this.focus_list(window, cx);
-                    }
-                    TextFieldEvent::Cancel => {
-                        this.editing_address = false;
-                        this.focus_list(window, cx);
-                        cx.notify();
-                    }
-                    TextFieldEvent::Changed(_) => {}
-                },
-            ),
-            cx.subscribe_in(
-                search_input,
-                window,
-                |this, _, event: &TextFieldEvent, window, cx| match event {
-                    TextFieldEvent::Changed(query) => {
-                        let tab = this.workspace.active_tab();
-                        if tab.is_virtual() {
-                            return;
-                        }
-                        let is_deep = tab.is_deep_search();
-                        if query.trim().is_empty() && is_deep {
-                            this.exit_deep_search(cx);
-                        } else if !is_deep {
-                            this.workspace
-                                .active_tab_mut()
-                                .set_filter_query(query.clone());
-                            cx.notify();
-                        }
-                    }
-                    TextFieldEvent::Submit(query) => {
-                        this.start_deep_search(query, cx);
-                        this.focus_list(window, cx);
-                    }
-                    TextFieldEvent::Cancel => {
-                        this.search_input
-                            .update(cx, |f, cx| f.set_text("", None, cx));
-                        this.exit_deep_search(cx);
-                        this.focus_list(window, cx);
-                        cx.notify();
-                    }
-                },
-            ),
-            cx.subscribe_in(
-                rename_input,
-                window,
-                |this, _, event: &TextFieldEvent, window, cx| match event {
-                    TextFieldEvent::Submit(new_name) => {
-                        if let Some(src) = this.renaming_path.take() {
-                            this.shell_worker.send(ShellRequest::Rename {
-                                src,
-                                new_name: new_name.clone(),
-                            });
-                        }
-                        this.focus_list(window, cx);
-                        cx.notify();
-                    }
-                    TextFieldEvent::Cancel => {
-                        this.renaming_path = None;
-                        this.focus_list(window, cx);
-                        cx.notify();
-                    }
-                    TextFieldEvent::Changed(_) => {}
-                },
-            ),
-        ]
     }
 
     pub fn active_skin(&self) -> &ThemeSkin {
@@ -323,10 +272,14 @@ impl ExplorerApp {
     fn handle_list_key_down(
         &mut self,
         event: &KeyDownEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.context_menu.is_some() || self.workspace.active_tab().is_virtual() {
+        if self.context_menu.is_some()
+            || self.active_popover.is_some()
+            || self.workspace.active_tab().is_virtual()
+            || self.is_any_text_field_focused(window, cx)
+        {
             return;
         }
         let ks = &event.keystroke;
@@ -349,10 +302,21 @@ impl ExplorerApp {
                 .active_tab_mut()
                 .jump_to_prefix(&self.jump_buffer)
             {
-                self.list_scroll_handle
-                    .scroll_to_item(row, ScrollStrategy::Nearest);
+                self.scroll_to_visible_row(row);
+                self.refresh_preview_for_selection(cx);
                 cx.notify();
             }
+        }
+    }
+
+    pub fn scroll_to_visible_row(&self, row: usize) {
+        if self.config.view_mode == ViewMode::Details {
+            self.list_scroll_handle
+                .scroll_to_item(row, ScrollStrategy::Nearest);
+        } else {
+            let grid_row = row / self.grid_cols.max(1);
+            self.grid_scroll_handle
+                .scroll_to_item(grid_row, ScrollStrategy::Nearest);
         }
     }
 
@@ -361,8 +325,8 @@ impl ExplorerApp {
             return;
         }
         if let Some(row) = self.workspace.active_tab_mut().move_focus(delta, extend) {
-            self.list_scroll_handle
-                .scroll_to_item(row, ScrollStrategy::Nearest);
+            self.scroll_to_visible_row(row);
+            self.refresh_preview_for_selection(cx);
             cx.notify();
         }
     }
@@ -377,11 +341,13 @@ impl Render for ExplorerApp {
             let title = format!("{active_title} - rs-explorer");
             window.set_window_title(&title);
         }
+        if let Some(new_path) = self.ready_rename_path.take() {
+            self.start_rename_path(new_path, window, cx);
+        }
 
         let theme =
             ExplorerTheme::from_skin(self.active_skin(), self.config.theme, window.appearance());
 
-        // Only update TextField colors & localized search placeholder when theme or tab changes.
         let sync_key = (theme.skin_id.clone(), theme.is_dark, active_title.clone());
         if self.last_input_sync.as_ref() != Some(&sync_key) {
             let s = current_strings();
@@ -407,12 +373,20 @@ impl Render for ExplorerApp {
         let main_pane = match self.workspace.active_tab().location {
             TabLocation::Home => render_home_view(self, &theme, cx).into_any_element(),
             TabLocation::ThisPc => render_this_pc_view(self, &theme, cx).into_any_element(),
-            TabLocation::Directory(_) => render_file_list(self, &theme, cx).into_any_element(),
+            TabLocation::Network => render_network_view(self, &theme, cx).into_any_element(),
+            TabLocation::Linux => render_linux_view(self, &theme, cx).into_any_element(),
+            TabLocation::Directory(_) => match self.config.view_mode {
+                ViewMode::Details => render_file_list(self, &theme, window, cx).into_any_element(),
+                _ => render_icon_grid(self, &theme, window, cx).into_any_element(),
+            },
         };
+        let side_pane = (self.config.right_pane != RightPaneMode::None)
+            .then(|| render_side_pane(self, &theme, cx));
         let statusbar = render_statusbar(self, &theme, cx);
-        let overflow_overlay = self
-            .overflow_menu_open
-            .then(|| render_overflow_menu(self, &theme, cx));
+        let popover_overlay = self
+            .active_popover
+            .clone()
+            .map(|pop| render_active_popover(&pop, self, &theme, cx));
         let context_overlay = self
             .context_menu
             .clone()
@@ -430,6 +404,18 @@ impl Render for ExplorerApp {
             .text_color(theme.text_primary)
             .on_key_down(cx.listener(Self::handle_list_key_down))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if let Some((start_x, start_w)) = this.resizing_sidebar {
+                    if event.pressed_button != Some(MouseButton::Left) {
+                        this.resizing_sidebar = None;
+                        this.persist_config();
+                    } else {
+                        let cur_x: f32 = event.position.x.into();
+                        this.config.sidebar_width =
+                            (start_w + (cur_x - start_x)).clamp(176.0, 360.0);
+                    }
+                    cx.notify();
+                    return;
+                }
                 if let Some((idx, start_x, start_w)) = this.resizing_col {
                     if event.pressed_button != Some(MouseButton::Left) {
                         this.resizing_col = None;
@@ -437,7 +423,7 @@ impl Render for ExplorerApp {
                     } else if idx < this.config.col_widths.len() {
                         let cur_x: f32 = event.position.x.into();
                         let vp_w: f32 = window.viewport_size().width.into();
-                        let sidebar_w = this.config.sidebar_width.clamp(180.0, 340.0);
+                        let sidebar_w = this.config.sidebar_width.clamp(176.0, 360.0);
                         let avail = (vp_w - sidebar_w - 48.0).max(420.0);
                         let others: f32 = this
                             .config
@@ -457,7 +443,14 @@ impl Render for ExplorerApp {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    let mut changed = false;
                     if this.resizing_col.take().is_some() {
+                        changed = true;
+                    }
+                    if this.resizing_sidebar.take().is_some() {
+                        changed = true;
+                    }
+                    if changed {
                         this.persist_config();
                         cx.notify();
                     }
@@ -501,12 +494,11 @@ impl Render for ExplorerApp {
                 this.editing_address = false;
                 this.renaming_path = None;
                 if this.workspace.active_tab().is_deep_search() {
-                    this.search_input
-                        .update(cx, |f, cx| f.set_text("", None, cx));
-                    this.exit_deep_search(cx);
+                    this.clear_search(window, cx);
+                } else {
+                    this.focus_list(window, cx);
+                    cx.notify();
                 }
-                this.focus_list(window, cx);
-                cx.notify();
             }))
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
                 if this.context_menu.is_none() {
@@ -572,6 +564,14 @@ impl Render for ExplorerApp {
                 this.show_properties(window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleHidden, _, cx| this.toggle_hidden(cx)))
+            .on_action(
+                cx.listener(|this, _: &TogglePreviewPane, _, cx| this.toggle_preview_pane(cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ToggleDetailsPane, _, cx| this.toggle_details_pane(cx)),
+            )
+            .on_action(cx.listener(|this, _: &UndoAction, _, cx| this.undo_last_action(cx)))
+            .on_action(cx.listener(|this, _: &RedoAction, _, cx| this.redo_last_action(cx)))
             .on_action(cx.listener(|this, _: &OpenTerminal, _, _| {
                 let dir = this.workspace.active_tab().current_path.clone();
                 this.shell_worker.send(ShellRequest::OpenTerminal { dir });
@@ -585,10 +585,11 @@ impl Render for ExplorerApp {
                     .flex()
                     .overflow_hidden()
                     .child(sidebar)
-                    .child(main_pane),
+                    .child(main_pane)
+                    .when_some(side_pane, |el, sp| el.child(sp)),
             )
             .child(statusbar)
-            .when_some(overflow_overlay, |el, ov| el.child(ov))
+            .when_some(popover_overlay, |el, ov| el.child(ov))
             .when_some(context_overlay, |el, menu| el.child(menu))
     }
 }

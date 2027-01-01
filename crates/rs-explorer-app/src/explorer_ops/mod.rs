@@ -1,5 +1,7 @@
 mod events;
+mod input_ops;
 mod menu_ops;
+pub mod undo_ops;
 
 use std::path::PathBuf;
 
@@ -25,6 +27,10 @@ impl ExplorerApp {
         self.search_engine.cancel_tab(tab_id);
         let gen_id = self.loader.request_load(tab_id, path);
         self.workspace.active_tab_mut().begin_refresh(gen_id);
+    }
+
+    pub fn apply_window_icon(&self, window: &Window) {
+        rs_explorer_shell::apply_embedded_window_icon(extract_hwnd(window));
     }
 
     pub fn sync_watcher_and_title(&mut self, window: &mut Window) {
@@ -71,7 +77,7 @@ impl ExplorerApp {
 
         let gen_id = match target {
             TabLocation::Directory(ref path) => self.loader.request_load(tab_id, path.clone()),
-            TabLocation::Home | TabLocation::ThisPc => {
+            TabLocation::Home | TabLocation::ThisPc | TabLocation::Network | TabLocation::Linux => {
                 self.loader.cancel_tab(tab_id);
                 0
             }
@@ -101,9 +107,14 @@ impl ExplorerApp {
         let tab_id = self.workspace.active_tab().id;
         let root = self.workspace.active_tab().current_path.clone();
         self.loader.cancel_tab(tab_id);
-        let search_gen = self
-            .search_engine
-            .start_search(tab_id, root.clone(), trimmed, 5_000);
+        let search_gen = self.search_engine.start_search_with_visibility(
+            tab_id,
+            root.clone(),
+            trimmed,
+            5_000,
+            self.workspace.show_hidden,
+            self.workspace.show_super_hidden,
+        );
         let tab = self.workspace.active_tab_mut();
         if tab.is_virtual() {
             tab.location = TabLocation::Directory(root);
@@ -135,7 +146,7 @@ impl ExplorerApp {
         self.search_engine.cancel_tab(tab_id);
         let gen_id = match prev {
             TabLocation::Directory(ref path) => self.loader.request_load(tab_id, path.clone()),
-            TabLocation::Home | TabLocation::ThisPc => {
+            TabLocation::Home | TabLocation::ThisPc | TabLocation::Network | TabLocation::Linux => {
                 self.loader.cancel_tab(tab_id);
                 0
             }
@@ -157,7 +168,7 @@ impl ExplorerApp {
         self.search_engine.cancel_tab(tab_id);
         let gen_id = match next {
             TabLocation::Directory(ref path) => self.loader.request_load(tab_id, path.clone()),
-            TabLocation::Home | TabLocation::ThisPc => {
+            TabLocation::Home | TabLocation::ThisPc | TabLocation::Network | TabLocation::Linux => {
                 self.loader.cancel_tab(tab_id);
                 0
             }
@@ -236,7 +247,7 @@ impl ExplorerApp {
         self.sync_active_tab_chrome(window, cx);
     }
 
-    fn sync_active_tab_chrome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sync_active_tab_chrome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tab = self.workspace.active_tab();
         let text = tab
             .deep_search_query()
@@ -286,6 +297,25 @@ impl ExplorerApp {
         self.config.show_hidden = next;
         self.config.show_hidden_override = Some(next);
         self.persist_config();
+        // Bump tree generation and reload expanded sidebar folders so hidden visibility stays in sync.
+        self.tree_generation = self.tree_generation.wrapping_add(1);
+        self.tree_children_cache.clear();
+        for dir in self.expanded_tree_dirs.iter().cloned().collect::<Vec<_>>() {
+            self.loader.request_tree_children(
+                self.tree_generation,
+                dir,
+                next,
+                self.workspace.show_super_hidden,
+            );
+        }
+        if let Some(query) = self
+            .workspace
+            .active_tab()
+            .deep_search_query()
+            .map(str::to_string)
+        {
+            self.start_deep_search(&query, cx);
+        }
         cx.notify();
     }
 
@@ -477,7 +507,7 @@ impl ExplorerApp {
         });
     }
 
-    pub(super) fn selected_path_vec(&self) -> Vec<PathBuf> {
+    pub(crate) fn selected_path_vec(&self) -> Vec<PathBuf> {
         self.workspace
             .active_tab()
             .selected_entries()
@@ -487,7 +517,7 @@ impl ExplorerApp {
     }
 }
 
-fn extract_hwnd(window: &Window) -> isize {
+pub(super) fn extract_hwnd(window: &Window) -> isize {
     if let Ok(handle) = HasWindowHandle::window_handle(window)
         && let RawWindowHandle::Win32(win32) = handle.as_raw()
     {

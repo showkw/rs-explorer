@@ -197,7 +197,7 @@ impl DriveKind {
     }
 
     #[must_use]
-    pub const fn localized_label(self, locale: crate::i18n::UiLocale) -> &'static str {
+    pub fn localized_label(self, locale: crate::i18n::UiLocale) -> &'static str {
         crate::i18n::strings_for(locale).drive_kind_label(self)
     }
 }

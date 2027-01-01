@@ -122,6 +122,12 @@ pub struct UiStrings {
     pub devices_and_drives: &'static str,
     pub local_storage: &'static str,
     pub recent_files: &'static str,
+    pub favorites: &'static str,
+    pub shared: &'static str,
+    pub gallery: &'static str,
+    pub network: &'static str,
+    pub linux_wsl: &'static str,
+    pub no_favorites: &'static str,
     pub col_date_accessed: &'static str,
     pub col_file_location: &'static str,
     // Known folders
@@ -163,21 +169,61 @@ pub struct UiStrings {
     // Command bar & controls
     pub cmd_new: &'static str,
     pub cmd_new_folder: &'static str,
+    pub cmd_new_folder_item: &'static str,
+    pub cmd_new_shortcut: &'static str,
+    pub cmd_new_bmp: &'static str,
+    pub cmd_new_text_doc: &'static str,
+    pub cmd_new_zip: &'static str,
     pub cmd_sort: &'static str,
+    pub cmd_sort_asc: &'static str,
+    pub cmd_sort_desc: &'static str,
+    pub cmd_group_by: &'static str,
+    pub group_none: &'static str,
     pub cmd_view: &'static str,
     pub cmd_compact: &'static str,
+    pub cmd_show_extensions: &'static str,
+    pub cmd_item_checkboxes: &'static str,
+    pub cmd_preview_pane: &'static str,
+    pub cmd_preview_short: &'static str,
+    pub cmd_details_pane: &'static str,
+    pub cmd_filter: &'static str,
+    pub filter_all: &'static str,
+    pub filter_images: &'static str,
+    pub filter_videos: &'static str,
+    pub cmd_select_all: &'static str,
+    pub cmd_select_none: &'static str,
+    pub cmd_invert_selection: &'static str,
+    pub cmd_undo: &'static str,
+    pub cmd_redo: &'static str,
     pub cmd_properties: &'static str,
     pub cmd_terminal: &'static str,
     pub cmd_hidden_on: &'static str,
     pub cmd_hidden_off: &'static str,
     pub cmd_skin_prefix: &'static str,
+    pub view_extra_large: &'static str,
+    pub view_large: &'static str,
+    pub view_medium: &'static str,
+    pub view_small: &'static str,
+    pub view_list: &'static str,
+    pub view_details: &'static str,
+    pub view_tiles: &'static str,
+    pub view_content: &'static str,
     pub theme_auto: &'static str,
     pub theme_light: &'static str,
     pub theme_dark: &'static str,
     // Context menu
     pub ctx_open: &'static str,
+    pub ctx_open_with: &'static str,
+    pub ctx_run_as_admin: &'static str,
     pub ctx_open_new_tab: &'static str,
     pub ctx_open_new_window: &'static str,
+    pub ctx_pin_quick_access: &'static str,
+    pub ctx_unpin_quick_access: &'static str,
+    pub ctx_add_favorite: &'static str,
+    pub ctx_remove_favorite: &'static str,
+    pub ctx_compress_zip: &'static str,
+    pub ctx_extract_all: &'static str,
+    pub ctx_create_shortcut: &'static str,
     pub ctx_cut: &'static str,
     pub ctx_copy: &'static str,
     pub ctx_paste: &'static str,
@@ -188,6 +234,15 @@ pub struct UiStrings {
     pub ctx_open_terminal: &'static str,
     pub ctx_properties: &'static str,
     pub ctx_show_more: &'static str,
+    // Tabs & right panes
+    pub tab_duplicate: &'static str,
+    pub tab_close_others: &'static str,
+    pub tab_close_right: &'static str,
+    pub tab_close: &'static str,
+    pub preview_select_file: &'static str,
+    pub preview_binary: &'static str,
+    pub details_path: &'static str,
+    pub details_attributes: &'static str,
     // Status bar & search engine
     pub status_searching_deep: &'static str,
     pub status_engine_mft: &'static str,
@@ -200,6 +255,12 @@ pub struct UiStrings {
     pub msg_paste_cancelled: &'static str,
     pub msg_context_cmd_done: &'static str,
     pub msg_path_copied: &'static str,
+    pub msg_compressed_zip: &'static str,
+    pub msg_extracted_zip: &'static str,
+    pub msg_nothing_to_undo: &'static str,
+    pub msg_nothing_to_redo: &'static str,
+    pub msg_pinned_qa: &'static str,
+    pub msg_unpinned_qa: &'static str,
     // Name validation errors
     pub err_name_empty: &'static str,
     pub err_name_dots: &'static str,
@@ -438,5 +499,23 @@ mod tests {
         assert_eq!(en.items_count(1), "1 item");
         assert_eq!(en.items_count(5), "5 items");
         assert_eq!(zh.items_count(5), "5 个项目");
+
+        // Validate ALL 7 external JSON locale dictionaries deserialize cleanly with no empty labels.
+        for locale in [
+            UiLocale::ZhCn,
+            UiLocale::ZhTw,
+            UiLocale::EnUs,
+            UiLocale::JaJp,
+            UiLocale::KoKr,
+            UiLocale::DeDe,
+            UiLocale::RuRu,
+        ] {
+            let s = strings_for(locale);
+            assert!(!s.home.is_empty());
+            assert!(!s.filter_all.is_empty());
+            assert!(!s.cmd_select_all.is_empty());
+            assert!(!s.cmd_new_zip.is_empty());
+            assert!(!s.cmd_preview_short.is_empty());
+        }
     }
 }

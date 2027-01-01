@@ -137,16 +137,15 @@ fn e2e_dual_engine_search_and_mft_index_lifecycle() {
             live.sync_incremental('C')
                 .expect("elevated USN incremental sync must succeed");
         }
-        Err(msg) => {
-            let expected_env_limit = msg.contains("拒绝访问")
-                || msg.contains("Access is denied")
-                || msg.contains("os error 5")
-                || msg.contains("管理员")
-                || msg.contains("USN")
-                || msg.contains("无法打开");
+        Err(err) => {
+            // Structured Win32 error code check: ERROR_ACCESS_DENIED (5) on non-elevated runs,
+            // or explicit non-NTFS / USN-inactive volume error codes (1, 50, 1178, 1179).
+            let expected_env_limit =
+                err.is_access_denied() || matches!(err.win32_code, Some(1 | 50 | 1178 | 1179));
             assert!(
                 expected_env_limit,
-                "unexpected NTFS probe error (not standard privilege/volume limit): {msg}"
+                "unexpected NTFS probe error (code={:?}): {}",
+                err.win32_code, err.message
             );
         }
     }

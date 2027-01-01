@@ -1,15 +1,44 @@
+use std::path::Path;
+use std::sync::Arc;
+
 use gpui::{
     Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
-    StatefulInteractiveElement, Styled, div, img, prelude::*, px, relative,
+    RenderImage, StatefulInteractiveElement, Styled, div, img, prelude::*, px,
 };
-use rs_explorer_core::entry::{DriveKind, RecentFileItem, format_size, format_timestamp};
+use rs_explorer_core::entry::{RecentFileItem, format_timestamp};
 use rs_explorer_core::i18n::current_strings;
+use rs_explorer_core::search::SearchQuery;
+use rs_explorer_core::sort::compute_pinyin_initials;
+use rs_explorer_core::win_profile::format_location_subtitle;
 
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
+use crate::views::this_pc::{render_drives_grid, section_header};
+
+/// Native Windows 11 Home bottom pill selector matching stock Explorer ("最近使用的文件" / "收藏夹" / "已共享").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HomeSubTab {
+    #[default]
+    Recent,
+    Favorites,
+    Shared,
+}
+
+fn matches_home_item(name: &str, ext: &str, parsed: &SearchQuery) -> bool {
+    if parsed.is_empty() {
+        return true;
+    }
+    if parsed.size_filter.is_some() {
+        return false;
+    }
+    let low = name.to_lowercase();
+    let py = compute_pinyin_initials(name);
+    parsed.matches_parts(&low, &py, ext)
+}
 
 /// Faithful Windows 11 23H2 Home ("主文件夹" / "Home") view featuring a 3-column Quick Access
-/// card grid with real 32x32 Win32 Shell icons plus a Devices and Drives section.
+/// card grid, Recent / Favorites / Shared segmented pill tabs, real-time search & category filter,
+/// and Devices and Drives cards.
 pub fn render_home_view(
     app: &mut ExplorerApp,
     theme: &ExplorerTheme,
@@ -17,18 +46,29 @@ pub fn render_home_view(
 ) -> impl IntoElement + use<> {
     let s = current_strings();
     let icon_font = theme.icon_font.clone();
+    let query = app.workspace.active_tab().filter_query.trim().to_string();
+    let parsed = SearchQuery::parse(&query);
+    let home_tab = app.home_tab;
 
     let quick_items: Vec<_> = app
         .quick_access
         .iter()
-        .filter(|q| q.id != "home")
+        .filter(|q| {
+            q.id != "home" && (parsed.terms.is_empty() || matches_home_item(&q.label, "", &parsed))
+        })
         .cloned()
         .collect();
     let quick_icons: Vec<_> = quick_items
         .iter()
         .map(|q| app.icon_cache.path_large_icon(&q.path))
         .collect();
-    let recent_files = app.recent_files.clone();
+
+    let recent_files: Vec<_> = app
+        .recent_files
+        .iter()
+        .filter(|r| matches_home_item(&r.name, &r.extension, &parsed))
+        .cloned()
+        .collect();
     let recent_icons: Vec<_> = recent_files
         .iter()
         .map(|r| {
@@ -36,7 +76,48 @@ pub fn render_home_view(
                 .entry_icon_for_path(&r.path, &r.extension, false)
         })
         .collect();
-    let drives = app.drives.clone();
+
+    let favorite_rows: Vec<RecentFileItem> = app
+        .config
+        .favorites
+        .iter()
+        .filter_map(|p| {
+            let name = p.file_name()?.to_string_lossy().into_owned();
+            let ext = p
+                .extension()
+                .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default();
+            if !matches_home_item(&name, &ext, &parsed) {
+                return None;
+            }
+            Some(RecentFileItem {
+                name,
+                path: p.clone(),
+                extension: ext,
+                location_label: format_location_subtitle(p, &app.drives),
+                accessed_unix_secs: None,
+            })
+        })
+        .collect();
+    let favorite_icons: Vec<_> = favorite_rows
+        .iter()
+        .map(|r| {
+            // Never call synchronous `Path::is_dir()` on the GPUI render thread (an offline SMB
+            // favorite would freeze the window). Infer directory hint strictly from in-memory data.
+            let is_dir_hint = r.extension.is_empty()
+                || app.quick_access.iter().any(|qa| qa.path == r.path)
+                || app.drives.iter().any(|d| d.root_path == r.path);
+            app.icon_cache
+                .entry_icon_for_path(&r.path, &r.extension, is_dir_hint)
+        })
+        .collect();
+
+    let drives: Vec<_> = app
+        .drives
+        .iter()
+        .filter(|d| query.is_empty() || d.display_name().to_lowercase().contains(&query))
+        .cloned()
+        .collect();
     let drive_icons: Vec<_> = drives
         .iter()
         .map(|d| app.icon_cache.path_large_icon(&d.root_path))
@@ -53,13 +134,14 @@ pub fn render_home_view(
         .py_5()
         .flex()
         .flex_col()
-        .gap_6()
+        .gap_5()
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
                 this.selected_home_item = None;
                 this.dismiss_context_menu(cx);
                 this.focus_list(window, cx);
+                cx.notify();
             }),
         )
         .child(section_header(s.quick_access, &icon_font, theme))
@@ -113,6 +195,7 @@ pub fn render_home_view(
                                 cx.stop_propagation();
                                 this.dismiss_context_menu(cx);
                                 this.selected_home_item = Some((target.clone(), true));
+                                this.refresh_preview_for_selection(cx);
                                 if event.click_count >= 2 {
                                     this.navigate_active_tab(target.clone(), window, cx);
                                 } else {
@@ -183,21 +266,104 @@ pub fn render_home_view(
                                             .font_family(font)
                                             .text_size(px(10.0))
                                             .text_color(theme.text_muted)
-                                            .child(fluent_icons::PIN),
+                                            .child(fluent_icons::PIN_SOLID),
                                     )
                                 }),
                         )
                 })),
         )
-        .when(!recent_files.is_empty(), |el| {
-            el.child(section_header(s.recent_files, &icon_font, theme))
-                .child(render_recent_table(
-                    &recent_files,
-                    &recent_icons,
-                    selected_home.as_deref(),
+        // Native Windows 11 pill switcher: Recent / Favorites / Shared
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(home_pill(
+                    "home-pill-recent",
+                    fluent_icons::REFRESH,
+                    s.recent_files,
+                    home_tab == HomeSubTab::Recent,
+                    &icon_font,
                     theme,
-                    cx,
+                    cx.listener(|this, _, _, cx| {
+                        this.home_tab = HomeSubTab::Recent;
+                        cx.notify();
+                    }),
                 ))
+                .child(home_pill(
+                    "home-pill-fav",
+                    fluent_icons::STAR,
+                    s.favorites,
+                    home_tab == HomeSubTab::Favorites,
+                    &icon_font,
+                    theme,
+                    cx.listener(|this, _, _, cx| {
+                        this.home_tab = HomeSubTab::Favorites;
+                        cx.notify();
+                    }),
+                ))
+                .child(home_pill(
+                    "home-pill-shared",
+                    fluent_icons::PEOPLE,
+                    s.shared,
+                    home_tab == HomeSubTab::Shared,
+                    &icon_font,
+                    theme,
+                    cx.listener(|this, _, _, cx| {
+                        this.home_tab = HomeSubTab::Shared;
+                        cx.notify();
+                    }),
+                )),
+        )
+        .child(match home_tab {
+            HomeSubTab::Recent => {
+                if recent_files.is_empty() {
+                    div()
+                        .py_3()
+                        .text_xs()
+                        .text_color(theme.text_muted)
+                        .child(if query.is_empty() {
+                            s.empty_folder
+                        } else {
+                            s.no_matching_items
+                        })
+                        .into_any_element()
+                } else {
+                    render_recent_table(
+                        &recent_files,
+                        &recent_icons,
+                        selected_home.as_deref(),
+                        theme,
+                        cx,
+                    )
+                    .into_any_element()
+                }
+            }
+            HomeSubTab::Favorites => {
+                if favorite_rows.is_empty() {
+                    div()
+                        .py_3()
+                        .text_xs()
+                        .text_color(theme.text_muted)
+                        .child(s.no_favorites)
+                        .into_any_element()
+                } else {
+                    render_recent_table(
+                        &favorite_rows,
+                        &favorite_icons,
+                        selected_home.as_deref(),
+                        theme,
+                        cx,
+                    )
+                    .into_any_element()
+                }
+            }
+            HomeSubTab::Shared => div()
+                .py_3()
+                .text_xs()
+                .text_color(theme.text_muted)
+                .child(s.empty_folder)
+                .into_any_element(),
         })
         .child(section_header(s.devices_and_drives, &icon_font, theme))
         .child(render_drives_grid(
@@ -209,238 +375,50 @@ pub fn render_home_view(
         ))
 }
 
-/// Faithful Windows 11 23H2 This PC ("此电脑" / "This PC") view with full drive storage cards.
-pub fn render_this_pc_view(
-    app: &mut ExplorerApp,
-    theme: &ExplorerTheme,
-    cx: &mut Context<ExplorerApp>,
-) -> impl IntoElement + use<> {
-    let s = current_strings();
-    let icon_font = theme.icon_font.clone();
-    let drives = app.drives.clone();
-    let drive_icons: Vec<_> = drives
-        .iter()
-        .map(|d| app.icon_cache.path_large_icon(&d.root_path))
-        .collect();
-    let selected_home = app.selected_home_item.as_ref().map(|(p, _)| p.clone());
-
-    div()
-        .id("thispc-scroll")
-        .flex_1()
-        .h_full()
-        .overflow_y_scroll()
-        .bg(theme.content_bg)
-        .px_7()
-        .py_5()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, window, cx| {
-                this.selected_home_item = None;
-                this.dismiss_context_menu(cx);
-                this.focus_list(window, cx);
-            }),
-        )
-        .child(section_header(s.devices_and_drives, &icon_font, theme))
-        .child(render_drives_grid(
-            &drives,
-            &drive_icons,
-            selected_home.as_deref(),
-            theme,
-            cx,
-        ))
-}
-
-fn section_header(
-    title: &'static str,
+#[allow(clippy::too_many_arguments)]
+fn home_pill(
+    id: &'static str,
+    glyph: &'static str,
+    label: &'static str,
+    active: bool,
     icon_font: &gpui::SharedString,
     theme: &ExplorerTheme,
+    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
     div()
+        .id(id)
+        .h(px(30.0))
+        .px_3()
+        .rounded(px(15.0))
         .flex()
         .items_center()
-        .gap_2()
-        .text_sm()
-        .text_color(theme.text_primary)
+        .gap_1p5()
+        .cursor_pointer()
+        .text_size(px(12.0))
+        .bg(if active {
+            theme.accent
+        } else {
+            theme.row_hover_bg
+        })
+        .text_color(if active {
+            gpui::white()
+        } else {
+            theme.text_primary
+        })
+        .on_click(on_click)
         .child(
             div()
                 .font_family(icon_font.clone())
-                .text_size(px(10.0))
-                .text_color(theme.text_secondary)
-                .child(fluent_icons::CHEVRON_DOWN),
+                .text_size(px(12.0))
+                .child(glyph),
         )
-        .child(title)
-}
-
-fn render_drives_grid(
-    drives: &[rs_explorer_core::entry::DriveInfo],
-    drive_icons: &[Option<std::sync::Arc<gpui::RenderImage>>],
-    selected_path: Option<&std::path::Path>,
-    theme: &ExplorerTheme,
-    cx: &mut Context<ExplorerApp>,
-) -> impl IntoElement + use<> {
-    let s = current_strings();
-    let icon_font = theme.icon_font.clone();
-
-    if drives.is_empty() {
-        return div()
-            .py_4()
-            .text_sm()
-            .text_color(theme.text_muted)
-            .child(s.no_drives_found)
-            .into_any_element();
-    }
-
-    div()
-        .flex()
-        .flex_wrap()
-        .gap_3()
-        .children(drives.iter().enumerate().map(|(ix, drive)| {
-            let is_selected = selected_path == Some(drive.root_path.as_path());
-            let target = drive.root_path.clone();
-            let target_ctx = drive.root_path.clone();
-            let ratio = drive.used_ratio();
-            let fill_color = if ratio >= 0.90 {
-                theme.drive_warn
-            } else {
-                theme.drive_fill
-            };
-            let space_text = if drive.total_bytes > 0 {
-                s.free_of_total(
-                    &format_size(drive.free_bytes),
-                    &format_size(drive.total_bytes),
-                )
-            } else {
-                drive.drive_kind.default_label().to_string()
-            };
-            let icon_opt = drive_icons.get(ix).cloned().flatten();
-            let glyph = match drive.drive_kind {
-                DriveKind::Removable => fluent_icons::USB_DRIVE,
-                DriveKind::Network => fluent_icons::NETWORK_DRIVE,
-                _ => fluent_icons::HARD_DRIVE,
-            };
-            let font = icon_font.clone();
-
-            div()
-                .id(("drive-card", ix))
-                .w(px(268.0))
-                .h(px(72.0))
-                .px_3()
-                .rounded(px(6.0))
-                .flex()
-                .items_center()
-                .gap_3()
-                .cursor_pointer()
-                .bg(if is_selected {
-                    theme.row_selected_bg
-                } else {
-                    ExplorerTheme::transparent()
-                })
-                .border_1()
-                .border_color(if is_selected {
-                    theme.accent_soft
-                } else {
-                    ExplorerTheme::transparent()
-                })
-                .hover(|st| {
-                    st.bg(if is_selected {
-                        theme.row_selected_hover_bg
-                    } else {
-                        theme.row_hover_bg
-                    })
-                })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.dismiss_context_menu(cx);
-                        this.selected_home_item = Some((target.clone(), true));
-                        if event.click_count >= 2 {
-                            this.navigate_active_tab(target.clone(), window, cx);
-                        } else {
-                            cx.notify();
-                        }
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.selected_home_item = Some((target_ctx.clone(), true));
-                        this.open_path_context_menu(
-                            target_ctx.clone(),
-                            true,
-                            event.position,
-                            window,
-                            cx,
-                        );
-                    }),
-                )
-                .child(if let Some(icon) = icon_opt {
-                    img(icon)
-                        .w(px(32.0))
-                        .h(px(32.0))
-                        .flex_none()
-                        .into_any_element()
-                } else {
-                    div()
-                        .w(px(32.0))
-                        .h(px(32.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .font_family(font)
-                        .text_size(px(24.0))
-                        .text_color(theme.text_secondary)
-                        .child(glyph)
-                        .into_any_element()
-                })
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(theme.text_primary)
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .child(drive.display_name()),
-                        )
-                        .when(drive.total_bytes > 0, |el| {
-                            el.child(
-                                div()
-                                    .h(px(12.0))
-                                    .w_full()
-                                    .rounded(px(2.0))
-                                    .bg(theme.drive_track)
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .overflow_hidden()
-                                    .child(div().h_full().w(relative(ratio)).bg(fill_color)),
-                            )
-                        })
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.text_muted)
-                                .child(space_text),
-                        ),
-                )
-        }))
-        .into_any_element()
+        .child(label)
 }
 
 fn render_recent_table(
     files: &[RecentFileItem],
-    icons: &[Option<std::sync::Arc<gpui::RenderImage>>],
-    selected_path: Option<&std::path::Path>,
+    icons: &[Option<Arc<RenderImage>>],
+    selected_path: Option<&Path>,
     theme: &ExplorerTheme,
     cx: &mut Context<ExplorerApp>,
 ) -> impl IntoElement + use<> {
@@ -500,6 +478,7 @@ fn render_recent_table(
                         cx.stop_propagation();
                         this.dismiss_context_menu(cx);
                         this.selected_home_item = Some((target.clone(), false));
+                        this.refresh_preview_for_selection(cx);
                         if event.click_count >= 2 {
                             this.open_entry_path(target.clone(), false, window, cx);
                         } else {

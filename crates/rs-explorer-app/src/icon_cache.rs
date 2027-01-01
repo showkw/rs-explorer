@@ -22,6 +22,7 @@ pub struct IconCache {
     type_names: HashMap<IconKey, String>,
     path_order: VecDeque<IconKey>,
     pending: HashSet<IconKey>,
+    invalidation_gen: u64,
 }
 
 impl IconCache {
@@ -33,6 +34,7 @@ impl IconCache {
             type_names: HashMap::new(),
             path_order: VecDeque::new(),
             pending: HashSet::new(),
+            invalidation_gen: 1,
         }
     }
 
@@ -42,10 +44,13 @@ impl IconCache {
     }
 
     /// Upload a completed background icon and OS type description into the in-memory GPU cache,
-    /// enforcing bounded memory on per-path icons while keeping extension icons resident.
+    /// discarding stale pre-invalidation per-path results and enforcing bounded FIFO memory.
     pub fn insert_ready(&mut self, ready: IconReady) {
-        self.pending.remove(&ready.key);
         let is_path_key = matches!(ready.key, IconKey::PathSmall(_) | IconKey::PathLarge(_));
+        if is_path_key && ready.generation < self.invalidation_gen {
+            return;
+        }
+        self.pending.remove(&ready.key);
         if is_path_key && !self.entries.contains_key(&ready.key) {
             self.path_order.push_back(ready.key.clone());
             while self.path_order.len() > MAX_PATH_ICONS {
@@ -62,9 +67,10 @@ impl IconCache {
         self.entries.insert(ready.key, image);
     }
 
-    /// Invalidate cached per-file icons inside `dir` (called on F5 refresh so edited `.lnk`/`.exe`
-    /// icons reload cleanly without touching global extension icons).
+    /// Invalidate cached per-file icons inside `dir` and advance `invalidation_gen` so any
+    /// in-flight pre-refresh worker response cannot repopulate stale icons.
     pub fn invalidate_dir(&mut self, dir: &Path) {
+        self.invalidation_gen = self.invalidation_gen.saturating_add(1);
         let should_drop = |key: &IconKey| match key {
             IconKey::PathSmall(p) | IconKey::PathLarge(p) => p.parent() == Some(dir),
             _ => false,
@@ -88,6 +94,24 @@ impl IconCache {
             return self.path_small_icon(path);
         }
         self.entry_icon(extension, is_dir)
+    }
+
+    /// Lookup large icon for a filesystem entry (used in Icon / Tile views).
+    pub fn entry_large_icon_for_path(
+        &mut self,
+        path: &Path,
+        extension: &str,
+        is_dir: bool,
+    ) -> Option<Arc<RenderImage>> {
+        if !is_dir && needs_per_file_icon(extension) {
+            return self.path_large_icon(path);
+        }
+        let key = if is_dir {
+            IconKey::FolderLarge
+        } else {
+            IconKey::ExtensionLarge(extension.to_lowercase())
+        };
+        self.lookup_or_enqueue(key)
     }
 
     /// Lookup small icon for a file extension or folder (enqueues background fetch on miss).
@@ -143,7 +167,8 @@ impl IconCache {
             return cached.clone();
         }
         if self.pending.insert(key.clone()) {
-            self.worker.request(key);
+            self.worker
+                .request_with_generation(key, self.invalidation_gen);
         }
         None
     }

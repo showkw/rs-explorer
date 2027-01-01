@@ -11,7 +11,10 @@ use crate::config::{AppConfig, save_config_to};
 use crate::entry::{DriveInfo, FileEntry, QuickAccessItem, RecentFileItem};
 use crate::fs_win::{list_drives, stream_directory_entries};
 use crate::skin::{ThemeSkin, ensure_theme_template, load_all_skins};
-use crate::win_profile::{read_windows_quick_access, read_windows_recent_files};
+use crate::win_profile::{
+    OneDriveFolder, WslDistro, detect_onedrive_folders, list_child_subdirectories,
+    read_windows_quick_access, read_windows_recent_files, read_wsl_distros,
+};
 
 /// Process-wide monotonically increasing request ID shared by directory loading and deep search
 /// so events from different engines can never collide on the same numeric generation.
@@ -50,6 +53,13 @@ pub enum LoadEvent {
     DrivesUpdated(Vec<DriveInfo>),
     QuickAccessUpdated(Vec<QuickAccessItem>),
     RecentFilesUpdated(Vec<RecentFileItem>),
+    WslDistrosUpdated(Vec<WslDistro>),
+    OneDriveUpdated(Vec<OneDriveFolder>),
+    TreeChildrenLoaded {
+        generation: u64,
+        parent: PathBuf,
+        children: Vec<(String, PathBuf)>,
+    },
     SkinsUpdated(Vec<ThemeSkin>),
 }
 
@@ -65,6 +75,12 @@ enum LoaderCommand {
 
 enum SidebarCommand {
     Refresh,
+    LoadTreeChildren {
+        generation: u64,
+        parent: PathBuf,
+        show_hidden: bool,
+        show_super_hidden: bool,
+    },
     Shutdown,
 }
 
@@ -152,9 +168,25 @@ impl DirectoryLoader {
             .insert(tab_id, next_request_id());
     }
 
-    /// Refresh logical drives, Windows Quick Access, and Recent Files on the isolated sidebar thread.
+    /// Refresh logical drives, Windows Quick Access, Recent Files, OneDrive & WSL on sidebar thread.
     pub fn request_sidebar_refresh(&self) {
         let _ = self.sidebar_tx.send(SidebarCommand::Refresh);
+    }
+
+    /// Asynchronously enumerate child subdirectories for an expanded left-sidebar tree node.
+    pub fn request_tree_children(
+        &self,
+        generation: u64,
+        parent: PathBuf,
+        show_hidden: bool,
+        show_super_hidden: bool,
+    ) {
+        let _ = self.sidebar_tx.send(SidebarCommand::LoadTreeChildren {
+            generation,
+            parent,
+            show_hidden,
+            show_super_hidden,
+        });
     }
 
     /// Reload built-in and external skins off the UI thread.
@@ -233,35 +265,67 @@ fn run_sidebar_loop(
         if shutdown.load(Ordering::Acquire) || matches!(cmd, SidebarCommand::Shutdown) {
             break;
         }
-        // Coalesce burst refresh requests into a single scan.
-        while let Ok(next) = rx.try_recv() {
-            if matches!(next, SidebarCommand::Shutdown) {
-                return;
+        match cmd {
+            SidebarCommand::Shutdown => break,
+            SidebarCommand::LoadTreeChildren {
+                generation,
+                parent,
+                show_hidden,
+                show_super_hidden,
+            } => {
+                let children =
+                    list_child_subdirectories(&parent, show_hidden, show_super_hidden, 2_000);
+                if event_tx
+                    .send(LoadEvent::TreeChildrenLoaded {
+                        generation,
+                        parent,
+                        children,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
             }
-        }
-        if shutdown.load(Ordering::Acquire) {
-            break;
-        }
-        let drives = list_drives();
-        if event_tx
-            .send(LoadEvent::DrivesUpdated(drives.clone()))
-            .is_err()
-            || shutdown.load(Ordering::Acquire)
-        {
-            break;
-        }
-        let quick = read_windows_quick_access(&drives);
-        if event_tx.send(LoadEvent::QuickAccessUpdated(quick)).is_err()
-            || shutdown.load(Ordering::Acquire)
-        {
-            break;
-        }
-        let recent = read_windows_recent_files(&drives, 20);
-        if event_tx
-            .send(LoadEvent::RecentFilesUpdated(recent))
-            .is_err()
-        {
-            break;
+            SidebarCommand::Refresh => {
+                if shutdown.load(Ordering::Acquire) {
+                    break;
+                }
+                let drives = list_drives();
+                if event_tx
+                    .send(LoadEvent::DrivesUpdated(drives.clone()))
+                    .is_err()
+                    || shutdown.load(Ordering::Acquire)
+                {
+                    break;
+                }
+                let onedrives = detect_onedrive_folders();
+                if event_tx
+                    .send(LoadEvent::OneDriveUpdated(onedrives))
+                    .is_err()
+                    || shutdown.load(Ordering::Acquire)
+                {
+                    break;
+                }
+                let wsl = read_wsl_distros();
+                if event_tx.send(LoadEvent::WslDistrosUpdated(wsl)).is_err()
+                    || shutdown.load(Ordering::Acquire)
+                {
+                    break;
+                }
+                let quick = read_windows_quick_access(&drives);
+                if event_tx.send(LoadEvent::QuickAccessUpdated(quick)).is_err()
+                    || shutdown.load(Ordering::Acquire)
+                {
+                    break;
+                }
+                let recent = read_windows_recent_files(&drives, 20);
+                if event_tx
+                    .send(LoadEvent::RecentFilesUpdated(recent))
+                    .is_err()
+                {
+                    break;
+                }
+            }
         }
     }
 }

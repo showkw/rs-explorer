@@ -1,49 +1,14 @@
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
 
-static IN_FLIGHT_MUTATIONS: AtomicUsize = AtomicUsize::new(0);
-static MUTATION_DONE_LOCK: Mutex<()> = Mutex::new(());
-static MUTATION_DONE_CV: Condvar = Condvar::new();
-
-/// Wait up to `timeout` after the last window closes for any already-started filesystem mutations
-/// (`CreateFolder`, `Rename`, `Delete`, `Paste`) to finish cleanly before process termination.
-pub fn wait_for_in_flight_mutations(timeout: Duration) {
-    let deadline = Instant::now() + timeout;
-    let mut guard = MUTATION_DONE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    while IN_FLIGHT_MUTATIONS.load(Ordering::Acquire) > 0 {
-        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-            break;
-        };
-        let (next_guard, res) = MUTATION_DONE_CV
-            .wait_timeout(guard, remaining)
-            .unwrap_or_else(|e| e.into_inner());
-        guard = next_guard;
-        if res.timed_out() {
-            break;
-        }
-    }
-}
-
-struct MutationGuard;
-impl MutationGuard {
-    fn enter() -> Self {
-        IN_FLIGHT_MUTATIONS.fetch_add(1, Ordering::AcqRel);
-        Self
-    }
-}
-impl Drop for MutationGuard {
-    fn drop(&mut self) {
-        if IN_FLIGHT_MUTATIONS.fetch_sub(1, Ordering::AcqRel) == 1 {
-            let _guard = MUTATION_DONE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            MUTATION_DONE_CV.notify_all();
-        }
-    }
-}
+#[cfg(windows)]
+use crate::worker_guard::ComStaGuard;
+use crate::worker_guard::MutationGuard;
+pub use crate::worker_guard::wait_for_in_flight_mutations;
 
 use crate::context_menu::show_native_context_menu;
 use crate::native_menu::{NativeMenuItem, NativeMenuSession, prepare_native_menu_session};
@@ -51,11 +16,32 @@ use crate::ops::{
     ClipboardMode, FileOpOutcome, create_folder, delete_paths, open_in_terminal, open_path,
     paste_clipboard_files, rename_path, show_properties, write_clipboard_files,
 };
+use crate::shell_ext::{
+    compress_to_zip, create_bmp_file, create_empty_zip, create_shortcut, create_text_file,
+    extract_archive, open_new_shortcut_wizard, open_with_dialog, pin_quick_access, run_as_admin,
+};
+
+/// Distinguishes user-initiated renames from Undo/Redo replays so the UI updates its undo/redo
+/// stacks strictly after the Windows filesystem confirms the rename succeeded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenameOrigin {
+    Normal,
+    Undo,
+    Redo,
+}
 
 /// Requests executed on the dedicated Windows COM STA worker thread.
 #[derive(Debug)]
 pub enum ShellRequest {
     Open {
+        hwnd: isize,
+        path: PathBuf,
+    },
+    OpenWith {
+        hwnd: isize,
+        path: PathBuf,
+    },
+    RunAsAdmin {
         hwnd: isize,
         path: PathBuf,
     },
@@ -74,9 +60,40 @@ pub enum ShellRequest {
         dir: PathBuf,
         base_name: String,
     },
+    CreateTextFile {
+        dir: PathBuf,
+        base_stem: String,
+    },
+    CreateBmpFile {
+        dir: PathBuf,
+        base_stem: String,
+    },
+    CreateEmptyZip {
+        dir: PathBuf,
+        base_stem: String,
+    },
+    OpenNewShortcutWizard {
+        dir: PathBuf,
+    },
+    CreateShortcut {
+        target: PathBuf,
+    },
+    PinQuickAccess {
+        path: PathBuf,
+        pin: bool,
+    },
+    CompressToZip {
+        paths: Vec<PathBuf>,
+        refresh_dir: PathBuf,
+    },
+    ExtractArchive {
+        archive: PathBuf,
+        refresh_dir: PathBuf,
+    },
     Rename {
         src: PathBuf,
         new_name: String,
+        origin: RenameOrigin,
     },
     Delete {
         hwnd: isize,
@@ -123,6 +140,17 @@ pub enum ShellEvent {
         message: String,
         refresh_dir: Option<PathBuf>,
         select_path: Option<PathBuf>,
+        auto_rename: bool,
+    },
+    Renamed {
+        from: PathBuf,
+        to: PathBuf,
+        origin: RenameOrigin,
+        message: String,
+        refresh_dir: Option<PathBuf>,
+    },
+    QuickAccessChanged {
+        message: String,
     },
     ContextMenuReady {
         session_id: u64,
@@ -137,9 +165,31 @@ pub enum ShellEvent {
     },
 }
 
+struct QueuedRequest {
+    req: ShellRequest,
+    _guard: Option<MutationGuard>,
+}
+
+fn is_mutating_request(req: &ShellRequest) -> bool {
+    matches!(
+        req,
+        ShellRequest::CreateFolder { .. }
+            | ShellRequest::CreateTextFile { .. }
+            | ShellRequest::CreateBmpFile { .. }
+            | ShellRequest::CreateEmptyZip { .. }
+            | ShellRequest::CreateShortcut { .. }
+            | ShellRequest::PinQuickAccess { .. }
+            | ShellRequest::CompressToZip { .. }
+            | ShellRequest::ExtractArchive { .. }
+            | ShellRequest::Rename { .. }
+            | ShellRequest::Delete { .. }
+            | ShellRequest::Paste { .. }
+    )
+}
+
 /// Dedicated COM STA thread isolating all Windows Shell interactions from GPUI rendering.
 pub struct ShellWorker {
-    req_tx: Sender<ShellRequest>,
+    req_tx: Sender<QueuedRequest>,
     evt_rx: Receiver<ShellEvent>,
     shutdown: Arc<AtomicBool>,
 }
@@ -147,13 +197,13 @@ pub struct ShellWorker {
 impl ShellWorker {
     #[must_use]
     pub fn spawn() -> Self {
-        let (req_tx, req_rx) = unbounded::<ShellRequest>();
+        let (req_tx, req_rx) = unbounded::<QueuedRequest>();
         let (evt_tx, evt_rx) = unbounded::<ShellEvent>();
         let shutdown = Arc::new(AtomicBool::new(false));
         let worker_shut = Arc::clone(&shutdown);
 
-        // Detached COM STA thread: finishes any in-flight file mutation, skips queued non-mutating
-        // probes on shutdown, and cleans up COM on the same STA thread without stalling GPUI drop.
+        // Detached COM STA thread: finishes any in-flight or queued file mutation, skips queued
+        // non-mutating probes on shutdown, and cleans up COM on the same STA thread.
         let _ = thread::Builder::new()
             .name("rs-explorer-shell-sta".to_string())
             .spawn(move || run_sta_loop(req_rx, evt_tx, worker_shut));
@@ -166,7 +216,13 @@ impl ShellWorker {
     }
 
     pub fn send(&self, request: ShellRequest) {
-        let _ = self.req_tx.send(request);
+        // Acquire `MutationGuard` BEFORE enqueuing so closing the last window waits for queued
+        // mutations even if the STA thread is currently busy with an earlier request.
+        let guard = is_mutating_request(&request).then(MutationGuard::enter);
+        let _ = self.req_tx.send(QueuedRequest {
+            req: request,
+            _guard: guard,
+        });
     }
 
     #[must_use]
@@ -178,12 +234,15 @@ impl ShellWorker {
 impl Drop for ShellWorker {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::Release);
-        let _ = self.req_tx.send(ShellRequest::Shutdown);
+        let _ = self.req_tx.send(QueuedRequest {
+            req: ShellRequest::Shutdown,
+            _guard: None,
+        });
     }
 }
 
 fn run_sta_loop(
-    req_rx: Receiver<ShellRequest>,
+    req_rx: Receiver<QueuedRequest>,
     evt_tx: Sender<ShellEvent>,
     shutdown: Arc<AtomicBool>,
 ) {
@@ -191,34 +250,18 @@ fn run_sta_loop(
     let _com_guard = ComStaGuard::init();
     let mut active_menu: Option<(u64, NativeMenuSession)> = None;
 
-    while let Ok(req) = req_rx.recv() {
+    while let Ok(queued) = req_rx.recv() {
+        let QueuedRequest { req, _guard } = queued;
         if matches!(req, ShellRequest::Shutdown) {
             break;
         }
         // Skip queued non-mutating UI queries immediately during shutdown while preserving
-        // any already-queued file mutations (`Delete`, `Paste`, `Rename`, `CreateFolder`).
-        if shutdown.load(Ordering::Acquire)
-            && matches!(
-                req,
-                ShellRequest::PrepareContextMenu { .. }
-                    | ShellRequest::ContextMenu { .. }
-                    | ShellRequest::Open { .. }
-                    | ShellRequest::ShowProperties { .. }
-                    | ShellRequest::OpenTerminal { .. }
-                    | ShellRequest::OpenNewWindow { .. }
-            )
-        {
+        // any already-queued file mutations (`Delete`, `Paste`, `Rename`, `CreateFolder`, etc.).
+        if shutdown.load(Ordering::Acquire) && !is_mutating_request(&req) {
             continue;
         }
-        let is_mutation = matches!(
-            req,
-            ShellRequest::CreateFolder { .. }
-                | ShellRequest::Rename { .. }
-                | ShellRequest::Delete { .. }
-                | ShellRequest::Paste { .. }
-        );
-        let _mut_guard = is_mutation.then(MutationGuard::enter);
         let event = handle_request(req, &mut active_menu);
+        drop(_guard);
         if let Some(evt) = event {
             let _ = evt_tx.send(evt);
         }
@@ -234,6 +277,18 @@ fn handle_request(
     match req {
         ShellRequest::Shutdown => None,
         ShellRequest::Open { hwnd, path } => match open_path(hwnd, &path) {
+            Ok(()) => None,
+            Err(e) => Some(ShellEvent::Error {
+                message: e.to_string(),
+            }),
+        },
+        ShellRequest::OpenWith { hwnd, path } => match open_with_dialog(hwnd, &path) {
+            Ok(()) => None,
+            Err(e) => Some(ShellEvent::Error {
+                message: e.to_string(),
+            }),
+        },
+        ShellRequest::RunAsAdmin { hwnd, path } => match run_as_admin(hwnd, &path) {
             Ok(()) => None,
             Err(e) => Some(ShellEvent::Error {
                 message: e.to_string(),
@@ -269,18 +324,135 @@ fn handle_request(
                     .created_folder(&created.file_name().unwrap_or_default().to_string_lossy()),
                 refresh_dir: Some(dir),
                 select_path: Some(created),
+                auto_rename: true,
             }),
             Err(e) => Some(ShellEvent::Error {
                 message: e.to_string(),
             }),
         },
-        ShellRequest::Rename { src, new_name } => {
+        ShellRequest::CreateTextFile { dir, base_stem } => {
+            match create_text_file(&dir, &base_stem) {
+                Ok(created) => Some(ShellEvent::Info {
+                    message: created
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                    refresh_dir: Some(dir),
+                    select_path: Some(created),
+                    auto_rename: true,
+                }),
+                Err(e) => Some(ShellEvent::Error {
+                    message: e.to_string(),
+                }),
+            }
+        }
+        ShellRequest::CreateBmpFile { dir, base_stem } => match create_bmp_file(&dir, &base_stem) {
+            Ok(created) => Some(ShellEvent::Info {
+                message: created
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                refresh_dir: Some(dir),
+                select_path: Some(created),
+                auto_rename: true,
+            }),
+            Err(e) => Some(ShellEvent::Error {
+                message: e.to_string(),
+            }),
+        },
+        ShellRequest::CreateEmptyZip { dir, base_stem } => {
+            match create_empty_zip(&dir, &base_stem) {
+                Ok(created) => Some(ShellEvent::Info {
+                    message: created
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                    refresh_dir: Some(dir),
+                    select_path: Some(created),
+                    auto_rename: true,
+                }),
+                Err(e) => Some(ShellEvent::Error {
+                    message: e.to_string(),
+                }),
+            }
+        }
+        ShellRequest::OpenNewShortcutWizard { dir } => match open_new_shortcut_wizard(&dir) {
+            Ok(()) => None,
+            Err(e) => Some(ShellEvent::Error {
+                message: e.to_string(),
+            }),
+        },
+        ShellRequest::CreateShortcut { target } => {
+            let parent = target.parent().map(PathBuf::from);
+            match create_shortcut(&target) {
+                Ok(created) => Some(ShellEvent::Info {
+                    message: created
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                    refresh_dir: parent,
+                    select_path: Some(created),
+                    auto_rename: false,
+                }),
+                Err(e) => Some(ShellEvent::Error {
+                    message: e.to_string(),
+                }),
+            }
+        }
+        ShellRequest::PinQuickAccess { path, pin } => match pin_quick_access(&path, pin) {
+            Ok(()) => Some(ShellEvent::QuickAccessChanged {
+                message: if pin {
+                    s.msg_pinned_qa.to_string()
+                } else {
+                    s.msg_unpinned_qa.to_string()
+                },
+            }),
+            Err(e) => Some(ShellEvent::Error {
+                message: e.to_string(),
+            }),
+        },
+        ShellRequest::CompressToZip { paths, refresh_dir } => match compress_to_zip(&paths) {
+            Ok(zip_path) => Some(ShellEvent::Info {
+                message: s.msg_compressed_zip.to_string(),
+                refresh_dir: Some(refresh_dir),
+                select_path: Some(zip_path),
+                auto_rename: false,
+            }),
+            Err(e) => Some(ShellEvent::Error {
+                message: e.to_string(),
+            }),
+        },
+        ShellRequest::ExtractArchive {
+            archive,
+            refresh_dir,
+        } => match extract_archive(&archive) {
+            Ok(dest) => Some(ShellEvent::Info {
+                message: s.msg_extracted_zip.to_string(),
+                refresh_dir: Some(refresh_dir),
+                select_path: Some(dest),
+                auto_rename: false,
+            }),
+            Err(e) => Some(ShellEvent::Error {
+                message: e.to_string(),
+            }),
+        },
+        ShellRequest::Rename {
+            src,
+            new_name,
+            origin,
+        } => {
             let parent = src.parent().map(PathBuf::from);
             match rename_path(&src, &new_name) {
-                Ok(renamed) => Some(ShellEvent::Info {
+                Ok(renamed) => Some(ShellEvent::Renamed {
+                    from: src,
+                    to: renamed,
+                    origin,
                     message: s.renamed_to(&new_name),
                     refresh_dir: parent,
-                    select_path: Some(renamed),
                 }),
                 Err(e) => Some(ShellEvent::Error {
                     message: e.to_string(),
@@ -297,11 +469,13 @@ fn handle_request(
                 message: s.deleted_items(count, permanent),
                 refresh_dir: Some(refresh_dir),
                 select_path: None,
+                auto_rename: false,
             }),
             Ok(FileOpOutcome::Aborted) => Some(ShellEvent::Info {
                 message: s.msg_delete_cancelled.to_string(),
                 refresh_dir: Some(refresh_dir),
                 select_path: None,
+                auto_rename: false,
             }),
             Err(e) => Some(ShellEvent::Error {
                 message: e.to_string(),
@@ -314,6 +488,7 @@ fn handle_request(
                     message: s.clipboard_items(count, matches!(mode, ClipboardMode::Cut)),
                     refresh_dir: None,
                     select_path: None,
+                    auto_rename: false,
                 }),
                 Err(e) => Some(ShellEvent::Error {
                     message: e.to_string(),
@@ -326,16 +501,19 @@ fn handle_request(
                     message: s.msg_clipboard_empty.to_string(),
                     refresh_dir: None,
                     select_path: None,
+                    auto_rename: false,
                 }),
                 Ok(FileOpOutcome::Completed(count)) => Some(ShellEvent::Info {
                     message: s.pasted_items(count),
                     refresh_dir: Some(target_dir),
                     select_path: None,
+                    auto_rename: false,
                 }),
                 Ok(FileOpOutcome::Aborted) => Some(ShellEvent::Info {
                     message: s.msg_paste_cancelled.to_string(),
                     refresh_dir: Some(target_dir),
                     select_path: None,
+                    auto_rename: false,
                 }),
                 Err(e) => Some(ShellEvent::Error {
                     message: e.to_string(),
@@ -353,6 +531,7 @@ fn handle_request(
                 message: s.msg_context_cmd_done.to_string(),
                 refresh_dir: Some(refresh_dir),
                 select_path: None,
+                auto_rename: false,
             }),
             Ok(false) => None,
             Err(e) => Some(ShellEvent::Error {
@@ -388,6 +567,7 @@ fn handle_request(
                     message: s.msg_context_cmd_done.to_string(),
                     refresh_dir: Some(refresh_dir),
                     select_path: None,
+                    auto_rename: false,
                 }),
                 Ok(false) => None,
                 Err(e) => Some(ShellEvent::Error {
@@ -403,34 +583,6 @@ fn handle_request(
                 *active_menu = None;
             }
             None
-        }
-    }
-}
-
-#[cfg(windows)]
-struct ComStaGuard {
-    initialized: bool,
-}
-
-#[cfg(windows)]
-impl ComStaGuard {
-    fn init() -> Self {
-        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-        // SAFETY: Initialize single-threaded COM apartment once on this dedicated worker thread.
-        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        Self {
-            initialized: hr.is_ok(),
-        }
-    }
-}
-
-#[cfg(windows)]
-impl Drop for ComStaGuard {
-    fn drop(&mut self) {
-        if self.initialized {
-            use windows::Win32::System::Com::CoUninitialize;
-            // SAFETY: Matches `CoInitializeEx` on the same thread.
-            unsafe { CoUninitialize() };
         }
     }
 }

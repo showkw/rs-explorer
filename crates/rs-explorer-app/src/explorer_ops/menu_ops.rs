@@ -1,6 +1,7 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use gpui::{ClipboardItem, Context, Pixels, Point, Window};
+use gpui::{ClipboardItem, Context, Pixels, Point, RenderImage, ScrollHandle, Window};
 use rs_explorer_core::i18n::current_strings;
 use rs_explorer_shell::ShellRequest;
 use rs_explorer_view::{SelectionMode, TabLocation};
@@ -36,8 +37,7 @@ impl ExplorerApp {
             });
             changed = true;
         }
-        if self.overflow_menu_open {
-            self.overflow_menu_open = false;
+        if self.active_popover.take().is_some() {
             changed = true;
         }
         if changed {
@@ -67,14 +67,22 @@ impl ExplorerApp {
         }
         let refresh_dir = self.workspace.active_tab().current_path.clone();
         let primary_is_dir = entry.is_dir();
+        let primary_pinned = primary_is_dir && self.is_pinned_quick_access(&entry.path);
+        let primary_favorite = !primary_is_dir && self.is_favorite_path(&entry.path);
+        let primary_icon =
+            self.icon_cache
+                .entry_icon_for_path(&entry.path, &entry.extension, primary_is_dir);
         self.open_gpui_menu(
             position,
             ContextMenuTarget::Entries {
                 paths: paths.clone(),
                 primary_path: entry.path,
                 primary_is_dir,
+                primary_pinned,
+                primary_favorite,
                 in_directory_list: true,
             },
+            primary_icon,
             paths,
             false,
             refresh_dir,
@@ -95,6 +103,7 @@ impl ExplorerApp {
         self.open_gpui_menu(
             position,
             ContextMenuTarget::Background { dir: dir.clone() },
+            None,
             vec![dir.clone()],
             true,
             dir,
@@ -111,14 +120,24 @@ impl ExplorerApp {
         cx: &mut Context<Self>,
     ) {
         let refresh_dir = path.parent().map_or_else(|| path.clone(), PathBuf::from);
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        let primary_pinned = is_dir && self.is_pinned_quick_access(&path);
+        let primary_favorite = !is_dir && self.is_favorite_path(&path);
+        let primary_icon = self.icon_cache.entry_icon_for_path(&path, &ext, is_dir);
         self.open_gpui_menu(
             position,
             ContextMenuTarget::Entries {
                 paths: vec![path.clone()],
                 primary_path: path.clone(),
                 primary_is_dir: is_dir,
+                primary_pinned,
+                primary_favorite,
                 in_directory_list: false,
             },
+            primary_icon,
             vec![path],
             false,
             refresh_dir,
@@ -126,10 +145,12 @@ impl ExplorerApp {
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn open_gpui_menu(
         &mut self,
         position: Point<Pixels>,
         target: ContextMenuTarget,
+        primary_icon: Option<Arc<RenderImage>>,
         native_paths: Vec<PathBuf>,
         is_background: bool,
         refresh_dir: PathBuf,
@@ -142,13 +163,15 @@ impl ExplorerApp {
             session_id,
             position,
             target,
+            primary_icon,
             show_extended: false,
             native_items: None,
             native_error: None,
             hovered_submenu: None,
+            scroll_handle: ScrollHandle::new(),
         });
-        // Pre-fetch real Windows Shell extensions off the UI thread so "Show more options"
-        // renders instantaneously inside our own themed GPUI window.
+        // Pre-fetch real Windows Shell extensions off the UI thread so both Layer 1 app extensions
+        // and "Show more options" render instantaneously inside our own themed GPUI window.
         self.shell_worker.send(ShellRequest::PrepareContextMenu {
             session_id,
             paths: native_paths,
@@ -162,6 +185,7 @@ impl ExplorerApp {
         if let Some(ref mut menu) = self.context_menu {
             menu.show_extended = true;
             menu.hovered_submenu = None;
+            menu.scroll_handle = ScrollHandle::new();
             cx.notify();
         }
     }
@@ -204,6 +228,116 @@ impl ExplorerApp {
         self.config.compact_mode = !self.config.compact_mode;
         self.config.compact_mode_override = Some(self.config.compact_mode);
         self.persist_config();
+        cx.notify();
+    }
+
+    pub fn toggle_hide_file_ext(&mut self, cx: &mut Context<Self>) {
+        self.config.hide_file_ext = !self.config.hide_file_ext;
+        self.config.hide_file_ext_override = Some(self.config.hide_file_ext);
+        self.persist_config();
+        cx.notify();
+    }
+
+    #[must_use]
+    pub fn is_pinned_quick_access(&self, path: &Path) -> bool {
+        self.quick_access.iter().any(|q| {
+            q.is_pinned
+                && q.path
+                    .as_os_str()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&path.as_os_str().to_string_lossy())
+        })
+    }
+
+    pub fn open_with_path(&self, path: PathBuf, window: &mut Window) {
+        self.shell_worker.send(ShellRequest::OpenWith {
+            hwnd: super::extract_hwnd(window),
+            path,
+        });
+    }
+
+    pub fn run_as_admin_path(&self, path: PathBuf, window: &mut Window) {
+        self.shell_worker.send(ShellRequest::RunAsAdmin {
+            hwnd: super::extract_hwnd(window),
+            path,
+        });
+    }
+
+    pub fn create_new_text_file(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.workspace.active_tab().is_virtual() {
+            return;
+        }
+        let dir = self.workspace.active_tab().current_path.clone();
+        self.shell_worker.send(ShellRequest::CreateTextFile {
+            dir,
+            base_stem: current_strings().cmd_new_text_doc.to_string(),
+        });
+        cx.notify();
+    }
+
+    pub fn create_new_bmp_file(&mut self, cx: &mut Context<Self>) {
+        if self.workspace.active_tab().is_virtual() {
+            return;
+        }
+        let dir = self.workspace.active_tab().current_path.clone();
+        self.shell_worker.send(ShellRequest::CreateBmpFile {
+            dir,
+            base_stem: current_strings().cmd_new_bmp.to_string(),
+        });
+        cx.notify();
+    }
+
+    pub fn create_new_empty_zip(&mut self, cx: &mut Context<Self>) {
+        if self.workspace.active_tab().is_virtual() {
+            return;
+        }
+        let dir = self.workspace.active_tab().current_path.clone();
+        self.shell_worker.send(ShellRequest::CreateEmptyZip {
+            dir,
+            base_stem: current_strings().cmd_new_zip.to_string(),
+        });
+        cx.notify();
+    }
+
+    pub fn open_new_shortcut_wizard(&mut self, cx: &mut Context<Self>) {
+        if self.workspace.active_tab().is_virtual() {
+            return;
+        }
+        let dir = self.workspace.active_tab().current_path.clone();
+        self.shell_worker
+            .send(ShellRequest::OpenNewShortcutWizard { dir });
+        cx.notify();
+    }
+
+    pub fn compress_paths_to_zip(&self, paths: Vec<PathBuf>) {
+        let Some(refresh_dir) = paths.first().and_then(|p| p.parent()).map(PathBuf::from) else {
+            return;
+        };
+        self.shell_worker
+            .send(ShellRequest::CompressToZip { paths, refresh_dir });
+    }
+
+    pub fn extract_archive_path(&self, archive: PathBuf) {
+        let Some(refresh_dir) = archive.parent().map(PathBuf::from) else {
+            return;
+        };
+        self.shell_worker.send(ShellRequest::ExtractArchive {
+            archive,
+            refresh_dir,
+        });
+    }
+
+    pub fn toggle_pin_quick_access(
+        &mut self,
+        path: PathBuf,
+        currently_pinned: bool,
+        cx: &mut Context<Self>,
+    ) {
+        // Sidebar refresh fires on `ShellEvent::QuickAccessChanged` once the STA thread commits.
+        self.shell_worker.send(ShellRequest::PinQuickAccess {
+            path,
+            pin: !currently_pinned,
+        });
         cx.notify();
     }
 

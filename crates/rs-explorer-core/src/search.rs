@@ -11,11 +11,23 @@ use crate::fs_win::stream_directory_entries;
 use crate::loader::next_request_id;
 pub use crate::search_mft::{MftNode, NtfsVolumeIndex};
 
-/// Parsed Everything-style query supporting space-separated AND tokens and `ext:xxx` / `*.xxx`.
+/// Size comparison predicate parsed from `size:>10mb` / `size:>=10mb` / `size:<500kb` / `size:<=500kb`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SizeFilter {
+    Gt(u64),
+    Ge(u64),
+    Lt(u64),
+    Le(u64),
+}
+
+/// Parsed Everything-style query supporting space-separated AND tokens, `ext:xxx` / `*.xxx`,
+/// `kind:image|video|word|excel|ppt|pdf|audio|archive`, and `size:>10MB` / `size:<1MB`.
 #[derive(Debug, Clone)]
 pub struct SearchQuery {
     pub terms: Vec<String>,
     pub extension_filter: Option<String>,
+    pub kind_filter: Option<String>,
+    pub size_filter: Option<SizeFilter>,
 }
 
 impl SearchQuery {
@@ -23,6 +35,8 @@ impl SearchQuery {
     pub fn parse(raw: &str) -> Self {
         let mut terms = Vec::new();
         let mut extension_filter = None;
+        let mut kind_filter = None;
+        let mut size_filter = None;
 
         for token in raw.split_whitespace() {
             let low = token.to_lowercase();
@@ -30,6 +44,10 @@ impl SearchQuery {
                 extension_filter = Some(ext.trim_start_matches('.').to_string());
             } else if let Some(ext) = low.strip_prefix("*.").filter(|e| !e.is_empty()) {
                 extension_filter = Some(ext.to_string());
+            } else if let Some(kind) = low.strip_prefix("kind:").filter(|k| !k.is_empty()) {
+                kind_filter = Some(kind.to_string());
+            } else if let Some(sz) = low.strip_prefix("size:").and_then(parse_size_filter) {
+                size_filter = Some(sz);
             } else if !low.is_empty() {
                 terms.push(low);
             }
@@ -38,18 +56,28 @@ impl SearchQuery {
         Self {
             terms,
             extension_filter,
+            kind_filter,
+            size_filter,
         }
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.terms.is_empty() && self.extension_filter.is_none()
+        self.terms.is_empty()
+            && self.extension_filter.is_none()
+            && self.kind_filter.is_none()
+            && self.size_filter.is_none()
     }
 
     #[must_use]
     pub fn matches_parts(&self, name_lower: &str, pinyin_initials: &str, extension: &str) -> bool {
         if let Some(ref ext) = self.extension_filter
             && extension != ext
+        {
+            return false;
+        }
+        if let Some(ref kind) = self.kind_filter
+            && !extension_matches_kind(extension, kind)
         {
             return false;
         }
@@ -60,8 +88,100 @@ impl SearchQuery {
 
     #[must_use]
     pub fn matches_entry(&self, entry: &FileEntry) -> bool {
-        self.matches_parts(&entry.name_lower, &entry.pinyin_initials, &entry.extension)
+        if !self.matches_parts(&entry.name_lower, &entry.pinyin_initials, &entry.extension) {
+            return false;
+        }
+        if let Some(sf) = self.size_filter {
+            let Some(bytes) = entry.size else {
+                return false;
+            };
+            let ok = match sf {
+                SizeFilter::Gt(min) => bytes > min,
+                SizeFilter::Ge(min) => bytes >= min,
+                SizeFilter::Lt(max) => bytes < max,
+                SizeFilter::Le(max) => bytes <= max,
+            };
+            if !ok {
+                return false;
+            }
+        }
+        true
     }
+}
+
+fn extension_matches_kind(ext: &str, kind: &str) -> bool {
+    match kind {
+        "word" => matches!(ext, "doc" | "docx" | "rtf" | "odt"),
+        "excel" => matches!(ext, "xls" | "xlsx" | "xlsm" | "csv" | "ods"),
+        "ppt" | "powerpoint" => matches!(ext, "ppt" | "pptx" | "odp"),
+        "pdf" => ext == "pdf",
+        "image" | "pic" | "picture" => matches!(
+            ext,
+            "png"
+                | "jpg"
+                | "jpeg"
+                | "webp"
+                | "gif"
+                | "bmp"
+                | "svg"
+                | "ico"
+                | "heic"
+                | "tif"
+                | "tiff"
+        ),
+        "video" => matches!(
+            ext,
+            "mp4" | "mkv" | "mov" | "avi" | "webm" | "wmv" | "flv" | "m4v"
+        ),
+        "audio" | "music" => matches!(ext, "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "wma"),
+        "archive" | "zip" => matches!(
+            ext,
+            "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "bz2" | "zst"
+        ),
+        "doc" | "document" => matches!(
+            ext,
+            "txt" | "md" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "pdf" | "rtf"
+        ),
+        _ => true,
+    }
+}
+
+fn parse_size_filter(spec: &str) -> Option<SizeFilter> {
+    #[derive(Clone, Copy)]
+    enum Op {
+        Ge,
+        Gt,
+        Le,
+        Lt,
+    }
+    let (op, rest) = if let Some(r) = spec.strip_prefix(">=") {
+        (Op::Ge, r)
+    } else if let Some(r) = spec.strip_prefix('>') {
+        (Op::Gt, r)
+    } else if let Some(r) = spec.strip_prefix("<=") {
+        (Op::Le, r)
+    } else {
+        let r = spec.strip_prefix('<')?;
+        (Op::Lt, r)
+    };
+    let (num_str, mult) =
+        if let Some(n) = rest.strip_suffix("gb").or_else(|| rest.strip_suffix('g')) {
+            (n, 1024u64 * 1024 * 1024)
+        } else if let Some(n) = rest.strip_suffix("mb").or_else(|| rest.strip_suffix('m')) {
+            (n, 1024u64 * 1024)
+        } else if let Some(n) = rest.strip_suffix("kb").or_else(|| rest.strip_suffix('k')) {
+            (n, 1024u64)
+        } else {
+            (rest.trim_end_matches('b'), 1u64)
+        };
+    let val: u64 = num_str.trim().parse().ok()?;
+    let bytes = val.saturating_mul(mult);
+    Some(match op {
+        Op::Ge => SizeFilter::Ge(bytes),
+        Op::Gt => SizeFilter::Gt(bytes),
+        Op::Le => SizeFilter::Le(bytes),
+        Op::Lt => SizeFilter::Lt(bytes),
+    })
 }
 
 /// Asynchronous results streamed by [`SearchEngine`] during recursive / NTFS searches.
@@ -88,6 +208,8 @@ enum SearchCommand {
         root: PathBuf,
         query: SearchQuery,
         max_hits: usize,
+        show_hidden: bool,
+        show_super_hidden: bool,
     },
     Shutdown,
 }
@@ -130,6 +252,20 @@ impl SearchEngine {
         raw_query: &str,
         max_hits: usize,
     ) -> u64 {
+        self.start_search_with_visibility(tab_id, root, raw_query, max_hits, true, false)
+    }
+
+    /// Start a search respecting Explorer's `show_hidden` and `show_super_hidden` visibility rules.
+    #[must_use]
+    pub fn start_search_with_visibility(
+        &self,
+        tab_id: u64,
+        root: PathBuf,
+        raw_query: &str,
+        max_hits: usize,
+        show_hidden: bool,
+        show_super_hidden: bool,
+    ) -> u64 {
         let gen_id = next_request_id();
         self.tab_generations.lock().insert(tab_id, gen_id);
         let query = SearchQuery::parse(raw_query);
@@ -140,6 +276,8 @@ impl SearchEngine {
                 root,
                 query,
                 max_hits,
+                show_hidden,
+                show_super_hidden,
             });
         }
         gen_id
@@ -187,6 +325,8 @@ fn run_search_loop(
             root,
             query,
             max_hits,
+            show_hidden,
+            show_super_hidden,
         } = cmd
         else {
             break;
@@ -197,8 +337,11 @@ fn run_search_loop(
         }
         let start = Instant::now();
 
+        // USN `$MFT` records do not carry byte sizes, so route `size:` queries through the
+        // streaming `FindFirstFileExW` engine where exact file sizes are available.
         #[cfg(windows)]
-        if is_drive_root(&root)
+        if query.size_filter.is_none()
+            && is_drive_root(&root)
             && let Some(drive) = root.to_string_lossy().chars().next()
         {
             let upper = drive.to_ascii_uppercase();
@@ -229,7 +372,7 @@ fn run_search_loop(
             };
 
             if fresh_index && let Some(index) = mft_cache.get(&upper) {
-                let hits = index.query(&query, max_hits);
+                let hits = index.query_filtered(&query, max_hits, show_hidden, show_super_hidden);
                 let total_hits = hits.len();
                 if is_search_current(&tab_gens, tab_id, generation) {
                     if !hits.is_empty() {
@@ -266,6 +409,12 @@ fn run_search_loop(
                     return false;
                 }
                 for item in batch {
+                    let visible = (show_hidden || !item.attributes.hidden)
+                        && (show_super_hidden
+                            || !(item.attributes.hidden && item.attributes.system));
+                    if !visible {
+                        continue;
+                    }
                     if item.is_dir() && !item.attributes.reparse_point {
                         queue.push_back(item.path.clone());
                     }
@@ -357,5 +506,79 @@ mod tests {
         assert!(finished);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].name, "核心架构.rs");
+    }
+
+    #[test]
+    fn size_filter_distinguishes_strict_and_inclusive_bounds() {
+        use crate::entry::{EntryAttributes, FileKind};
+        let zero = FileEntry::new(
+            "empty.txt".into(),
+            PathBuf::from("empty.txt"),
+            FileKind::File,
+            Some(0),
+            None,
+            EntryAttributes::default(),
+        );
+        let one_kb = FileEntry::new(
+            "exact.txt".into(),
+            PathBuf::from("exact.txt"),
+            FileKind::File,
+            Some(1024),
+            None,
+            EntryAttributes::default(),
+        );
+        assert!(!SearchQuery::parse("size:>0").matches_entry(&zero));
+        assert!(SearchQuery::parse("size:>=0").matches_entry(&zero));
+        assert!(!SearchQuery::parse("size:<1kb").matches_entry(&one_kb));
+        assert!(SearchQuery::parse("size:<=1kb").matches_entry(&one_kb));
+    }
+
+    #[test]
+    fn mft_query_filtered_honors_hidden_and_super_hidden_attributes() {
+        use crate::entry::EntryAttributes;
+        let mut idx = NtfsVolumeIndex::new(PathBuf::from(r"C:\"));
+        idx.upsert_with_attrs(1, 1, "normal.txt".into(), false, EntryAttributes::default());
+        idx.upsert_with_attrs(
+            2,
+            1,
+            "secret.txt".into(),
+            false,
+            EntryAttributes {
+                hidden: true,
+                ..EntryAttributes::default()
+            },
+        );
+        idx.upsert_with_attrs(
+            3,
+            1,
+            "os.txt".into(),
+            false,
+            EntryAttributes {
+                hidden: true,
+                system: true,
+                ..EntryAttributes::default()
+            },
+        );
+        idx.upsert_with_attrs(
+            4,
+            4,
+            ".hidden_dir".into(),
+            true,
+            EntryAttributes {
+                hidden: true,
+                ..EntryAttributes::default()
+            },
+        );
+        idx.upsert_with_attrs(
+            5,
+            4,
+            "inside_hidden.txt".into(),
+            false,
+            EntryAttributes::default(),
+        );
+        let q = SearchQuery::parse("ext:txt");
+        assert_eq!(idx.query_filtered(&q, 10, false, false).len(), 1);
+        assert_eq!(idx.query_filtered(&q, 10, true, false).len(), 3);
+        assert_eq!(idx.query_filtered(&q, 10, true, true).len(), 4);
     }
 }

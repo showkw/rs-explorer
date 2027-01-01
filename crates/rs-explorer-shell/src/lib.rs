@@ -1,8 +1,11 @@
 pub mod context_menu;
 pub mod icon;
+mod menu_bitmap;
 pub mod native_menu;
 pub mod ops;
+pub mod shell_ext;
 pub mod worker;
+mod worker_guard;
 
 use thiserror::Error;
 
@@ -11,7 +14,10 @@ pub use icon::{
 };
 pub use native_menu::NativeMenuItem;
 pub use ops::ClipboardMode;
-pub use worker::{ShellEvent, ShellRequest, ShellWorker, wait_for_in_flight_mutations};
+pub use shell_ext::apply_embedded_window_icon;
+pub use worker::{
+    RenameOrigin, ShellEvent, ShellRequest, ShellWorker, wait_for_in_flight_mutations,
+};
 
 /// Errors emitted by Windows Shell integration operations.
 #[derive(Debug, Error)]

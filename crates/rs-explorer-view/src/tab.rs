@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use rs_explorer_core::entry::FileEntry;
-use rs_explorer_core::sort::{SortColumn, SortDirection, entry_matches_query, sort_entries};
+use rs_explorer_core::sort::{SortColumn, SortDirection, sort_entries};
 
 use crate::breadcrumb::parent_directory;
 use crate::location::TabLocation;
@@ -38,6 +38,7 @@ pub struct TabState {
     pub focused_index: Option<usize>,
     pub filter_query: String,
     pub show_hidden: bool,
+    pub show_super_hidden: bool,
     pub sort_column: SortColumn,
     pub sort_direction: SortDirection,
     pub content_mode: TabContentMode,
@@ -91,6 +92,7 @@ impl TabState {
             focused_index: None,
             filter_query: String::new(),
             show_hidden,
+            show_super_hidden: false,
             sort_column,
             sort_direction,
             content_mode: TabContentMode::Directory,
@@ -172,14 +174,18 @@ impl TabState {
     pub fn go_back(&mut self, next_generation: u64) -> Option<PathBuf> {
         match self.go_back_location(next_generation)? {
             TabLocation::Directory(path) => Some(path),
-            TabLocation::Home | TabLocation::ThisPc => None,
+            TabLocation::Home | TabLocation::ThisPc | TabLocation::Network | TabLocation::Linux => {
+                None
+            }
         }
     }
 
     pub fn go_forward(&mut self, next_generation: u64) -> Option<PathBuf> {
         match self.go_forward_location(next_generation)? {
             TabLocation::Directory(path) => Some(path),
-            TabLocation::Home | TabLocation::ThisPc => None,
+            TabLocation::Home | TabLocation::ThisPc | TabLocation::Network | TabLocation::Linux => {
+                None
+            }
         }
     }
 
@@ -325,6 +331,7 @@ impl TabState {
         }
 
         let query_lower = self.filter_query.trim().to_lowercase();
+        let parsed_query = rs_explorer_core::search::SearchQuery::parse(&query_lower);
         self.visible_indices.clear();
         self.visible_indices.reserve(self.all_entries.len());
 
@@ -332,7 +339,12 @@ impl TabState {
             if !self.show_hidden && entry.attributes.hidden {
                 continue;
             }
-            if !entry_matches_query(entry, &query_lower) {
+            // Match Windows Explorer: protected OS files (`Hidden + System`, e.g. `$Recycle.Bin`,
+            // `System Volume Information`) stay hidden unless `ShowSuperHidden == 1`.
+            if !self.show_super_hidden && entry.attributes.hidden && entry.attributes.system {
+                continue;
+            }
+            if !rs_explorer_core::sort::entry_matches_parsed_query(entry, &parsed_query) {
                 continue;
             }
             self.visible_indices.push(idx);
@@ -422,6 +434,23 @@ impl TabState {
                 self.selected_paths.insert(entry.path.clone());
             }
         }
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selected_paths.clear();
+        self.anchor_index = None;
+    }
+
+    pub fn invert_selection(&mut self) {
+        let mut next = std::collections::HashSet::with_capacity(self.visible_indices.len());
+        for &idx in &self.visible_indices {
+            if let Some(entry) = self.all_entries.get(idx)
+                && !self.selected_paths.contains(&entry.path)
+            {
+                next.insert(entry.path.clone());
+            }
+        }
+        self.selected_paths = next;
     }
 
     pub fn move_focus(&mut self, delta: isize, extend_selection: bool) -> Option<usize> {

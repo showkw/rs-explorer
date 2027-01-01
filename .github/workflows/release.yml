@@ -1,3 +1,6 @@
+# Official tagged GitHub Release workflow.
+# Verifies tag provenance & version parity -> runs full CI -> builds x64 & ARM64
+# portable packages -> publishes GitHub Release with unified SHA256SUMS.txt.
 name: Release
 
 on:
@@ -6,46 +9,126 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
-  build-windows-x64:
-    name: Build & Publish Windows x64 Release
-    runs-on: windows-latest
+  verify:
+    name: Verify tag, version & master ancestry
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Run tests before release
-        run: cargo test --workspace
-
-      - name: Build release binaries
-        run: cargo build --release -p rs-explorer-app -p bench-probe
-
-      - name: Package portable archive and SHA256
+      - name: Verify tag matches Cargo.toml version and resides on master
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
-          $stage = "dist/rs-explorer-$tag-x86_64-pc-windows-msvc"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item target/release/rs-explorer.exe $stage/
-          Copy-Item target/release/bench-probe.exe $stage/
-          Copy-Item LICENSE, README.md $stage/
-          $zipPath = "dist/rs-explorer-$tag-x86_64-pc-windows-msvc.zip"
-          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
-          $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
-          "$hash  rs-explorer-$tag-x86_64-pc-windows-msvc.zip" | Out-File -Encoding ascii dist/SHA256SUMS.txt
+          $ErrorActionPreference = "Stop"
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$') {
+            Write-Error "Release tag '$tag' must follow semver format vX.Y.Z or vX.Y.Z-beta.1"
+            exit 1
+          }
+          $tagVersion = $Matches[1]
+          $cargoText = Get-Content -LiteralPath "Cargo.toml" -Raw -Encoding UTF8
+          if ($cargoText -notmatch '(?m)^version\s*=\s*"([^"]+)"') {
+            Write-Error "Unable to parse workspace version from Cargo.toml"
+            exit 1
+          }
+          $cargoVersion = $Matches[1]
+          if ($tagVersion -ne $cargoVersion) {
+            Write-Error "Tag version ($tagVersion) does not match Cargo.toml workspace version ($cargoVersion)."
+            exit 1
+          }
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/master
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Release tag $tag is not an ancestor of origin/master."
+            exit 1
+          }
+          if (-not (Test-Path -LiteralPath "THIRD-PARTY-NOTICES.txt")) {
+            Write-Error "Missing THIRD-PARTY-NOTICES.txt"
+            exit 1
+          }
+          Write-Host "Verified release tag $tag matches Cargo.toml ($cargoVersion) on master."
+
+  check:
+    name: Full CI Verification
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+
+  build-unsigned:
+    name: Build Unsigned Release Packages
+    needs: check
+    if: ${{ vars.ENABLE_SIGNPATH != 'true' }}
+    uses: ./.github/workflows/package.yml
+    with:
+      arch: all
+      retention-days: 3
+
+  build-signed:
+    name: Build, Sign & Verify Release Packages
+    needs: check
+    if: ${{ vars.ENABLE_SIGNPATH == 'true' }}
+    uses: ./.github/workflows/signing.yml
+    with:
+      arch: all
+    secrets:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+
+  publish:
+    name: Publish GitHub Release
+    needs: [verify, check, build-unsigned, build-signed]
+    if: >-
+      !cancelled() &&
+      needs.verify.result == 'success' &&
+      needs.check.result == 'success' &&
+      ((vars.ENABLE_SIGNPATH == 'true' && needs.build-signed.result == 'success') ||
+       (vars.ENABLE_SIGNPATH != 'true' && needs.build-unsigned.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: ${{ vars.ENABLE_SIGNPATH == 'true' && format('rs-explorer-signed-*-{0}', github.sha) || format('rs-explorer-*-{0}', github.sha) }}
+          path: release-assets
+          merge-multiple: true
+
+      - name: Consolidate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sums = Get-ChildItem -Path "release-assets" -Filter "*.zip" | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+          }
+          [System.IO.File]::WriteAllText(
+            (Join-Path (Resolve-Path "release-assets").Path "SHA256SUMS.txt"),
+            ($sums -join "`n") + "`n",
+            [System.Text.UTF8Encoding]::new($false)
+          )
+          Remove-Item -Path "release-assets/SHA256SUMS-*.txt" -Force -ErrorAction SilentlyContinue
+          Get-Content "release-assets/SHA256SUMS.txt"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          name: rs-explorer ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
           files: |
-            dist/rs-explorer-${{ github.ref_name }}-x86_64-pc-windows-msvc.zip
-            dist/SHA256SUMS.txt
+            release-assets/*.zip
+            release-assets/SHA256SUMS.txt

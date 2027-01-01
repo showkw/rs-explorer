@@ -17,6 +17,8 @@ pub enum TextFieldEvent {
     Changed(String),
     Submit(String),
     Cancel,
+    TabNext(String),
+    TabPrev(String),
 }
 
 /// Native IME-aware single-line text input for address bar, live search, and inline F2 rename.
@@ -92,6 +94,16 @@ impl TextField {
         }
     }
 
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.content.to_string()
+    }
+
+    #[must_use]
+    pub fn is_focused(&self, window: &Window) -> bool {
+        self.focus_handle.is_focused(window)
+    }
+
     pub fn set_text(
         &mut self,
         value: impl Into<String>,
@@ -152,6 +164,13 @@ impl TextField {
         match ks.key.as_str() {
             "enter" => cx.emit(TextFieldEvent::Submit(self.content.to_string())),
             "escape" => cx.emit(TextFieldEvent::Cancel),
+            "tab" => {
+                if shift {
+                    cx.emit(TextFieldEvent::TabPrev(self.content.to_string()));
+                } else {
+                    cx.emit(TextFieldEvent::TabNext(self.content.to_string()));
+                }
+            }
             "backspace" => {
                 if self.selected_range.is_empty() {
                     let prev = self.prev_boundary(self.selected_range.start);

@@ -1,3 +1,5 @@
+mod extras;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -5,11 +7,16 @@ use crate::entry::{DriveInfo, QuickAccessItem, RecentFileItem};
 use crate::fs_win::list_known_folders;
 use crate::i18n::current_strings;
 
+pub use extras::{
+    OneDriveFolder, WslDistro, detect_onedrive_folders, list_child_subdirectories, read_wsl_distros,
+};
+
 /// Read-only snapshot of native Windows File Explorer settings from
 /// `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WindowsExplorerPrefs {
     pub show_hidden: bool,
+    pub show_super_hidden: bool,
     pub hide_file_ext: bool,
     pub compact_mode: bool,
     pub launch_to_this_pc: bool,
@@ -64,6 +71,8 @@ pub fn read_windows_explorer_prefs() -> WindowsExplorerPrefs {
     WindowsExplorerPrefs {
         // Windows `Hidden`: 1 = show hidden files, 2 = do not show hidden files.
         show_hidden: read_dword(w!("Hidden")) == Some(1),
+        // Windows `ShowSuperHidden`: 1 = show protected OS files (`Hidden + System`), 0 = hide.
+        show_super_hidden: read_dword(w!("ShowSuperHidden")) == Some(1),
         hide_file_ext: read_dword(w!("HideFileExt")).is_some_and(|v| v != 0),
         compact_mode: read_dword(w!("UseCompactMode")) == Some(1),
         // Windows `LaunchTo`: 1 = This PC, 2 = Home / Quick Access.
@@ -119,7 +128,7 @@ pub fn format_location_subtitle(path: &Path, drives: &[DriveInfo]) -> String {
         if parent == profile_path {
             return profile_path
                 .file_name()
-                .map_or_else(|| profile, |n| n.to_string_lossy().into_owned());
+                .map_or(profile, |n| n.to_string_lossy().into_owned());
         }
         if let Ok(rel) = parent.strip_prefix(&profile_path) {
             let user = profile_path
@@ -461,7 +470,7 @@ mod tests {
         }];
         let sub = format_location_subtitle(Path::new(r"D:\Program Files\Modules"), &drives);
         assert_eq!(sub, r"新加卷 (D:)\Program Files");
-        let root_child = format_location_subtitle(Path::new(r"D:\HuaxiaWarV3"), &drives);
+        let root_child = format_location_subtitle(Path::new(r"D:\ContosoApp"), &drives);
         assert_eq!(root_child, "新加卷 (D:)");
     }
 

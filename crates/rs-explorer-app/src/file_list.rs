@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use gpui::{
     Context, CursorStyle, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, RenderImage, StatefulInteractiveElement, Styled, div, img, prelude::*, px,
-    uniform_list,
+    ParentElement, RenderImage, StatefulInteractiveElement, Styled, Window, div, img, prelude::*,
+    px, uniform_list,
 };
 use rs_explorer_core::entry::{FileEntry, format_list_size, format_timestamp};
 use rs_explorer_core::i18n::current_strings;
@@ -13,11 +13,34 @@ use rs_explorer_view::SelectionMode;
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
 
-/// High-FPS virtualized Details view faithfully matching Windows 11 File Explorer,
-/// rendering real cached Windows Shell icons and Win11 left selection accent bars.
+/// Compute effective rendered column widths: preserves exact user-configured widths on normal
+/// desktop windows (keeping generous white space on the right of `Size` for empty-space clicks
+/// & background context menus, just like native Windows 11 Explorer), and scales proportionally
+/// only when the viewport shrinks narrower than the total column span.
+#[must_use]
+pub fn effective_col_widths(configured: [f32; 4], pane_width: f32) -> [f32; 4] {
+    let total: f32 = configured.iter().sum();
+    let max_span = (pane_width - 36.0).max(320.0);
+    if total <= max_span {
+        return configured;
+    }
+    let scale = max_span / total;
+    let mins = [120.0_f32, 76.0, 64.0, 56.0];
+    [
+        (configured[0] * scale).max(mins[0]),
+        (configured[1] * scale).max(mins[1]),
+        (configured[2] * scale).max(mins[2]),
+        (configured[3] * scale).max(mins[3]),
+    ]
+}
+
+/// High-FPS virtualized Details view faithfully matching Windows 11 File Explorer:
+/// row hit-boxes span ONLY the 4 columns (`Name + Date + Type + Size`), leaving native white space
+/// on the right and left gutter always free for deselecting & opening directory background menus.
 pub fn render_file_list(
     app: &ExplorerApp,
     theme: &ExplorerTheme,
+    window: &Window,
     cx: &mut Context<ExplorerApp>,
 ) -> impl IntoElement + use<> {
     let s = current_strings();
@@ -28,7 +51,9 @@ pub fn render_file_list(
     let error_message = tab.error_message.clone();
     let is_loading = tab.is_loading;
     let has_filter = !tab.filter_query.trim().is_empty() || tab.is_deep_search();
-    let col_widths = app.config.col_widths;
+    let vp_w: f32 = window.viewport_size().width.into();
+    let sidebar_w = app.config.sidebar_width.clamp(180.0, 340.0);
+    let col_widths = effective_col_widths(app.config.col_widths, (vp_w - sidebar_w).max(360.0));
     let theme_copy = theme.clone();
 
     div()
@@ -42,7 +67,7 @@ pub fn render_file_list(
             div()
                 .h(px(32.0))
                 .w_full()
-                .pl(px(24.0))
+                .pl(px(20.0))
                 .pr(px(16.0))
                 .flex()
                 .items_center()
@@ -149,9 +174,13 @@ pub fn render_file_list(
                 .overflow_hidden()
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
+                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
                         this.dismiss_context_menu(cx);
+                        if !event.modifiers.control && !event.modifiers.shift {
+                            this.workspace.active_tab_mut().clear_selection();
+                        }
                         this.focus_list(window, cx);
+                        cx.notify();
                     }),
                 )
                 .on_mouse_down(
@@ -200,6 +229,7 @@ pub fn render_file_list(
                                     focused,
                                     renaming,
                                     menu_open,
+                                    col_widths,
                                     &theme_copy,
                                     cx,
                                 ));
@@ -297,6 +327,7 @@ fn render_row(
     focused: bool,
     renaming: bool,
     menu_open: bool,
+    col_widths: [f32; 4],
     theme: &ExplorerTheme,
     cx: &mut Context<ExplorerApp>,
 ) -> impl IntoElement + use<> {
@@ -317,159 +348,193 @@ fn render_row(
     let size_text = entry.size.map(format_list_size).unwrap_or_default();
     let modified_text = format_timestamp(entry.modified_unix_secs);
     let entry_path = entry.path.clone();
+    let cols_span: f32 = col_widths.iter().sum();
 
+    // Native Windows 11 layout: left 20px gutter + exact 4-column interactive hit-box +
+    // right-side white space that NEVER swallows empty-space clicks or background context menus.
     div()
-        .id(("row", row_idx))
+        .id(("row-line", row_idx))
         .h(px(row_height))
         .w_full()
-        .pl(px(24.0))
-        .pr(px(16.0))
         .flex()
         .items_center()
-        .opacity(hidden_opacity)
-        .rounded(px(4.0))
-        .bg(if selected {
-            if menu_open {
-                theme.row_hover_bg
-            } else {
-                theme.row_selected_bg
-            }
-        } else {
-            ExplorerTheme::transparent()
-        })
-        .border_1()
-        .border_color(if focused && !menu_open {
-            theme.accent_soft
-        } else {
-            ExplorerTheme::transparent()
-        })
-        .hover(|s| {
-            s.bg(if selected {
-                theme.row_selected_hover_bg
-            } else {
-                theme.row_hover_bg
-            })
-        })
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                this.dismiss_context_menu(cx);
-                this.focus_list(window, cx);
-                let mode = if event.modifiers.shift {
-                    SelectionMode::Range
-                } else if event.modifiers.control {
-                    SelectionMode::Toggle
-                } else {
-                    SelectionMode::Replace
-                };
-                this.workspace.active_tab_mut().select_row(row_idx, mode);
-                if event.click_count >= 2 && !event.modifiers.control && !event.modifiers.shift {
-                    this.open_entry_path(entry_path.clone(), is_dir, window, cx);
-                }
-                cx.notify();
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                this.open_row_context_menu(row_idx, event.position, window, cx);
-            }),
-        )
-        // Column 1: Real Windows system icon + Localized Name (or inline rename input)
+        .child(div().w(px(20.0)).h_full().flex_none())
         .child(
             div()
-                .w(px(app.config.col_widths[0]))
+                .id(("row", row_idx))
+                .w(px(cols_span))
+                .h_full()
                 .flex_none()
-                .pr_2()
                 .flex()
                 .items_center()
-                .gap_2()
-                .overflow_hidden()
-                .child(if let Some(sys_icon) = icon {
-                    img(sys_icon)
-                        .w(px(16.0))
-                        .h(px(16.0))
-                        .flex_none()
-                        .into_any_element()
+                .opacity(hidden_opacity)
+                .rounded(px(4.0))
+                .bg(if selected {
+                    if menu_open {
+                        theme.row_hover_bg
+                    } else {
+                        theme.row_selected_bg
+                    }
                 } else {
+                    ExplorerTheme::transparent()
+                })
+                .border_1()
+                .border_color(if focused && !menu_open {
+                    theme.accent_soft
+                } else {
+                    ExplorerTheme::transparent()
+                })
+                .hover(|s| {
+                    s.bg(if selected {
+                        theme.row_selected_hover_bg
+                    } else {
+                        theme.row_hover_bg
+                    })
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.dismiss_context_menu(cx);
+                        this.focus_list(window, cx);
+                        let mode = if event.modifiers.shift {
+                            SelectionMode::Range
+                        } else if event.modifiers.control {
+                            SelectionMode::Toggle
+                        } else {
+                            SelectionMode::Replace
+                        };
+                        this.workspace.active_tab_mut().select_row(row_idx, mode);
+                        this.refresh_preview_for_selection(cx);
+                        if event.click_count >= 2
+                            && !event.modifiers.control
+                            && !event.modifiers.shift
+                        {
+                            this.open_entry_path(entry_path.clone(), is_dir, window, cx);
+                        }
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_row_context_menu(row_idx, event.position, window, cx);
+                    }),
+                )
+                // Column 1: Optional Checkbox + Real Windows system icon + Localized Name
+                .child(
                     div()
-                        .w(px(16.0))
-                        .h(px(16.0))
+                        .w(px(col_widths[0]))
                         .flex_none()
+                        .pl_1()
+                        .pr_2()
                         .flex()
                         .items_center()
-                        .justify_center()
-                        .font_family(theme.icon_font.clone())
-                        .text_size(px(14.0))
-                        .text_color(if is_dir {
-                            theme.folder_tint
-                        } else {
-                            theme.text_secondary
+                        .gap_2()
+                        .overflow_hidden()
+                        .when(app.config.item_checkboxes, |el| {
+                            el.child(
+                                div()
+                                    .font_family(theme.icon_font.clone())
+                                    .text_size(px(12.0))
+                                    .text_color(if selected {
+                                        theme.accent
+                                    } else {
+                                        theme.text_muted
+                                    })
+                                    .child(if selected {
+                                        fluent_icons::CHECKBOX_CHECKED
+                                    } else {
+                                        fluent_icons::CHECKBOX
+                                    }),
+                            )
                         })
-                        .child(if is_dir {
-                            fluent_icons::FOLDER
+                        .child(if let Some(sys_icon) = icon {
+                            img(sys_icon)
+                                .w(px(16.0))
+                                .h(px(16.0))
+                                .flex_none()
+                                .into_any_element()
                         } else {
-                            fluent_icons::DOCUMENT
+                            div()
+                                .w(px(16.0))
+                                .h(px(16.0))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .font_family(theme.icon_font.clone())
+                                .text_size(px(14.0))
+                                .text_color(if is_dir {
+                                    theme.folder_tint
+                                } else {
+                                    theme.text_secondary
+                                })
+                                .child(if is_dir {
+                                    fluent_icons::FOLDER
+                                } else {
+                                    fluent_icons::DOCUMENT
+                                })
+                                .into_any_element()
                         })
-                        .into_any_element()
-                })
-                .child(if renaming {
+                        .child(if renaming {
+                            div()
+                                .flex_1()
+                                .h(px(24.0))
+                                .px_1p5()
+                                .rounded(px(4.0))
+                                .bg(theme.input_bg)
+                                .border_1()
+                                .border_color(theme.accent)
+                                .child(app.rename_input.clone())
+                                .into_any_element()
+                        } else {
+                            div()
+                                .flex_1()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_size(px(12.0))
+                                .text_color(theme.text_primary)
+                                .child(display_name)
+                                .into_any_element()
+                        }),
+                )
+                .child(
                     div()
-                        .flex_1()
-                        .h(px(24.0))
-                        .px_1p5()
-                        .rounded(px(4.0))
-                        .bg(theme.input_bg)
-                        .border_1()
-                        .border_color(theme.accent)
-                        .child(app.rename_input.clone())
-                        .into_any_element()
-                } else {
-                    div()
-                        .flex_1()
+                        .w(px(col_widths[1]))
+                        .flex_none()
+                        .px_2()
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_size(px(12.0))
-                        .text_color(theme.text_primary)
-                        .child(display_name)
-                        .into_any_element()
-                }),
+                        .text_color(theme.text_secondary)
+                        .child(modified_text),
+                )
+                .child(
+                    div()
+                        .w(px(col_widths[2]))
+                        .flex_none()
+                        .px_2()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_size(px(12.0))
+                        .text_color(theme.text_secondary)
+                        .child(kind_text),
+                )
+                .child(
+                    div()
+                        .w(px(col_widths[3]))
+                        .flex_none()
+                        .px_2()
+                        .flex()
+                        .justify_end()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_size(px(12.0))
+                        .text_color(theme.text_secondary)
+                        .child(size_text),
+                ),
         )
-        .child(
-            div()
-                .w(px(app.config.col_widths[1]))
-                .flex_none()
-                .px_2()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_size(px(12.0))
-                .text_color(theme.text_secondary)
-                .child(modified_text),
-        )
-        .child(
-            div()
-                .w(px(app.config.col_widths[2]))
-                .flex_none()
-                .px_2()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_size(px(12.0))
-                .text_color(theme.text_secondary)
-                .child(kind_text),
-        )
-        .child(
-            div()
-                .w(px(app.config.col_widths[3]))
-                .flex_none()
-                .px_2()
-                .flex()
-                .justify_end()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_size(px(12.0))
-                .text_color(theme.text_secondary)
-                .child(size_text),
-        )
+        .child(div().flex_1().h_full())
 }

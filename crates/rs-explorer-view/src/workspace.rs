@@ -22,6 +22,7 @@ pub struct ExplorerWorkspace {
     active_index: usize,
     next_tab_id: u64,
     pub show_hidden: bool,
+    pub show_super_hidden: bool,
     pub default_sort_column: SortColumn,
     pub default_sort_direction: SortDirection,
 }
@@ -64,8 +65,17 @@ impl ExplorerWorkspace {
             active_index: 0,
             next_tab_id: 2,
             show_hidden,
+            show_super_hidden: false,
             default_sort_column: sort_column,
             default_sort_direction: sort_direction,
+        }
+    }
+
+    pub fn set_show_super_hidden(&mut self, show: bool) {
+        self.show_super_hidden = show;
+        for tab in &mut self.tabs {
+            tab.show_super_hidden = show;
+            tab.rebuild_view(false);
         }
     }
 
@@ -101,7 +111,7 @@ impl ExplorerWorkspace {
     pub fn open_tab_at(&mut self, location: TabLocation, fallback_dir: PathBuf) -> u64 {
         let id = self.next_tab_id;
         self.next_tab_id += 1;
-        let tab = TabState::new_at(
+        let mut tab = TabState::new_at(
             id,
             location,
             fallback_dir,
@@ -109,9 +119,73 @@ impl ExplorerWorkspace {
             self.default_sort_column,
             self.default_sort_direction,
         );
+        tab.show_super_hidden = self.show_super_hidden;
         self.tabs.push(tab);
         self.active_index = self.tabs.len() - 1;
         id
+    }
+
+    /// Duplicate the tab at `index`, inserting immediately after it and activating the copy.
+    pub fn duplicate_tab(&mut self, index: usize) -> Option<(u64, TabLocation)> {
+        let src = self.tabs.get(index)?;
+        let loc = src.location.clone();
+        let fallback = src.current_path.clone();
+        let id = self.next_tab_id;
+        self.next_tab_id += 1;
+        let mut dup = TabState::new_at(
+            id,
+            loc.clone(),
+            fallback,
+            self.show_hidden,
+            src.sort_column,
+            src.sort_direction,
+        );
+        dup.show_super_hidden = self.show_super_hidden;
+        let insert_at = (index + 1).min(self.tabs.len());
+        self.tabs.insert(insert_at, dup);
+        self.active_index = insert_at;
+        Some((id, loc))
+    }
+
+    /// Close all tabs except `keep_index`, returning closed tab IDs for worker cancellation.
+    pub fn close_other_tabs(&mut self, keep_index: usize) -> Vec<u64> {
+        if keep_index >= self.tabs.len() || self.tabs.len() <= 1 {
+            return Vec::new();
+        }
+        let mut closed = Vec::new();
+        let kept = self.tabs.remove(keep_index);
+        for t in self.tabs.drain(..) {
+            closed.push(t.id);
+        }
+        self.tabs.push(kept);
+        self.active_index = 0;
+        closed
+    }
+
+    /// Close all tabs strictly to the right of `index`, returning closed tab IDs.
+    pub fn close_tabs_to_right(&mut self, index: usize) -> Vec<u64> {
+        if index + 1 >= self.tabs.len() {
+            return Vec::new();
+        }
+        let closed: Vec<u64> = self.tabs.drain((index + 1)..).map(|t| t.id).collect();
+        if self.active_index >= self.tabs.len() {
+            self.active_index = self.tabs.len() - 1;
+        }
+        closed
+    }
+
+    /// Reorder tab from `from` to `to`, keeping active tab focused accurately.
+    pub fn move_tab(&mut self, from: usize, to: usize) -> bool {
+        if from >= self.tabs.len() || to >= self.tabs.len() || from == to {
+            return false;
+        }
+        let active_id = self.tabs[self.active_index].id;
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        if let Some(pos) = self.tabs.iter().position(|t| t.id == active_id) {
+            self.active_index = pos;
+        }
+        true
     }
 
     /// Close tab at `index`. Returns `false` if it was the last remaining tab (signals window close).
@@ -194,7 +268,17 @@ mod tests {
 
         assert!(ws.close_tab(2));
         assert_eq!(ws.active_tab().id, id2);
-        assert!(ws.close_tab(0));
+
+        // Duplicate, reorder, close-right, and close-others preserve active invariants.
+        let (dup_id, _) = ws.duplicate_tab(1).expect("duplicate tab");
+        assert_eq!(ws.tabs().len(), 3);
+        assert_eq!(ws.active_tab().id, dup_id);
+        assert!(ws.move_tab(2, 0));
+        assert_eq!(ws.active_index(), 0);
+        let closed_right = ws.close_tabs_to_right(1);
+        assert_eq!(closed_right.len(), 1);
+        let closed_others = ws.close_other_tabs(0);
+        assert_eq!(closed_others.len(), 1);
         assert!(!ws.close_tab(0));
     }
 }

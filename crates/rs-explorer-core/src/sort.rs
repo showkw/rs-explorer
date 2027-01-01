@@ -144,7 +144,7 @@ pub fn sort_entries(entries: &mut [FileEntry], column: SortColumn, direction: So
         }
 
         let primary = match column {
-            SortColumn::Name => natural_cmp(&a.name, &b.name),
+            SortColumn::Name => natural_cmp(a.display_label(), b.display_label()),
             SortColumn::Modified => a.modified_unix_secs.cmp(&b.modified_unix_secs),
             SortColumn::Kind => a.extension.cmp(&b.extension),
             SortColumn::Size => a.size.cmp(&b.size),
@@ -159,7 +159,7 @@ pub fn sort_entries(entries: &mut [FileEntry], column: SortColumn, direction: So
             match (a.is_dir(), b.is_dir()) {
                 (true, false) => Ordering::Less,
                 (false, true) => Ordering::Greater,
-                _ => natural_cmp(&a.name, &b.name),
+                _ => natural_cmp(a.display_label(), b.display_label()),
             }
         } else {
             ordered
@@ -167,13 +167,22 @@ pub fn sort_entries(entries: &mut [FileEntry], column: SortColumn, direction: So
     });
 }
 
-/// Check if an entry matches a case-insensitive substring or Pinyin initial query.
+/// Check if an entry matches an Everything-style query (words, Pinyin, `ext:`, `kind:`, `size:`).
 #[must_use]
 pub fn entry_matches_query(entry: &FileEntry, query_lower: &str) -> bool {
     if query_lower.is_empty() {
         return true;
     }
-    entry.name_lower.contains(query_lower) || entry.pinyin_initials.contains(query_lower)
+    entry_matches_parsed_query(entry, &crate::search::SearchQuery::parse(query_lower))
+}
+
+/// Fast zero-reparse matcher for hot filter loops (parse [`SearchQuery`] once outside the loop).
+#[must_use]
+pub fn entry_matches_parsed_query(entry: &FileEntry, query: &crate::search::SearchQuery) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    query.matches_entry(entry)
 }
 
 #[cfg(test)]
@@ -250,5 +259,57 @@ mod tests {
         assert_eq!(list[0].name, "b_dir"); // 300
         assert_eq!(list[1].name, "z.txt"); // 200 (newer file beats older folder!)
         assert_eq!(list[2].name, "a.dir.with.dots"); // 100
+
+        // `$`-prefixed system/hidden folders sort strictly first, and localized display names
+        // (e.g. `Users` -> `用户`) sort by display label after ASCII names like Windows Explorer.
+        let mut root_dirs = vec![
+            FileEntry::new_with_display(
+                "Users".into(),
+                Some("用户".into()),
+                PathBuf::from(r"C:\Users"),
+                FileKind::Directory,
+                None,
+                None,
+                EntryAttributes::default(),
+            ),
+            FileEntry::new(
+                "Windows".into(),
+                PathBuf::from(r"C:\Windows"),
+                FileKind::Directory,
+                None,
+                None,
+                EntryAttributes::default(),
+            ),
+            FileEntry::new(
+                "assets".into(),
+                PathBuf::from(r"C:\assets"),
+                FileKind::Directory,
+                None,
+                None,
+                EntryAttributes::default(),
+            ),
+            FileEntry::new(
+                "$WinREAgent".into(),
+                PathBuf::from(r"C:\$WinREAgent"),
+                FileKind::Directory,
+                None,
+                None,
+                EntryAttributes::default(),
+            ),
+            FileEntry::new(
+                "$SysReset".into(),
+                PathBuf::from(r"C:\$SysReset"),
+                FileKind::Directory,
+                None,
+                None,
+                EntryAttributes::default(),
+            ),
+        ];
+        sort_entries(&mut root_dirs, SortColumn::Name, SortDirection::Asc);
+        let labels: Vec<&str> = root_dirs.iter().map(FileEntry::display_label).collect();
+        assert_eq!(
+            labels,
+            vec!["$SysReset", "$WinREAgent", "assets", "Windows", "用户"]
+        );
     }
 }

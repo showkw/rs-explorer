@@ -1,17 +1,18 @@
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, prelude::*, px,
+    Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, div, prelude::*, px,
 };
-use rs_explorer_core::entry::DriveInfo;
+use rs_explorer_core::config::RightPaneMode;
 use rs_explorer_core::i18n::current_strings;
-use rs_explorer_view::{TabLocation, parse_breadcrumbs};
 
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
+use crate::views::{ActivePopover, render_breadcrumbs};
 
 /// Faithful Windows 11 23H2 dual-row top area:
-/// Row 1: Navigation buttons + Breadcrumb Address Bar (`This PC > Local Disk (C:) > ...`) + Search Box
-/// Row 2: Clean native Command Bar (`New | Cut Copy Paste Rename Delete | Sort View ...`)
+/// Row 1: Navigation buttons (with right-click history dropdown) + Breadcrumb Address Bar +
+///        Interactive Search Box (with live clear `×` & clickable `🔍` deep search trigger)
+/// Row 2: Full Native Command Bar (`New ⌄ | Cut Copy Paste Rename Share Delete | Sort ⌄ View ⌄ Filter ⌄ | ⋯` ... `Preview`)
 pub fn render_toolbar(
     app: &ExplorerApp,
     theme: &ExplorerTheme,
@@ -20,11 +21,15 @@ pub fn render_toolbar(
     let s = current_strings();
     let tab = app.workspace.active_tab();
     let is_virtual = tab.is_virtual();
+    let is_home = tab.location.is_home();
+    let can_sort = !is_home;
     let can_back = tab.can_go_back();
     let can_forward = tab.can_go_forward();
     let can_up = tab.can_go_up();
     let has_selection = !is_virtual && !tab.selected_paths.is_empty();
     let single_selection = !is_virtual && tab.selected_paths.len() == 1;
+    let has_search_text = !tab.filter_query.trim().is_empty() || tab.is_deep_search();
+    let preview_active = app.config.right_pane == RightPaneMode::Preview;
     let location = tab.location.clone();
     let drives = app.drives.clone();
     let radius = px(theme.corner_radius);
@@ -34,7 +39,7 @@ pub fn render_toolbar(
         .w_full()
         .flex()
         .flex_col()
-        // Row 1: Navigation + Breadcrumb Address Bar + Right-Magnifier Search Box
+        // Row 1: Navigation + Breadcrumb Address Bar + Live Search Box
         .child(
             div()
                 .h(px(44.0))
@@ -50,22 +55,42 @@ pub fn render_toolbar(
                         .flex()
                         .items_center()
                         .gap_1()
-                        .child(nav_icon_btn(
-                            "nav-back",
-                            fluent_icons::BACK,
-                            &icon_font,
-                            can_back,
-                            theme,
-                            cx.listener(|this, _, window, cx| this.go_back(window, cx)),
-                        ))
-                        .child(nav_icon_btn(
-                            "nav-forward",
-                            fluent_icons::FORWARD,
-                            &icon_font,
-                            can_forward,
-                            theme,
-                            cx.listener(|this, _, window, cx| this.go_forward(window, cx)),
-                        ))
+                        .child(
+                            nav_icon_btn(
+                                "nav-back",
+                                fluent_icons::BACK,
+                                &icon_font,
+                                can_back,
+                                theme,
+                                cx.listener(|this, _, window, cx| this.go_back(window, cx)),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, _, _, cx| {
+                                    if can_back {
+                                        this.toggle_popover(ActivePopover::HistoryBack, cx);
+                                    }
+                                }),
+                            ),
+                        )
+                        .child(
+                            nav_icon_btn(
+                                "nav-forward",
+                                fluent_icons::FORWARD,
+                                &icon_font,
+                                can_forward,
+                                theme,
+                                cx.listener(|this, _, window, cx| this.go_forward(window, cx)),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, _, _, cx| {
+                                    if can_forward {
+                                        this.toggle_popover(ActivePopover::HistoryForward, cx);
+                                    }
+                                }),
+                            ),
+                        )
                         .child(nav_icon_btn(
                             "nav-up",
                             fluent_icons::UP,
@@ -115,6 +140,7 @@ pub fn render_toolbar(
                 )
                 .child(
                     div()
+                        .id("search-box-container")
                         .w(px(264.0))
                         .h(px(32.0))
                         .px_2p5()
@@ -128,10 +154,53 @@ pub fn render_toolbar(
                         })
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap_1p5()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                                this.dismiss_context_menu(cx);
+                                this.search_input
+                                    .update(cx, |f, cx| f.focus_and_select_all(window, cx));
+                            }),
+                        )
                         .child(div().flex_1().h_full().child(app.search_input.clone()))
+                        .when(has_search_text, |el| {
+                            let clear_font = icon_font.clone();
+                            el.child(
+                                div()
+                                    .id("search-clear-btn")
+                                    .w(px(20.0))
+                                    .h(px(20.0))
+                                    .rounded(px(4.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .font_family(clear_font)
+                                    .text_size(px(9.0))
+                                    .text_color(theme.text_muted)
+                                    .hover(|st| {
+                                        st.bg(theme.row_hover_bg).text_color(theme.text_primary)
+                                    })
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.clear_search(window, cx);
+                                    }))
+                                    .child(fluent_icons::CLOSE),
+                            )
+                        })
                         .child(
                             div()
+                                .id("search-submit-btn")
+                                .w(px(22.0))
+                                .h(px(22.0))
+                                .rounded(px(4.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
                                 .font_family(icon_font.clone())
                                 .text_size(px(12.0))
                                 .text_color(if tab.is_deep_search() {
@@ -139,11 +208,23 @@ pub fn render_toolbar(
                                 } else {
                                     theme.text_muted
                                 })
+                                .hover(|st| st.bg(theme.row_hover_bg).text_color(theme.text_primary))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    let q = this.search_input.read(cx).text();
+                                    if !q.trim().is_empty() {
+                                        this.start_deep_search(&q, cx);
+                                        this.focus_list(window, cx);
+                                    } else {
+                                        this.search_input
+                                            .update(cx, |f, cx| f.focus_and_select_all(window, cx));
+                                    }
+                                }))
                                 .child(fluent_icons::SEARCH),
                         ),
                 ),
         )
-        // Row 2: Clean Native Windows 11 Command Bar
+        // Row 2: Native Windows 11 Command Bar matching all stock groups & right Preview button
         .child(
             div()
                 .h(px(44.0))
@@ -159,14 +240,16 @@ pub fn render_toolbar(
                         .flex()
                         .items_center()
                         .gap_1()
-                        .child(cmd_icon_text(
-                            "cmd-new-folder",
-                            fluent_icons::ADD,
+                        .child(cmd_dropdown_btn(
+                            "cmd-new",
+                            fluent_icons::ADD_CIRCLE,
                             s.cmd_new,
                             &icon_font,
                             !is_virtual,
                             theme,
-                            cx.listener(|this, _, window, cx| this.create_new_folder(window, cx)),
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_popover(ActivePopover::New, cx);
+                            }),
                         ))
                         .child(divider(theme))
                         .child(cmd_icon_only(
@@ -202,6 +285,17 @@ pub fn render_toolbar(
                             cx.listener(|this, _, window, cx| this.start_rename(window, cx)),
                         ))
                         .child(cmd_icon_only(
+                            "cmd-share",
+                            fluent_icons::SHARE,
+                            &icon_font,
+                            has_selection,
+                            theme,
+                            cx.listener(|this, _, _, cx| {
+                                let paths = this.selected_path_vec();
+                                this.copy_paths_as_text(&paths, cx);
+                            }),
+                        ))
+                        .child(cmd_icon_only(
                             "cmd-delete",
                             fluent_icons::DELETE,
                             &icon_font,
@@ -212,24 +306,41 @@ pub fn render_toolbar(
                             }),
                         ))
                         .child(divider(theme))
-                        .child(cmd_icon_text(
+                        .child(cmd_dropdown_btn(
                             "cmd-sort",
                             fluent_icons::SORT,
                             s.cmd_sort,
                             &icon_font,
-                            !is_virtual,
+                            can_sort,
                             theme,
-                            cx.listener(|this, _, _, cx| this.cycle_sort_column(cx)),
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_popover(ActivePopover::Sort, cx);
+                            }),
                         ))
-                        .child(cmd_icon_text(
+                        .child(cmd_dropdown_btn(
                             "cmd-view",
-                            fluent_icons::EYE,
+                            fluent_icons::VIEW_LIST,
                             s.cmd_view,
                             &icon_font,
                             true,
                             theme,
-                            cx.listener(|this, _, _, cx| this.toggle_compact_mode(cx)),
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_popover(ActivePopover::View, cx);
+                            }),
                         ))
+                        .when(is_home, |el| {
+                            el.child(cmd_dropdown_btn(
+                                "cmd-filter",
+                                fluent_icons::FILTER,
+                                s.cmd_filter,
+                                &icon_font,
+                                true,
+                                theme,
+                                cx.listener(|this, _, _, cx| {
+                                    this.toggle_popover(ActivePopover::Filter, cx);
+                                }),
+                            ))
+                        })
                         .child(divider(theme))
                         .child(cmd_icon_only(
                             "cmd-overflow",
@@ -238,153 +349,45 @@ pub fn render_toolbar(
                             true,
                             theme,
                             cx.listener(|this, _, _, cx| {
-                                this.context_menu = None;
-                                this.overflow_menu_open = !this.overflow_menu_open;
-                                cx.notify();
+                                this.toggle_popover(ActivePopover::Overflow, cx);
                             }),
                         )),
-                ),
-        )
-}
-
-fn render_breadcrumbs(
-    location: &TabLocation,
-    drives: &[DriveInfo],
-    icon_font: &SharedString,
-    theme: &ExplorerTheme,
-    cx: &mut Context<ExplorerApp>,
-) -> impl IntoElement + use<> {
-    let s = current_strings();
-    let chev = |font: SharedString| {
-        div()
-            .font_family(font)
-            .text_size(px(9.0))
-            .text_color(theme.text_muted)
-            .px_0p5()
-            .child(fluent_icons::CHEVRON_RIGHT)
-    };
-
-    match location {
-        TabLocation::Home => div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .font_family(icon_font.clone())
-                    .text_size(px(13.0))
-                    .text_color(theme.text_secondary)
-                    .child(fluent_icons::HOME),
-            )
-            .child(chev(icon_font.clone()))
-            .child(
-                div()
-                    .px_1p5()
-                    .py_0p5()
-                    .rounded(px(4.0))
-                    .text_size(px(12.0))
-                    .text_color(theme.text_primary)
-                    .child(s.home),
-            )
-            .into_any_element(),
-        TabLocation::ThisPc => div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .font_family(icon_font.clone())
-                    .text_size(px(13.0))
-                    .text_color(theme.text_secondary)
-                    .child(fluent_icons::THIS_PC),
-            )
-            .child(chev(icon_font.clone()))
-            .child(
-                div()
-                    .px_1p5()
-                    .py_0p5()
-                    .rounded(px(4.0))
-                    .text_size(px(12.0))
-                    .text_color(theme.text_primary)
-                    .child(s.this_pc),
-            )
-            .into_any_element(),
-        TabLocation::Directory(path) => {
-            let breadcrumbs = parse_breadcrumbs(path);
-            let chev_font = icon_font.clone();
-            div()
-                .flex()
-                .items_center()
-                .gap_0p5()
-                .overflow_hidden()
+                )
                 .child(
                     div()
-                        .font_family(icon_font.clone())
-                        .text_size(px(13.0))
-                        .text_color(theme.text_secondary)
-                        .px_1()
-                        .child(fluent_icons::THIS_PC),
-                )
-                .child(chev(icon_font.clone()))
-                .child(
-                    div()
-                        .id("crumb-thispc")
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded(px(4.0))
-                        .cursor_pointer()
-                        .text_size(px(12.0))
-                        .text_color(theme.text_primary)
-                        .hover(|st| st.bg(theme.row_hover_bg))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.navigate_location(TabLocation::ThisPc, window, cx);
-                        }))
-                        .child(s.this_pc),
-                )
-                .children(breadcrumbs.into_iter().enumerate().map(|(ix, seg)| {
-                    let target = seg.path.clone();
-                    let label = if ix == 0 {
-                        drives
-                            .iter()
-                            .find(|d| d.root_path == seg.path)
-                            .map_or(seg.label, DriveInfo::display_name)
-                    } else {
-                        seg.label
-                    };
-                    let cf = chev_font.clone();
-                    div()
+                        .id("cmd-preview-toggle")
+                        .h(px(30.0))
+                        .px_2p5()
+                        .rounded(px(5.0))
                         .flex()
                         .items_center()
-                        .gap_0p5()
+                        .gap_1p5()
+                        .cursor_pointer()
+                        .text_xs()
+                        .bg(if preview_active {
+                            theme.row_selected_bg
+                        } else {
+                            ExplorerTheme::transparent()
+                        })
+                        .text_color(theme.text_primary)
+                        .hover(|st| st.bg(theme.row_hover_bg))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_preview_pane(cx);
+                        }))
                         .child(
                             div()
-                                .font_family(cf)
-                                .text_size(px(9.0))
-                                .text_color(theme.text_muted)
-                                .px_0p5()
-                                .child(fluent_icons::CHEVRON_RIGHT),
+                                .font_family(icon_font)
+                                .text_size(px(13.0))
+                                .text_color(if preview_active {
+                                    theme.accent
+                                } else {
+                                    theme.text_secondary
+                                })
+                                .child(fluent_icons::PREVIEW_PANE),
                         )
-                        .child(
-                            div()
-                                .id(("crumb", ix))
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded(px(4.0))
-                                .cursor_pointer()
-                                .text_size(px(12.0))
-                                .text_color(theme.text_primary)
-                                .hover(|st| st.bg(theme.row_hover_bg))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.navigate_active_tab(target.clone(), window, cx);
-                                }))
-                                .child(label),
-                        )
-                }))
-                .into_any_element()
-        }
-    }
+                        .child(s.cmd_preview_short),
+                ),
+        )
 }
 
 fn nav_icon_btn(
@@ -394,7 +397,7 @@ fn nav_icon_btn(
     enabled: bool,
     theme: &ExplorerTheme,
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> impl IntoElement {
+) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .w(px(32.0))
@@ -451,7 +454,7 @@ fn cmd_icon_only(
         .child(glyph)
 }
 
-fn cmd_icon_text(
+fn cmd_dropdown_btn(
     id: &'static str,
     glyph: &'static str,
     label: &str,
@@ -487,6 +490,13 @@ fn cmd_icon_text(
                 .child(glyph),
         )
         .child(label.to_string())
+        .child(
+            div()
+                .font_family(icon_font.clone())
+                .text_size(px(8.0))
+                .text_color(theme.text_muted)
+                .child(fluent_icons::CHEVRON_DOWN),
+        )
 }
 
 fn divider(theme: &ExplorerTheme) -> impl IntoElement {

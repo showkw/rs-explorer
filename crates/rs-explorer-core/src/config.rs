@@ -6,6 +6,29 @@ use std::path::{Path, PathBuf};
 use crate::CoreError;
 use crate::sort::{SortColumn, SortDirection};
 
+/// File view layout mode matching Windows 11 File Explorer View menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ViewMode {
+    ExtraLargeIcons,
+    LargeIcons,
+    MediumIcons,
+    SmallIcons,
+    List,
+    #[default]
+    Details,
+    Tiles,
+    Content,
+}
+
+/// Optional right-hand auxiliary pane mode (`Alt+P` / `Alt+Shift+P`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RightPaneMode {
+    #[default]
+    None,
+    Preview,
+    Details,
+}
+
 /// Theme preference persisted on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ThemePreference {
@@ -20,10 +43,13 @@ pub enum ThemePreference {
 #[serde(default)]
 pub struct AppConfig {
     pub show_hidden: bool,
+    pub show_super_hidden: bool,
     /// When `None`, automatically stays synced with the user's live Windows Explorer registry
     /// preference (`HKCU\...\Explorer\Advanced\Hidden`); `Some(v)` records an explicit override.
     pub show_hidden_override: Option<bool>,
     pub hide_file_ext: bool,
+    /// When `None`, stays synced with live Windows Registry `HideFileExt`.
+    pub hide_file_ext_override: Option<bool>,
     pub compact_mode: bool,
     /// When `None`, stays synced with live Windows Registry `UseCompactMode`.
     pub compact_mode_override: Option<bool>,
@@ -38,14 +64,20 @@ pub struct AppConfig {
     pub last_path: Option<PathBuf>,
     pub theme: ThemePreference,
     pub skin_id: String,
+    pub view_mode: ViewMode,
+    pub item_checkboxes: bool,
+    pub right_pane: RightPaneMode,
+    pub favorites: Vec<PathBuf>,
 }
 
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
             show_hidden: false,
+            show_super_hidden: false,
             show_hidden_override: None,
             hide_file_ext: false,
+            hide_file_ext_override: None,
             compact_mode: false,
             compact_mode_override: None,
             launch_to_this_pc: false,
@@ -58,6 +90,10 @@ impl Default for AppConfig {
             last_path: None,
             theme: ThemePreference::System,
             skin_id: crate::skin::DEFAULT_SKIN_ID.to_string(),
+            view_mode: ViewMode::Details,
+            item_checkboxes: false,
+            right_pane: RightPaneMode::None,
+            favorites: Vec::new(),
         }
     }
 }
@@ -89,7 +125,8 @@ pub fn load_or_inherit_config_from(path: &Path) -> AppConfig {
     };
 
     cfg.show_hidden = cfg.show_hidden_override.unwrap_or(prefs.show_hidden);
-    cfg.hide_file_ext = prefs.hide_file_ext;
+    cfg.show_super_hidden = prefs.show_super_hidden;
+    cfg.hide_file_ext = cfg.hide_file_ext_override.unwrap_or(prefs.hide_file_ext);
     cfg.compact_mode = cfg.compact_mode_override.unwrap_or(prefs.compact_mode);
     cfg.launch_to_this_pc = prefs.launch_to_this_pc;
     cfg

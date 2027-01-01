@@ -154,8 +154,36 @@ impl ExplorerApp {
                             ShellEvent::Info {
                                 message,
                                 refresh_dir,
-                                ..
+                                select_path,
+                                auto_rename,
                             } => {
+                                self.toast_message = Some((message, false));
+                                if auto_rename && let Some(created) = select_path {
+                                    self.pending_rename_path = Some(created);
+                                }
+                                if let Some(dir) = refresh_dir {
+                                    if let Some(query) = self
+                                        .workspace
+                                        .active_tab()
+                                        .deep_search_query()
+                                        .map(str::to_string)
+                                    {
+                                        self.start_deep_search(&query, cx);
+                                    } else if !self.workspace.active_tab().is_virtual()
+                                        && self.workspace.active_tab().current_path == dir
+                                    {
+                                        self.trigger_active_reload();
+                                    }
+                                }
+                            }
+                            ShellEvent::Renamed {
+                                from,
+                                to,
+                                origin,
+                                message,
+                                refresh_dir,
+                            } => {
+                                self.handle_rename_confirmed(from, to, origin);
                                 self.toast_message = Some((message, false));
                                 if let Some(dir) = refresh_dir {
                                     if let Some(query) = self
@@ -171,6 +199,10 @@ impl ExplorerApp {
                                         self.trigger_active_reload();
                                     }
                                 }
+                            }
+                            ShellEvent::QuickAccessChanged { message } => {
+                                self.toast_message = Some((message, false));
+                                self.loader.request_sidebar_refresh();
                             }
                             ShellEvent::ContextMenuReady { session_id, items } => {
                                 if let Some(ref mut menu) = self.context_menu
@@ -192,6 +224,7 @@ impl ExplorerApp {
                                 }
                             }
                             ShellEvent::Error { message } => {
+                                self.undo_in_flight = false;
                                 self.toast_message = Some((message, true));
                             }
                         }
@@ -276,6 +309,26 @@ impl ExplorerApp {
                 if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
                     tab.finish_load(generation, false, elapsed_ms, false);
                 }
+                // If a newly created folder/file just appeared, immediately select, scroll into view,
+                // and enter inline rename mode just like native Windows Explorer!
+                if let Some(target) = self.pending_rename_path.clone()
+                    && self.workspace.active_tab().id == tab_id
+                {
+                    let found_row = (0..self.workspace.active_tab().visible_len()).find(|&row| {
+                        self.workspace
+                            .active_tab()
+                            .visible_entry(row)
+                            .is_some_and(|e| e.path == target)
+                    });
+                    if let Some(row) = found_row {
+                        self.pending_rename_path = None;
+                        self.workspace
+                            .active_tab_mut()
+                            .select_row(row, rs_explorer_view::SelectionMode::Replace);
+                        self.scroll_to_visible_row(row);
+                        self.ready_rename_path = Some(target);
+                    }
+                }
             }
             LoadEvent::Failed {
                 tab_id,
@@ -310,6 +363,17 @@ impl ExplorerApp {
             }
             LoadEvent::QuickAccessUpdated(items) => self.quick_access = items,
             LoadEvent::RecentFilesUpdated(files) => self.recent_files = files,
+            LoadEvent::WslDistrosUpdated(distros) => self.wsl_distros = distros,
+            LoadEvent::OneDriveUpdated(folders) => self.onedrive_folders = folders,
+            LoadEvent::TreeChildrenLoaded {
+                generation,
+                parent,
+                children,
+            } => {
+                if generation == self.tree_generation {
+                    self.tree_children_cache.insert(parent, children);
+                }
+            }
             LoadEvent::SkinsUpdated(skins) => self.skins = skins,
         }
     }

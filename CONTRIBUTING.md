@@ -1,33 +1,53 @@
-# Contributing to rs-explorer
+# 参与贡献 / Contributing to rs-explorer
 
-感谢你对 `rs-explorer` 的关注与贡献！为保持代码库的高性能、零卡死和许可证清晰，请遵循以下规范。
+欢迎为 `rs-explorer` 贡献代码、文档、翻译、皮肤或测试！我们致力于用纯 Rust + GPUI 打造最强性能、原汁原味、永不卡死的自由开源 Windows 文件资源管理器。
 
-## 1. 许可证与 Clean-Room 红线（重要）
+## 1. 许可证（`AGPL-3.0-or-later`）
 
-- 本项目采用 **MIT + NO CLAUDE License (MITNC-1.0)**（见 [LICENSE](LICENSE)）。
-- 提交的任何代码必须为**原创实现**，或来自与本协议兼容的宽松许可证（如 MIT / Apache-2.0 / BSD）并保留完整归属声明。
-- **严禁直接拷贝、翻译或移植来自 AGPL / GPL 等强传染性协议开源项目的源码**。可以学习公开的架构思路与 Windows API 文档，但代码必须 Clean-Room 独立编写。
+- 本项目是自由软件，依据 **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** 发布（见 [LICENSE](LICENSE)）。
+- 提交到本仓库的所有贡献将按同等 `AGPL-3.0-or-later` 许可证发布。请确保你的代码为原创或来自兼容许可证并保留完整版权声明。
 
-## 2. 开发与工程纪律
+## 2. 报告问题与功能建议
 
-- **主线程零阻塞**：任何磁盘 I/O、目录枚举、COM/Shell 调用、缩略图解码禁止放在 GPUI 渲染或事件主线程。
-- **先写状态机单测**：新增导航、排序、过滤、选中、路径解析逻辑应先落入 `rs-explorer-core` 或 `rs-explorer-view` 并附带单元测试。
-- **代码体量与清晰度**：保持模块单一职责，Rust 单文件不超过 600 行，避免无关重构。
-- **零假实现**：不提交 `todo!()`、`unimplemented!()`、吞错空 `catch` 或伪造数据。
+- **Bug 报告 / 功能建议**：请使用对应的 [GitHub Issue 模板](https://github.com/showkw/rs-explorer/issues/new/choose)，尽量附带 Windows 版本号、复现步骤、截图或日志。
+- **使用交流与讨论**：欢迎在 [GitHub Discussions](https://github.com/showkw/rs-explorer/discussions) 提问与交流。
+- **安全漏洞**：请勿在公开 Issue 披露利用细节，请通过 [GitHub Security Advisories](https://github.com/showkw/rs-explorer/security/advisories/new) 私密上报。
 
-## 3. 提交前自检
+## 3. 提交 Pull Request
+
+我们热烈欢迎社区提交 Pull Request！
+
+1. **先沟通大改动**：修复 Bug、改进 UI 细节、补充翻译或测试可直接提 PR；涉及新架构、新权限需求或新增第三方依赖的较大改动，建议先开 Issue 或 Discussion 讨论设计。
+2. **遵循工程铁律**（详见 [AGENTS.md](AGENTS.md)）：
+   - **主线程零阻塞**：任何磁盘 I/O、目录枚举、COM/Shell 调用、图标解码或子进程启动禁止放在 GPUI 主渲染/事件线程。
+   - **Docs = Code = Tests**：行为、架构、快捷键或功能清单变更须在同一个 PR 中同步更新文档（含 [ROADMAP.md](ROADMAP.md)）与单元测试。
+   - **外置 JSON 多语言**：界面文案一律写入 `crates/rs-explorer-core/locales/*.json`（同步全部 7 种语言），禁止在 Rust 代码中硬编码翻译。
+   - **代码体量与安全**：Rust 单文件 ≤ 600 行、单目录 ≤ 10 个 `.rs` 文件；每个 `unsafe` 块须附 `// SAFETY:` 注释；禁止 `todo!()` / `unimplemented!()` / `dbg!()`。
+   - **第三方依赖声明**：若改动了 `Cargo.toml` / `Cargo.lock`，请运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/notices.ps1` 并一并提交更新后的 `THIRD-PARTY-NOTICES.txt`。
+3. **提交信息规范**：推荐使用 Conventional Commits，例如 `feat(ui): ...`、`fix(shell): ...`、`perf(core): ...`、`docs: ...`。
+4. **AI 辅助贡献说明**：若 PR 或 Issue 使用了 AI 辅助编写，请在正文中诚实注明所用工具，并确保自己已通读、理解并亲自验证全部改动与测试结果。
+
+## 4. 提交前本地自检
 
 ```powershell
+# 格式化与静态检查
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+
+# 单元测试（秒级核心单测 / 全量工作区单测）
+cargo t
+cargo test --workspace --exclude rs-explorer-e2e
+
+# 多语言词典与第三方许可声明校验
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-locales.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/notices.ps1 -Check
+
+# 涉及 UI / Shell / 路径 / 性能改动时运行全量 E2E 与性能探针
+cargo build --profile quick -p rs-explorer-app -p bench-probe
+cargo e2e
+cargo probe -- --dir C:\Windows\System32 --synthetic 100000
 ```
 
-## 4. Pull Request 零信任安全审查策略（重要）
+## 5. 供应链与安全审查说明
 
-鉴于当前开源软件供应链投毒事件频发，而 `rs-explorer` 直接访问用户本地全盘文件，本项目对外部 PR 采取**极度审慎的零信任政策**：
-
-1. **先 Issue、后 PR**：提交非拼写类 PR 前必须先创建 Issue 讨论设计；未经讨论的大型突击 PR 可能被直接关闭。必要时维护者有权随时暂停接收外部 PR，仅保留 Issue 渠道。
-2. **禁止随意新增依赖**：严禁在 PR 中擅自引入新的第三方 crate（尤其是 proc-macro、含 `build.rs` 的包或非官方 `crates.io` 源）。
-3. **高危区域强人工逐行审计**：凡触及 `build.rs`、`unsafe` 代码、Win32 Shell/注册表/网络调用、`.github/workflows/` 或依赖锁文件（`Cargo.lock`）的变更均按高危审查处理，**永不自动合并**。
-4. **合规与质量门禁**：从 `master` 切出分支，确保 CI 全部通过（含格式化、Clippy 零警告、单元测试、单文件 ≤600 行、Trojan Source 隐形字符扫描与依赖源校验），并在 PR 描述中附带测试及 `bench-probe` 实测数据。
+由于文件资源管理器直接操作用户本地文件，所有 PR（无论来自维护者还是社区）都会经过自动 CI 安全门禁（`cargo-deny` 漏洞审计、官方 `crates.io` 依赖源校验、Trojan Source 隐形 Unicode 扫描）以及人工审查；触及 `Cargo.lock`、`build.rs`、`unsafe`、Win32/COM 调用与 `.github/workflows/` 的改动会进行逐行安全核验后合入。

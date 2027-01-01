@@ -19,6 +19,7 @@ pub enum IconKey {
     FolderSmall,
     FolderLarge,
     ExtensionSmall(String),
+    ExtensionLarge(String),
     PathSmall(PathBuf),
     PathLarge(PathBuf),
 }
@@ -27,12 +28,13 @@ pub enum IconKey {
 #[derive(Debug, Clone)]
 pub struct IconReady {
     pub key: IconKey,
+    pub generation: u64,
     pub pixels: Option<IconPixels>,
     pub type_name: Option<String>,
 }
 
 enum IconCmd {
-    Fetch(IconKey),
+    Fetch(IconKey, u64),
     Shutdown,
 }
 
@@ -63,7 +65,11 @@ impl IconWorker {
     }
 
     pub fn request(&self, key: IconKey) {
-        let _ = self.req_tx.send(IconCmd::Fetch(key));
+        self.request_with_generation(key, 0);
+    }
+
+    pub fn request_with_generation(&self, key: IconKey, generation: u64) {
+        let _ = self.req_tx.send(IconCmd::Fetch(key, generation));
     }
 
     #[must_use]
@@ -87,18 +93,20 @@ fn run_icon_loop(req_rx: Receiver<IconCmd>, res_tx: Sender<IconReady>, shutdown:
         if shutdown.load(Ordering::Acquire) {
             break;
         }
-        let IconCmd::Fetch(key) = cmd else {
+        let IconCmd::Fetch(key, generation) = cmd else {
             break;
         };
         let (pixels, type_name) = match &key {
             IconKey::FolderSmall => extract_entry_icon_and_type("", true, false),
             IconKey::FolderLarge => extract_entry_icon_and_type("", true, true),
             IconKey::ExtensionSmall(ext) => extract_entry_icon_and_type(ext, false, false),
+            IconKey::ExtensionLarge(ext) => extract_entry_icon_and_type(ext, false, true),
             IconKey::PathSmall(path) => extract_path_icon_and_type(path, false),
             IconKey::PathLarge(path) => extract_path_icon_and_type(path, true),
         };
         let _ = res_tx.send(IconReady {
             key,
+            generation,
             pixels,
             type_name,
         });

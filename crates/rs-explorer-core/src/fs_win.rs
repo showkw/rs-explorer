@@ -440,8 +440,8 @@ fn resolve_localized_folder_name(path: &Path) -> Option<String> {
 fn build_win32_wildcard(dir: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
 
-    let raw = dir.as_os_str().to_string_lossy();
-    let trimmed = raw.trim_end_matches(['\\', '/']);
+    let raw = dir.as_os_str().to_string_lossy().replace('/', "\\");
+    let trimmed = raw.trim_end_matches('\\');
     let extended = if trimmed.starts_with(r"\\?\") {
         format!(r"{trimmed}\*")
     } else if let Some(unc_tail) = trimmed.strip_prefix(r"\\") {
@@ -477,6 +477,16 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::tempdir;
+
+    #[test]
+    fn build_win32_wildcard_normalizes_forward_slashes() {
+        let wide = build_win32_wildcard(Path::new("C:/Windows/System32/"));
+        let decoded = utf16_nul_to_string(&wide);
+        assert_eq!(decoded, r"\\?\C:\Windows\System32\*");
+
+        let unc = build_win32_wildcard(Path::new("//server/share/docs/"));
+        assert_eq!(utf16_nul_to_string(&unc), r"\\?\UNC\server\share\docs\*");
+    }
 
     #[test]
     fn validate_entry_name_catches_windows_illegal_names() {

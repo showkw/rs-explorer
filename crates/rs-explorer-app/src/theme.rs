@@ -12,9 +12,22 @@ pub mod fluent_icons {
     pub const CHEVRON_RIGHT: &str = "\u{E76C}";
     pub const CHEVRON_DOWN: &str = "\u{E70D}";
     pub const ADD: &str = "\u{E710}";
+    pub const ADD_CIRCLE: &str = "\u{ECC8}";
     pub const CLOSE: &str = "\u{E711}";
     pub const MORE: &str = "\u{E712}";
     pub const PIN: &str = "\u{E718}";
+    /// Solid 45-degree filled thumbtack matching Windows 11 Quick Access pinned indicator.
+    pub const PIN_SOLID: &str = "\u{E840}";
+    pub const SHARE: &str = "\u{E72D}";
+    pub const FILTER: &str = "\u{E71C}";
+    pub const PREVIEW_PANE: &str = "\u{E89F}";
+    pub const VIEW_LIST: &str = "\u{E8FD}";
+    pub const STAR: &str = "\u{E734}";
+    pub const STAR_FILL: &str = "\u{E735}";
+    pub const PEOPLE: &str = "\u{E716}";
+    pub const CHECKMARK: &str = "\u{E73E}";
+    pub const CHECKBOX: &str = "\u{E73A}";
+    pub const CHECKBOX_CHECKED: &str = "\u{E73B}";
     pub const LINK_COPY: &str = "\u{E71B}";
     pub const SORT: &str = "\u{E8CB}";
     pub const OPEN_NEW_TAB: &str = "\u{E8A7}";
@@ -45,6 +58,8 @@ pub mod fluent_icons {
     pub const HARD_DRIVE: &str = "\u{EDA2}";
     pub const USB_DRIVE: &str = "\u{E88E}";
     pub const NETWORK_DRIVE: &str = "\u{E8CE}";
+    pub const CLOUD: &str = "\u{E753}";
+    pub const GLOBE: &str = "\u{E774}";
 }
 
 /// Resolved runtime GPU color & metric tokens materialized from a [`ThemeSkin`].

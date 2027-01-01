@@ -1,0 +1,136 @@
+# Nightly verification on master: always runs dependency security audits; when
+# master has new commits (or manually forced), runs full CI, builds a portable
+# x64 snapshot, and publishes a bench-probe performance summary.
+name: Nightly
+
+on:
+  schedule:
+    # 02:23 UTC+8, offset from top-of-hour runner congestion.
+    - cron: "23 18 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Run full checks even when master has not changed since last nightly
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  changes:
+    name: Detect changes since last nightly
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force == true }}
+        run: |
+          if [ "$FORCE" = "true" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          LAST_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/nightly.yml/runs?branch=master&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true)"
+          if [ "$LAST_SHA" = "$GITHUB_SHA" ]; then
+            echo "master unchanged since last successful nightly ($LAST_SHA); running audit only."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  audit:
+    name: Daily RustSec Security Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run cargo-deny advisory & source audit
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check advisories sources
+          arguments: --allow unmaintained --allow unsound
+
+  check:
+    name: Full CI Verification
+    needs: changes
+    if: needs.changes.outputs.changed == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  package-x64:
+    name: Nightly Portable Package (x64)
+    needs: [changes, check]
+    if: needs.changes.outputs.changed == 'true'
+    uses: ./.github/workflows/package.yml
+    with:
+      arch: x64
+      retention-days: 7
+
+  perf-report:
+    name: Nightly Bench Probe Report
+    needs: [changes, check]
+    if: needs.changes.outputs.changed == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: |
+          $ErrorActionPreference = "Stop"
+          $toolchain = "$((Get-Content .rust-version -Raw).Trim())-x86_64-pc-windows-msvc"
+          rustup toolchain install $toolchain --profile minimal --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default $toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: package-x64
+          save-if: false
+      - name: Run release bench-probe and record summary
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo build --release -p bench-probe --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = ./target/release/bench-probe.exe --dir C:\Windows\System32 --synthetic 100000
+          $out
+          @"
+          ### Nightly `bench-probe` (${{ github.sha }})
+          ```text
+          $($out -join "`n")
+          ```
+          "@ | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
+  summary:
+    name: Nightly Summary
+    needs: [changes, audit, check, package-x64, perf-report]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          {
+            echo "### Nightly on ${GITHUB_SHA::8}"
+            echo
+            echo "| Job | Result |"
+            echo "| --- | --- |"
+            echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"'
+          } >> "$GITHUB_STEP_SUMMARY"

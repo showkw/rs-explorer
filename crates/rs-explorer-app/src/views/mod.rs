@@ -1,7 +1,20 @@
+mod breadcrumbs;
 mod context_menu;
 mod extended_menu;
 mod home;
+mod icon_grid;
+mod menu_geom;
+mod popovers;
+mod side_pane;
+mod sidebar_tree;
+mod this_pc;
 
+pub use breadcrumbs::render_breadcrumbs;
 pub use context_menu::{ContextMenuState, ContextMenuTarget, render_context_menu};
-pub use extended_menu::{convert_native_menu_items, render_overflow_menu};
-pub use home::{render_home_view, render_this_pc_view};
+pub use home::{HomeSubTab, render_home_view};
+pub use icon_grid::render_icon_grid;
+pub use menu_geom::convert_native_menu_items;
+pub use popovers::{ActivePopover, render_active_popover};
+pub use side_pane::{PreviewState, render_side_pane};
+pub use sidebar_tree::push_tree_node;
+pub use this_pc::{render_linux_view, render_network_view, render_this_pc_view};

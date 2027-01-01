@@ -28,6 +28,12 @@ pub fn render_statusbar(
                 + app.drives.len()
         }
         TabLocation::ThisPc => app.drives.len(),
+        TabLocation::Network => app
+            .drives
+            .iter()
+            .filter(|d| d.drive_kind == rs_explorer_core::entry::DriveKind::Network)
+            .count(),
+        TabLocation::Linux => app.wsl_distros.len(),
         TabLocation::Directory(_) => summary.total_items,
     };
     let count_text = s.items_count(total_count);

@@ -11,6 +11,10 @@ pub enum TabLocation {
     Home,
     /// Windows 11 This PC ("此电脑" / "This PC") showing drives with storage usage bars.
     ThisPc,
+    /// Windows 11 Network ("网络" / "Network") showing mapped network shares.
+    Network,
+    /// Windows 11 Linux ("Linux") showing installed WSL distributions (`\\wsl.localhost\<distro>`).
+    Linux,
     /// Standard filesystem directory.
     Directory(PathBuf),
 }
@@ -35,7 +39,7 @@ impl TabLocation {
     pub fn directory_path(&self) -> Option<&Path> {
         match self {
             Self::Directory(path) => Some(path.as_path()),
-            Self::Home | Self::ThisPc => None,
+            Self::Home | Self::ThisPc | Self::Network | Self::Linux => None,
         }
     }
 
@@ -52,6 +56,8 @@ impl TabLocation {
         match self {
             Self::Home => s.home.to_string(),
             Self::ThisPc => s.this_pc.to_string(),
+            Self::Network => s.network.to_string(),
+            Self::Linux => s.linux_wsl.to_string(),
             Self::Directory(path) => {
                 if let Some(name) = path.file_name() {
                     let text = name.to_string_lossy();
@@ -69,7 +75,7 @@ impl TabLocation {
     pub fn parent_location(&self) -> Option<Self> {
         match self {
             Self::Home => None,
-            Self::ThisPc => Some(Self::Home),
+            Self::ThisPc | Self::Network | Self::Linux => Some(Self::Home),
             Self::Directory(path) => match parent_directory(path) {
                 Some(parent) => Some(Self::Directory(parent)),
                 None => Some(Self::ThisPc),

@@ -1,0 +1,16 @@
+# cargo-deny configuration for rs-explorer (Windows x64 & ARM64 targets).
+# Checks Rust security advisories and enforces official crates.io sources.
+
+[graph]
+targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+all-features = true
+
+[advisories]
+yanked = "warn"
+ignore = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

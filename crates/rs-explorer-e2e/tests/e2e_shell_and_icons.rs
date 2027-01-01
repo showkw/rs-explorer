@@ -48,27 +48,27 @@ fn e2e_shell_worker_ops_clipboard_and_real_icons() {
     worker.send(ShellRequest::Rename {
         src: target_dir,
         new_name: "ProjectAlpha".to_string(),
+        origin: rs_explorer_shell::RenameOrigin::Normal,
     });
     match wait_shell_event(&worker, Duration::from_secs(5)) {
-        ShellEvent::Info {
-            select_path: Some(p),
-            ..
-        } => assert!(p.ends_with("ProjectAlpha") && p.is_dir()),
+        ShellEvent::Renamed { to, .. } => assert!(to.ends_with("ProjectAlpha") && to.is_dir()),
         other => panic!("unexpected rename event: {other:?}"),
     }
 
     worker.send(ShellRequest::Rename {
         src: src_dir.path().join("ProjectAlpha"),
         new_name: "projectalpha".to_string(),
+        origin: rs_explorer_shell::RenameOrigin::Normal,
     });
     match wait_shell_event(&worker, Duration::from_secs(5)) {
-        ShellEvent::Info { .. } => assert!(src_dir.path().join("projectalpha").is_dir()),
+        ShellEvent::Renamed { .. } => assert!(src_dir.path().join("projectalpha").is_dir()),
         other => panic!("case-only rename should succeed: {other:?}"),
     }
 
     worker.send(ShellRequest::Rename {
         src: src_dir.path().join("projectalpha"),
         new_name: "CON".to_string(),
+        origin: rs_explorer_shell::RenameOrigin::Normal,
     });
     assert!(
         matches!(
@@ -263,7 +263,7 @@ fn e2e_shell_worker_ops_clipboard_and_real_icons() {
         assert_eq!(received, keys.len());
 
         // 7. Real Windows Shell IContextMenu extraction for GPUI-rendered "Show more options"
-        // (entry menu, directory background `CreateViewObject` menu, and cross-dir guard).
+        // (entry menu with real decoded icons + verbs, directory background menu, cross-dir guard).
         worker.send(ShellRequest::PrepareContextMenu {
             session_id: 99,
             paths: vec![sample.clone()],
@@ -277,14 +277,56 @@ fn e2e_shell_worker_ops_clipboard_and_real_icons() {
                     !items.is_empty(),
                     "real Windows IContextMenu extraction must yield Shell menu items"
                 );
+                let with_icons = items.iter().filter(|i| i.icon.is_some()).count();
+                let with_verbs = items.iter().filter(|i| i.verb.is_some()).count();
                 eprintln!(
-                    "[e2e-native-menu] extracted {} entry Windows Shell menu items",
-                    items.len()
+                    "[e2e-native-menu] extracted {} entry items ({} with icons, {} with verbs)",
+                    items.len(),
+                    with_icons,
+                    with_verbs
                 );
             }
             other => panic!("unexpected PrepareContextMenu entry event: {other:?}"),
         }
         worker.send(ShellRequest::DismissContextMenu { session_id: 99 });
+
+        // 8. Real New-menu creators (Text, BMP, empty ZIP) emit `auto_rename: true` + Compress/Extract.
+        worker.send(ShellRequest::CreateTextFile {
+            dir: src_dir.path().to_path_buf(),
+            base_stem: "e2e_note".to_string(),
+        });
+        match wait_shell_event(&worker, Duration::from_secs(5)) {
+            ShellEvent::Info {
+                select_path: Some(p),
+                auto_rename: true,
+                ..
+            } => assert!(p.is_file() && p.extension().is_some_and(|e| e == "txt")),
+            other => panic!("unexpected CreateTextFile event: {other:?}"),
+        }
+        worker.send(ShellRequest::CreateBmpFile {
+            dir: src_dir.path().to_path_buf(),
+            base_stem: "e2e_img".to_string(),
+        });
+        match wait_shell_event(&worker, Duration::from_secs(5)) {
+            ShellEvent::Info {
+                select_path: Some(p),
+                auto_rename: true,
+                ..
+            } => assert_eq!(fs::read(&p).expect("read bmp").len(), 58),
+            other => panic!("unexpected CreateBmpFile event: {other:?}"),
+        }
+        worker.send(ShellRequest::CreateEmptyZip {
+            dir: src_dir.path().to_path_buf(),
+            base_stem: "e2e_empty".to_string(),
+        });
+        match wait_shell_event(&worker, Duration::from_secs(5)) {
+            ShellEvent::Info {
+                select_path: Some(p),
+                auto_rename: true,
+                ..
+            } => assert_eq!(&fs::read(&p).expect("read zip")[0..4], b"PK\x05\x06"),
+            other => panic!("unexpected CreateEmptyZip event: {other:?}"),
+        }
 
         worker.send(ShellRequest::PrepareContextMenu {
             session_id: 100,

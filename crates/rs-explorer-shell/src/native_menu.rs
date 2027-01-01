@@ -8,6 +8,8 @@ use crate::icon::IconPixels;
 pub struct NativeMenuItem {
     /// Command ID offset passed back to `IContextMenu::InvokeCommand` (`None` for submenus/separators).
     pub cmd_id: Option<u32>,
+    /// Canonical lowercase Shell verb (from `GetCommandString(GCS_VERBW)`), language-independent.
+    pub verb: Option<String>,
     pub label: String,
     pub is_separator: bool,
     pub disabled: bool,
@@ -237,7 +239,7 @@ pub fn prepare_native_menu_session(
     }
 
     let cm2: Option<IContextMenu2> = context_menu.cast().ok();
-    let items = extract_hmenu_items(hmenu, cm2.as_ref(), 0);
+    let items = extract_hmenu_items(hmenu, &context_menu, cm2.as_ref(), 0);
     let session = NativeMenuSession {
         context_menu,
         hmenu,
@@ -289,15 +291,19 @@ impl NativeMenuSession {
 #[cfg(windows)]
 fn extract_hmenu_items(
     hmenu: windows::Win32::UI::WindowsAndMessaging::HMENU,
+    cm: &windows::Win32::UI::Shell::IContextMenu,
     cm2: Option<&windows::Win32::UI::Shell::IContextMenu2>,
     depth: u8,
 ) -> Vec<NativeMenuItem> {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MFS_DISABLED, MFT_SEPARATOR,
-        MIIM_BITMAP, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING, MIIM_SUBMENU, WM_INITMENUPOPUP,
+        GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MFS_DISABLED, MFT_OWNERDRAW,
+        MFT_SEPARATOR, MIIM_BITMAP, MIIM_CHECKMARKS, MIIM_DATA, MIIM_FTYPE, MIIM_ID, MIIM_STATE,
+        MIIM_STRING, MIIM_SUBMENU, WM_INITMENUPOPUP,
     };
     use windows::core::PWSTR;
+
+    use crate::menu_bitmap::{hbitmap_to_bgra, render_callback_menu_icon};
 
     // Extract top level (depth 0) and cascading submenu level (depth 1) matching GPUI's menu UI.
     if depth > 1 {
@@ -314,7 +320,14 @@ fn extract_hmenu_items(
     for idx in 0..(count as u32) {
         let mut info = MENUITEMINFOW {
             cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
-            fMask: MIIM_FTYPE | MIIM_ID | MIIM_STATE | MIIM_SUBMENU | MIIM_BITMAP | MIIM_STRING,
+            fMask: MIIM_FTYPE
+                | MIIM_ID
+                | MIIM_STATE
+                | MIIM_SUBMENU
+                | MIIM_BITMAP
+                | MIIM_CHECKMARKS
+                | MIIM_DATA
+                | MIIM_STRING,
             ..Default::default()
         };
         // SAFETY: First call queries metadata and required string length (`info.cch`).
@@ -325,6 +338,7 @@ fn extract_hmenu_items(
         if (info.fType & MFT_SEPARATOR).0 != 0 {
             raw_items.push(NativeMenuItem {
                 cmd_id: None,
+                verb: None,
                 label: String::new(),
                 is_separator: true,
                 disabled: false,
@@ -355,21 +369,28 @@ fn extract_hmenu_items(
         }
 
         let disabled = (info.fState & MFS_DISABLED).0 != 0;
-        let icon = hbitmap_to_bgra(info.hbmpItem);
+        let is_callback_bmp = info.hbmpItem.0 as isize == -1 && (info.fType & MFT_OWNERDRAW).0 == 0;
+        let icon = hbitmap_to_bgra(info.hbmpItem)
+            .or_else(|| {
+                is_callback_bmp
+                    .then(|| render_callback_menu_icon(hmenu, cm2, info.wID, info.dwItemData))
+                    .flatten()
+            })
+            .or_else(|| hbitmap_to_bgra(info.hbmpUnchecked));
 
         let children = if !info.hSubMenu.is_invalid() {
             // Trigger lazy submenu initialization (e.g. `7-Zip`, `Send To`) via `IContextMenu2`.
-            if let Some(cm) = cm2 {
+            if let Some(cm2_ref) = cm2 {
                 // SAFETY: Standard Win32 `WM_INITMENUPOPUP` notification for submenu handle.
                 let _ = unsafe {
-                    cm.HandleMenuMsg(
+                    cm2_ref.HandleMenuMsg(
                         WM_INITMENUPOPUP,
                         WPARAM(info.hSubMenu.0 as usize),
                         LPARAM(idx as isize),
                     )
                 };
             }
-            extract_hmenu_items(info.hSubMenu, cm2, depth + 1)
+            extract_hmenu_items(info.hSubMenu, cm, cm2, depth + 1)
         } else {
             Vec::new()
         };
@@ -382,13 +403,16 @@ fn extract_hmenu_items(
             None
         };
 
-        // Drop empty submenus whose handler refused lazy init cleanly only if disabled and empty.
+        // Drop empty submenus whose handler refused lazy init cleanly.
         if cmd_id.is_none() && children.is_empty() {
             continue;
         }
 
+        let verb = cmd_id.and_then(|id| query_command_verb(cm, id));
+
         raw_items.push(NativeMenuItem {
             cmd_id,
+            verb,
             label: text,
             is_separator: false,
             disabled,
@@ -401,88 +425,32 @@ fn extract_hmenu_items(
 }
 
 #[cfg(windows)]
-fn hbitmap_to_bgra(hbmp: windows::Win32::Graphics::Gdi::HBITMAP) -> Option<IconPixels> {
-    use std::ffi::c_void;
-    use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
-        GetDIBits, GetObjectW, HGDIOBJ,
-    };
+fn query_command_verb(cm: &windows::Win32::UI::Shell::IContextMenu, cmd_id: u32) -> Option<String> {
+    use windows::Win32::UI::Shell::GCS_VERBW;
+    use windows::core::PSTR;
 
-    // Guard against null and Win32 `HBMMENU_*` sentinel pseudo-handles (`-1` and `1..=11`).
-    let raw = hbmp.0 as isize;
-    if raw <= 0xFFFF || raw == -1 {
+    if cmd_id < ID_CMD_FIRST {
         return None;
     }
-
-    let mut bmp = BITMAP::default();
-    // SAFETY: `hbmp` is a Shell-owned `HBITMAP` alive during `extract_hmenu_items`; never deleted here.
-    let got = unsafe {
-        GetObjectW(
-            HGDIOBJ(hbmp.0),
-            std::mem::size_of::<BITMAP>() as i32,
-            Some((&mut bmp as *mut BITMAP).cast::<c_void>()),
+    let mut wide = [0u16; 128];
+    // SAFETY: `wide` holds 128 UTF-16 code units matching `GCS_VERBW` contract.
+    let res = unsafe {
+        cm.GetCommandString(
+            (cmd_id - ID_CMD_FIRST) as usize,
+            GCS_VERBW,
+            None,
+            PSTR(wide.as_mut_ptr().cast::<u8>()),
+            wide.len() as u32,
         )
     };
-    if got == 0 || bmp.bmWidth <= 0 || bmp.bmHeight <= 0 || bmp.bmWidth > 128 || bmp.bmHeight > 128
-    {
+    if res.is_err() {
         return None;
     }
-
-    let width = bmp.bmWidth as u32;
-    let height = bmp.bmHeight as u32;
-    // SAFETY: Temporary memory DC deleted immediately before returning.
-    let hdc = unsafe { CreateCompatibleDC(None) };
-    if hdc.is_invalid() {
-        return None;
-    }
-
-    let mut bi = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width as i32,
-            biHeight: -(height as i32),
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-
-    let mut bgra = vec![0u8; (width * height * 4) as usize];
-    // SAFETY: `bgra` matches top-down 32-bit BGRA dimensions.
-    let lines = unsafe {
-        GetDIBits(
-            hdc,
-            hbmp,
-            0,
-            height,
-            Some(bgra.as_mut_ptr().cast::<c_void>()),
-            &mut bi,
-            DIB_RGB_COLORS,
-        )
-    };
-    // SAFETY: Frees temporary memory DC.
-    let _ = unsafe { DeleteDC(hdc) };
-    if lines == 0 {
-        return None;
-    }
-
-    // Legacy 24-bit menu bitmaps may yield alpha=0 across all pixels; promote opaque alpha cleanly.
-    let any_alpha = bgra.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
-    if !any_alpha {
-        for px in bgra.as_chunks_mut::<4>().0 {
-            if px[0] != 0 || px[1] != 0 || px[2] != 0 {
-                px[3] = 255;
-            }
-        }
-    }
-
-    Some(IconPixels {
-        width,
-        height,
-        bgra,
-    })
+    let end = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
+    let s = String::from_utf16_lossy(&wide[..end])
+        .trim()
+        .to_ascii_lowercase();
+    (!s.is_empty()).then_some(s)
 }
 
 /// Strip Win32 `&` accelerator markers while preserving escaped `&&` and trimming trailing tabs.
@@ -531,6 +499,7 @@ mod tests {
 
         let sep = || NativeMenuItem {
             cmd_id: None,
+            verb: None,
             label: String::new(),
             is_separator: true,
             disabled: false,
@@ -539,6 +508,7 @@ mod tests {
         };
         let entry = |id: u32, name: &str| NativeMenuItem {
             cmd_id: Some(id),
+            verb: None,
             label: name.to_string(),
             is_separator: false,
             disabled: false,

@@ -1,11 +1,12 @@
 use gpui::{
-    Context, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
     StatefulInteractiveElement, Styled, Window, WindowControlArea, div, img, prelude::*, px,
 };
 use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
+use crate::views::ActivePopover;
 
 /// Faithful Windows 11 23H2 integrated tab bar with real drive/folder icons and Fluent chrome.
 pub fn render_titlebar(
@@ -81,6 +82,18 @@ pub fn render_titlebar(
                                 .text_color(theme.accent)
                                 .child(fluent_icons::THIS_PC)
                                 .into_any_element(),
+                            TabLocation::Network => div()
+                                .font_family(icon_f.clone())
+                                .text_size(px(13.0))
+                                .text_color(theme.accent)
+                                .child(fluent_icons::GLOBE)
+                                .into_any_element(),
+                            TabLocation::Linux => div()
+                                .font_family(icon_f.clone())
+                                .text_size(px(13.0))
+                                .text_color(theme.text_primary)
+                                .child(fluent_icons::TERMINAL)
+                                .into_any_element(),
                             TabLocation::Directory(_) => {
                                 if let Some(icon) = icon_opt {
                                     img(icon)
@@ -133,6 +146,18 @@ pub fn render_titlebar(
                                 MouseButton::Middle,
                                 cx.listener(move |this, _, window, cx| {
                                     this.close_tab_at(ix, window, cx);
+                                }),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.context_menu = None;
+                                    this.active_popover = Some(ActivePopover::TabMenu {
+                                        tab_idx: ix,
+                                        position: event.position,
+                                    });
+                                    cx.notify();
                                 }),
                             )
                             .child(

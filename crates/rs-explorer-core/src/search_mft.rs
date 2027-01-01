@@ -1,9 +1,33 @@
 use std::collections::HashMap;
+use std::fmt;
 use std::path::PathBuf;
 
 use crate::entry::{EntryAttributes, FileEntry, FileKind};
 use crate::search::SearchQuery;
 use crate::sort::compute_pinyin_initials;
+
+/// Structured NTFS `$MFT` / USN Journal error preserving raw Win32 error codes for reliable
+/// access-denied vs unsupported-volume classification without text substring matching.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MftError {
+    pub win32_code: Option<u32>,
+    pub message: String,
+}
+
+impl MftError {
+    #[must_use]
+    pub fn is_access_denied(&self) -> bool {
+        self.win32_code == Some(5)
+    }
+}
+
+impl fmt::Display for MftError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for MftError {}
 
 /// Compact Everything-style flat MFT index node (never pre-allocates full path strings).
 #[derive(Debug, Clone)]
@@ -14,6 +38,7 @@ pub struct MftNode {
     pub name_lower: String,
     pub pinyin_initials: String,
     pub is_dir: bool,
+    pub attributes: EntryAttributes,
     pub alive: bool,
 }
 
@@ -51,6 +76,17 @@ impl NtfsVolumeIndex {
     }
 
     pub fn upsert(&mut self, frn: u64, parent_frn: u64, name: String, is_dir: bool) {
+        self.upsert_with_attrs(frn, parent_frn, name, is_dir, EntryAttributes::default());
+    }
+
+    pub fn upsert_with_attrs(
+        &mut self,
+        frn: u64,
+        parent_frn: u64,
+        name: String,
+        is_dir: bool,
+        attributes: EntryAttributes,
+    ) {
         let name_lower = name.to_lowercase();
         let pinyin_initials = compute_pinyin_initials(&name);
         if let Some(&slot) = self.frn_to_slot.get(&frn)
@@ -61,6 +97,7 @@ impl NtfsVolumeIndex {
             node.name_lower = name_lower;
             node.pinyin_initials = pinyin_initials;
             node.is_dir = is_dir;
+            node.attributes = attributes;
             node.alive = true;
             return;
         }
@@ -72,6 +109,7 @@ impl NtfsVolumeIndex {
             name_lower,
             pinyin_initials,
             is_dir,
+            attributes,
             alive: true,
         });
         self.frn_to_slot.insert(frn, slot);
@@ -88,11 +126,25 @@ impl NtfsVolumeIndex {
     /// Reconstruct full Windows path lazily on demand by walking the parent FRN chain.
     #[must_use]
     pub fn resolve_path(&self, slot: usize) -> Option<PathBuf> {
+        self.resolve_visible_path(slot, true, true)
+    }
+
+    fn resolve_visible_path(
+        &self,
+        slot: usize,
+        show_hidden: bool,
+        show_super_hidden: bool,
+    ) -> Option<PathBuf> {
         let mut chain: Vec<&str> = Vec::with_capacity(8);
         let mut cur = slot;
         for _ in 0..128 {
             let node = self.nodes.get(cur)?;
             if !node.alive {
+                return None;
+            }
+            if (!show_hidden && node.attributes.hidden)
+                || (!show_super_hidden && node.attributes.hidden && node.attributes.system)
+            {
                 return None;
             }
             chain.push(&node.name);
@@ -115,12 +167,30 @@ impl NtfsVolumeIndex {
     /// Size stays `None` (rendered blank rather than misleading `0 B`) to preserve sub-ms latency.
     #[must_use]
     pub fn query(&self, query: &SearchQuery, limit: usize) -> Vec<FileEntry> {
-        if query.is_empty() || limit == 0 {
+        self.query_filtered(query, limit, true, true)
+    }
+
+    /// Query live MFT nodes respecting Explorer's `show_hidden` and `show_super_hidden` rules.
+    #[must_use]
+    pub fn query_filtered(
+        &self,
+        query: &SearchQuery,
+        limit: usize,
+        show_hidden: bool,
+        show_super_hidden: bool,
+    ) -> Vec<FileEntry> {
+        if query.is_empty() || limit == 0 || query.size_filter.is_some() {
             return Vec::new();
         }
         let mut hits = Vec::with_capacity(limit.min(256));
         for (slot, node) in self.nodes.iter().enumerate() {
             if !node.alive {
+                continue;
+            }
+            if !show_hidden && node.attributes.hidden {
+                continue;
+            }
+            if !show_super_hidden && node.attributes.hidden && node.attributes.system {
                 continue;
             }
             let ext = if node.is_dir {
@@ -132,7 +202,7 @@ impl NtfsVolumeIndex {
                     .map_or("", |i| &node.name_lower[i + 1..])
             };
             if query.matches_parts(&node.name_lower, &node.pinyin_initials, ext)
-                && let Some(path) = self.resolve_path(slot)
+                && let Some(path) = self.resolve_visible_path(slot, show_hidden, show_super_hidden)
             {
                 hits.push(FileEntry::new(
                     node.name.clone(),
@@ -144,7 +214,7 @@ impl NtfsVolumeIndex {
                     },
                     None,
                     None,
-                    EntryAttributes::default(),
+                    node.attributes,
                 ));
                 if hits.len() >= limit {
                     break;
@@ -157,20 +227,24 @@ impl NtfsVolumeIndex {
     /// Synchronize an existing index incrementally via `FSCTL_READ_USN_JOURNAL`, or return
     /// `Err` if the journal rolled over / changed ID (caller then rebuilds or falls back).
     #[cfg(windows)]
-    pub fn sync_incremental(&mut self, drive_letter: char) -> Result<(), String> {
+    pub fn sync_incremental(&mut self, drive_letter: char) -> Result<(), MftError> {
         use std::ffi::c_void;
         use windows::Win32::Foundation::ERROR_HANDLE_EOF;
         use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
         use windows::Win32::System::IO::DeviceIoControl;
         use windows::Win32::System::Ioctl::{
-            FSCTL_READ_USN_JOURNAL, READ_USN_JOURNAL_DATA_V0, USN_REASON_FILE_CREATE,
-            USN_REASON_FILE_DELETE, USN_REASON_RENAME_NEW_NAME, USN_RECORD_V2,
+            FSCTL_READ_USN_JOURNAL, READ_USN_JOURNAL_DATA_V0, USN_REASON_BASIC_INFO_CHANGE,
+            USN_REASON_FILE_CREATE, USN_REASON_FILE_DELETE, USN_REASON_RENAME_NEW_NAME,
+            USN_RECORD_V2,
         };
 
         let volume = open_volume_read(drive_letter)?;
         let journal = query_usn_journal(volume.0)?;
         if journal.UsnJournalID != self.journal_id || self.next_usn < journal.FirstUsn {
-            return Err("USN Journal ID 已变更或已轮转，需要重建索引".to_string());
+            return Err(MftError {
+                win32_code: None,
+                message: "USN Journal ID 已变更或已轮转，需要重建索引".to_string(),
+            });
         }
         if journal.NextUsn == self.next_usn {
             return Ok(());
@@ -180,7 +254,8 @@ impl NtfsVolumeIndex {
             StartUsn: self.next_usn,
             ReasonMask: USN_REASON_FILE_CREATE
                 | USN_REASON_FILE_DELETE
-                | USN_REASON_RENAME_NEW_NAME,
+                | USN_REASON_RENAME_NEW_NAME
+                | USN_REASON_BASIC_INFO_CHANGE,
             ReturnOnlyOnClose: 0,
             Timeout: 0,
             BytesToWaitFor: 0,
@@ -208,7 +283,10 @@ impl NtfsVolumeIndex {
                 if code == ERROR_HANDLE_EOF.0 {
                     break;
                 }
-                return Err(format!("读取 USN 增量日志失败: {err}"));
+                return Err(MftError {
+                    win32_code: Some(code),
+                    message: format!("读取 USN 增量日志失败: {err}"),
+                });
             }
             if (out_bytes as usize) <= std::mem::size_of::<i64>() {
                 break;
@@ -228,11 +306,12 @@ impl NtfsVolumeIndex {
                     self.remove(rec.FileReferenceNumber);
                 } else if let Some(name) = decode_record_name(&buf, offset, &rec) {
                     let is_dir = (rec.FileAttributes & FILE_ATTRIBUTE_DIRECTORY.0) != 0;
-                    self.upsert(
+                    self.upsert_with_attrs(
                         rec.FileReferenceNumber,
                         rec.ParentFileReferenceNumber,
                         name,
                         is_dir,
+                        attrs_from_win32(rec.FileAttributes),
                     );
                 }
                 offset += rec.RecordLength as usize;
@@ -249,7 +328,7 @@ impl NtfsVolumeIndex {
 
     /// Build a live NTFS `$MFT` index for a Windows drive letter via `FSCTL_ENUM_USN_DATA`.
     #[cfg(windows)]
-    pub fn build_from_ntfs_volume(drive_letter: char) -> Result<Self, String> {
+    pub fn build_from_ntfs_volume(drive_letter: char) -> Result<Self, MftError> {
         use std::ffi::c_void;
         use windows::Win32::Foundation::ERROR_HANDLE_EOF;
         use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
@@ -294,7 +373,10 @@ impl NtfsVolumeIndex {
                 if code == ERROR_HANDLE_EOF.0 {
                     break;
                 }
-                return Err(format!("枚举 NTFS MFT 失败: {err}"));
+                return Err(MftError {
+                    win32_code: Some(code),
+                    message: format!("枚举 NTFS MFT 失败: {err}"),
+                });
             }
             if (out_bytes as usize) <= std::mem::size_of::<u64>() {
                 break;
@@ -312,11 +394,12 @@ impl NtfsVolumeIndex {
                 }
                 if let Some(name) = decode_record_name(&buf, offset, &rec) {
                     let is_dir = (rec.FileAttributes & FILE_ATTRIBUTE_DIRECTORY.0) != 0;
-                    index.upsert(
+                    index.upsert_with_attrs(
                         rec.FileReferenceNumber,
                         rec.ParentFileReferenceNumber,
                         name,
                         is_dir,
+                        attrs_from_win32(rec.FileAttributes),
                     );
                 }
                 offset += rec.RecordLength as usize;
@@ -326,6 +409,20 @@ impl NtfsVolumeIndex {
         // Replay creations/deletions/renames that occurred while the full MFT walk ran.
         index.sync_incremental(drive_letter)?;
         Ok(index)
+    }
+}
+
+#[cfg(windows)]
+fn attrs_from_win32(raw: u32) -> EntryAttributes {
+    use windows::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_ATTRIBUTE_SYSTEM,
+    };
+    EntryAttributes {
+        hidden: (raw & FILE_ATTRIBUTE_HIDDEN.0) != 0,
+        system: (raw & FILE_ATTRIBUTE_SYSTEM.0) != 0,
+        readonly: (raw & FILE_ATTRIBUTE_READONLY.0) != 0,
+        reparse_point: (raw & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0,
     }
 }
 
@@ -343,7 +440,7 @@ impl Drop for VolumeHandle {
 }
 
 #[cfg(windows)]
-fn open_volume_read(drive_letter: char) -> Result<VolumeHandle, String> {
+fn open_volume_read(drive_letter: char) -> Result<VolumeHandle, MftError> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::Storage::FileSystem::{
         CreateFileW, FILE_GENERIC_READ, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
@@ -367,14 +464,17 @@ fn open_volume_read(drive_letter: char) -> Result<VolumeHandle, String> {
             None,
         )
     }
-    .map_err(|e| format!("无法打开 NTFS 卷 {dev_path} (需要管理员权限或索引服务): {e}"))?;
+    .map_err(|e| MftError {
+        win32_code: Some((e.code().0 & 0xFFFF) as u32),
+        message: format!("无法打开 NTFS 卷 {dev_path} (需要管理员权限或索引服务): {e}"),
+    })?;
     Ok(VolumeHandle(handle))
 }
 
 #[cfg(windows)]
 fn query_usn_journal(
     volume: windows::Win32::Foundation::HANDLE,
-) -> Result<windows::Win32::System::Ioctl::USN_JOURNAL_DATA_V0, String> {
+) -> Result<windows::Win32::System::Ioctl::USN_JOURNAL_DATA_V0, MftError> {
     use std::ffi::c_void;
     use windows::Win32::System::IO::DeviceIoControl;
     use windows::Win32::System::Ioctl::{FSCTL_QUERY_USN_JOURNAL, USN_JOURNAL_DATA_V0};
@@ -394,7 +494,10 @@ fn query_usn_journal(
             None,
         )
     }
-    .map_err(|e| format!("查询 NTFS USN Journal 失败: {e}"))?;
+    .map_err(|e| MftError {
+        win32_code: Some((e.code().0 & 0xFFFF) as u32),
+        message: format!("查询 NTFS USN Journal 失败: {e}"),
+    })?;
     Ok(journal)
 }
 

@@ -20,7 +20,7 @@ Examples of unacceptable behavior include:
 - Trolling, insulting or derogatory comments, and personal or political attacks
 - Public or private harassment
 - Publishing others' private information, such as a physical or electronic address, without explicit permission
-- Submitting plagiarized code or code incompatible with the project's Clean-Room & MITNC-1.0 rules
+- Submitting plagiarized code, malicious payloads, or contributions that intentionally violate the project's `AGPL-3.0-or-later` license and third-party attribution obligations
 
 ## Enforcement
 
