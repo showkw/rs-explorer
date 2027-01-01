@@ -1,0 +1,31 @@
+[package]
+name = "rs-explorer-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "rs-explorer"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+crossbeam-channel.workspace = true
+env_logger.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+image.workspace = true
+log.workspace = true
+raw-window-handle.workspace = true
+rs-explorer-core.workspace = true
+rs-explorer-shell.workspace = true
+rs-explorer-view.workspace = true
+smallvec.workspace = true
+unicode-segmentation.workspace = true
+
+[build-dependencies]
+
+[lints]
+workspace = true

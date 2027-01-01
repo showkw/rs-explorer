@@ -1,0 +1,186 @@
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use crate::CoreError;
+use crate::sort::{SortColumn, SortDirection};
+
+/// Theme preference persisted on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ThemePreference {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Persistent user configuration written atomically with `.bak` recovery.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppConfig {
+    pub show_hidden: bool,
+    pub sort_column: SortColumn,
+    pub sort_direction: SortDirection,
+    pub window_width: f32,
+    pub window_height: f32,
+    pub sidebar_width: f32,
+    pub last_path: Option<PathBuf>,
+    pub theme: ThemePreference,
+    pub skin_id: String,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            show_hidden: false,
+            sort_column: SortColumn::Name,
+            sort_direction: SortDirection::Asc,
+            window_width: 1220.0,
+            window_height: 780.0,
+            sidebar_width: 230.0,
+            last_path: None,
+            theme: ThemePreference::System,
+            skin_id: crate::skin::DEFAULT_SKIN_ID.to_string(),
+        }
+    }
+}
+
+/// Default config file location: `%APPDATA%\rs-explorer\config.json`.
+#[must_use]
+pub fn default_config_path() -> PathBuf {
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        return PathBuf::from(appdata)
+            .join("rs-explorer")
+            .join("config.json");
+    }
+    std::env::temp_dir().join("rs-explorer").join("config.json")
+}
+
+/// Load configuration from `path`, automatically falling back to `path.bak` if primary JSON
+/// was corrupted by an unexpected power loss or crash.
+#[must_use]
+pub fn load_config_from(path: &Path) -> AppConfig {
+    if let Some(cfg) = try_read_json(path) {
+        return cfg;
+    }
+    let backup = backup_path(path);
+    if let Some(cfg) = try_read_json(&backup) {
+        log::warn!("主配置文件损坏或缺失，已从备份恢复: {}", backup.display());
+        return cfg;
+    }
+    AppConfig::default()
+}
+
+/// Persist configuration atomically: write `.tmp` -> flush & `sync_all` -> preserve `.bak` -> rename.
+pub fn save_config_to(path: &Path, config: &AppConfig) -> Result<(), CoreError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| CoreError::Config(format!("创建配置目录失败: {e}")))?;
+    }
+
+    let serialized = serde_json::to_vec_pretty(config)
+        .map_err(|e| CoreError::Config(format!("序列化配置失败: {e}")))?;
+
+    let tmp = temp_path(path);
+    {
+        let mut file = File::create(&tmp)
+            .map_err(|e| CoreError::Config(format!("创建临时配置文件失败: {e}")))?;
+        file.write_all(&serialized)
+            .map_err(|e| CoreError::Config(format!("写入临时配置文件失败: {e}")))?;
+        file.sync_all()
+            .map_err(|e| CoreError::Config(format!("刷盘临时配置文件失败: {e}")))?;
+    }
+
+    let bak = backup_path(path);
+    if path.exists() {
+        let _ = fs::copy(path, &bak);
+    }
+
+    // On Windows `fs::rename` fails when target exists unless replaced via MoveFileExW;
+    // handle replacement safely while keeping `.bak` intact as recovery copy.
+    #[cfg(windows)]
+    {
+        replace_file_windows(&tmp, path)
+            .map_err(|e| CoreError::Config(format!("原子替换配置文件失败: {e}")))?;
+    }
+
+    #[cfg(not(windows))]
+    {
+        fs::rename(&tmp, path)
+            .map_err(|e| CoreError::Config(format!("原子替换配置文件失败: {e}")))?;
+    }
+
+    Ok(())
+}
+
+fn try_read_json(path: &Path) -> Option<AppConfig> {
+    let bytes = fs::read(path).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn temp_path(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".tmp");
+    PathBuf::from(os)
+}
+
+fn backup_path(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".bak");
+    PathBuf::from(os)
+}
+
+#[cfg(windows)]
+fn replace_file_windows(src: &Path, dst: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::{
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    };
+    use windows::core::PCWSTR;
+
+    let src_w: Vec<u16> = src.as_os_str().encode_wide().chain(Some(0)).collect();
+    let dst_w: Vec<u16> = dst.as_os_str().encode_wide().chain(Some(0)).collect();
+
+    // SAFETY: `src_w` and `dst_w` are NUL-terminated UTF-16 buffers kept alive across the call.
+    unsafe {
+        MoveFileExW(
+            PCWSTR(src_w.as_ptr()),
+            PCWSTR(dst_w.as_ptr()),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    }
+    .map_err(|e| std::io::Error::from_raw_os_error(e.code().0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn atomic_save_and_backup_recovery_work() {
+        let dir = tempdir().expect("create tempdir");
+        let path = dir.path().join("config.json");
+
+        let cfg = AppConfig {
+            show_hidden: true,
+            sidebar_width: 260.0,
+            ..Default::default()
+        };
+        save_config_to(&path, &cfg).expect("initial save");
+
+        let mut updated = cfg;
+        updated.window_width = 1440.0;
+        save_config_to(&path, &updated).expect("second save creates backup");
+
+        let loaded = load_config_from(&path);
+        assert_eq!(loaded.window_width, 1440.0);
+
+        // Simulate corrupted primary config after BSOD / sudden power loss.
+        fs::write(&path, b"{truncated json").expect("corrupt primary");
+        let recovered = load_config_from(&path);
+        assert!(recovered.show_hidden);
+        assert_eq!(recovered.sidebar_width, 260.0);
+    }
+}

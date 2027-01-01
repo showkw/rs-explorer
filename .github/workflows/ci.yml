@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  hygiene-and-fmt:
+    name: Format & Repo Hygiene
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Check rustfmt
+        run: cargo fmt --all -- --check
+      - name: Enforce AGENTS.md file size (<=600 lines) & dir density (<=10 files)
+        shell: pwsh
+        run: |
+          $failed = $false
+          Get-ChildItem -Path crates, tools -Recurse -Filter *.rs | ForEach-Object {
+            $lines = (Get-Content $_.FullName).Count
+            if ($lines -gt 600) {
+              Write-Error "File exceeds 600-line limit ($lines lines): $($_.FullName)"
+              $failed = $true
+            }
+          }
+          Get-ChildItem -Path crates, tools -Recurse -Directory | ForEach-Object {
+            $count = (Get-ChildItem -Path $_.FullName -File -Filter *.rs).Count
+            if ($count -gt 10) {
+              Write-Error "Directory exceeds 10 Rust files ($count files): $($_.FullName)"
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }
+
+  fast-core-tests:
+    name: Fast Core/View/Shell Unit Tests (Zero GPUI)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: core-tests
+      - name: Run headless unit tests
+        run: cargo t
+
+  clippy-and-desktop-build:
+    name: Full Clippy, Desktop App Build & Bench Probe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: full-desktop
+      - name: Run Clippy (deny warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run full workspace tests
+        run: cargo test --workspace
+      - name: Build desktop binary (quick profile)
+        run: cargo quick-app
+      - name: Smoke run bench-probe
+        run: cargo probe -- --synthetic 25000
