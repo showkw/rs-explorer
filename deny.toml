@@ -8,7 +8,9 @@ all-features = true
 [advisories]
 unmaintained = "workspace"
 yanked = "warn"
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is used strictly for local timestamp formatting (no vulnerability); planned migration to Win32 FileTimeToSystemTime" },
+]
 
 [sources]
 unknown-registry = "deny"

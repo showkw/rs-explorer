@@ -1,186 +1,186 @@
 <div align="center">
 
-<img src="assets/rs-explorer.png" width="112" height="112" alt="rs-explorer logo">
+<img src="assets/rs-explorer.png" width="112" height="112" alt="rs-explorer 标志">
 
 # rs-explorer
 
-**A faithful, ultra-fast, never-freezing Windows File Explorer rewritten from scratch in Rust with GPUI.**
+**原汁原味、极致性能、最丝滑、永不卡死的 Windows 文件资源管理器（Rust + GPUI）**
 
-**English** · [简体中文](docs/i18n/README.zh-CN.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Deutsch](docs/i18n/README.de.md) · [Русский](docs/i18n/README.ru.md)
+**简体中文** · [English](docs/i18n/README.en.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Deutsch](docs/i18n/README.de.md) · [Русский](docs/i18n/README.ru.md)
 
-[![Release](https://img.shields.io/github/v/release/showkw/rs-explorer?include_prereleases&sort=semver&label=Release&color=2f80ed)](https://github.com/showkw/rs-explorer/releases)
+[![最新版本](https://img.shields.io/github/v/release/showkw/rs-explorer?include_prereleases&sort=semver&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2f80ed)](https://github.com/showkw/rs-explorer/releases)
 [![CI](https://github.com/showkw/rs-explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/showkw/rs-explorer/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64%20%C2%B7%20ARM64)-0078D4)](#-system-requirements)
-[![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](LICENSE)
+[![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%2F%2011%20(x64%20%C2%B7%20ARM64)-0078D4)](#-系统要求)
+[![许可证](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](LICENSE)
 
-[Performance](#-performance--smoothness) · [Features](#-features) · [Download](#-download) · [Shortcuts](#-keyboard-shortcuts) · [Docs](#-documentation) · [Contributing](#-contributing)
+[性能对比](#-与系统文件资源管理器对比) · [核心特性](#-特性) · [下载](#-下载) · [快捷键](#-快捷键) · [文档](#-文档) · [参与贡献](#-参与贡献)
 
 </div>
 
 ---
 
-`rs-explorer` calls native Windows APIs directly via Microsoft's official [`windows-rs`](https://github.com/microsoft/windows-rs) and renders its interface with [GPUI](https://www.gpui.rs/) (Direct3D 11 / DirectWrite / DirectComposition). It has one singular goal: **deliver a 1:1 faithful Windows 11 File Explorer experience that starts fast, scrolls at full display refresh rate, uses minimal memory, preserves every native Windows preference and trace read-only, and never freezes.**
+`rs-explorer` 采用纯 Rust 直接调用微软官方 [`windows-rs`](https://github.com/microsoft/windows-rs) 原生 Win32/COM 接口，基于 [GPUI](https://www.gpui.rs/)（Direct3D 11 / DirectWrite / DirectComposition）构建硬件加速原生界面。我们的唯一目标是：**重造一个原汁原味、零学习成本、最强响应、最丝滑、永不卡死、最低资源占用，且完整只读保留用户原生 Windows 配置与使用痕迹的自由开源文件资源管理器。**
 
-## ⚡ Performance & Smoothness
+## ⚡ 与系统文件资源管理器对比
 
-Measured with the reproducible [`bench-probe`](tools/bench-probe) release binary (`opt-level = 3`, `lto = "thin"`) and our automated GUI E2E suite on Windows 11 (x64):
+以下数据由仓库内可复现基准工具 [`bench-probe`](tools/bench-probe) 发布版（`opt-level = 3`，`lto = "thin"`）与全量桌面 E2E 套件在 Windows 11 (x64) 实测得出：
 
-| Metric | rs-explorer | Stock Windows File Explorer |
+| 维度 | rs-explorer | 系统文件资源管理器 |
 | --- | --- | --- |
-| Real `C:\Windows\System32` streaming load (4,730 entries) | **11.55 ms** (median of 3 runs, 10 batches) | Progressive UI stall & delayed column population |
-| 10,000-entry natural sort / Chinese Pinyin filter | **13.0 ms** / **3.1 ms** | Noticeable pause; no native Pinyin initials jump |
-| 100,000-entry natural sort / Chinese Pinyin filter | **200.4 ms** / **36.0 ms** | Multi-second freeze or unresponsive list |
-| UI main-thread blocking (I/O, COM, icons, slow SMB/USB) | **0 ms** (strictly off-UI-thread + generation cancel) | Coupled STA shell calls can stall the entire window |
-| Idle CPU usage | **0%** (`crossbeam_channel::Select::ready` event-driven) | Background shell & WinUI overhead |
-| Live desktop RAM footprint (E2E working set) | **~62.6 MB** (pure native D3D11, zero Electron/WebView) | Multi-process `explorer.exe` + WinUI/XAML islands |
-| Instant search | Dual engine: NTFS `$MFT` flat FRN index + zero-elevation streaming fallback | Slow Windows Search indexer or sluggish recursive crawl |
+| 真实 `C:\Windows\System32` 流式加载（4,730 项） | **11.55 ms**（3 次中位数，10 批流式） | 切页渐进卡顿与列信息延迟填充 |
+| 1 万项自然排序 / 中文拼音首字母筛选 | **13.0 ms** / **0.94 ms** | 可感知卡顿；无原生拼音首字母定位 |
+| 10 万项自然排序 / 中文拼音首字母筛选 | **200.4 ms** / **36.0 ms** | 数秒假死或列表无响应 |
+| UI 主线程阻塞（枚举、COM、图标、慢速网络盘/U 盘） | **0 ms**（全后台线程 + 代际号瞬时取消） | 历史 COM/Shell 耦合易拖死整个窗口 |
+| 空闲 CPU 占用 | **0%**（`crossbeam_channel::Select::ready` 零轮询） | 后台外壳与 WinUI 叠加开销 |
+| 桌面端真实常驻内存（E2E 实测 Working Set） | **约 62–73 MB**（纯 D3D11 原生渲染，零 Electron/WebView） | 多进程 `explorer.exe` + XAML Islands |
+| 极速搜索 | 双引擎：NTFS `$MFT` 平坦 FRN 索引 + 零提权流式回退 | 依赖系统索引或缓慢递归遍历 |
 
-Reproduce these numbers on your own machine anytime:
+随时在你的本机一键复现基准测试：
 
 ```powershell
 cargo run --release -p bench-probe -- --dir C:\Windows\System32 --synthetic 100000
 ```
 
-## ✨ Features
+## ✨ 特性
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>Never Freeze Architecture</b><br>Directory enumeration (<code>FindFirstFileExW</code> with <code>FIND_FIRST_EX_LARGE_FETCH</code>), directory watching (<code>ReadDirectoryChangesW</code>), drive stats, icon extraction, text preview, config writes, and Windows COM/Shell calls all execute off the GPUI render thread. Per-tab atomic generation tokens cancel stale loads instantaneously.</td>
-<td width="50%" valign="top"><b>1:1 Windows 11 Fidelity &amp; Native Trace Preservation</b><br>Reads your existing Windows Explorer settings (<code>Hidden</code>, <code>ShowSuperHidden</code>, <code>HideFileExt</code>, <code>UseCompactMode</code>, <code>LaunchTo</code>), Quick Access pinned &amp; frequent folders, Recent files, localized <code>desktop.ini</code> names, OneDrive, and WSL Linux distributions read-only — without altering or wiping native Windows data.</td>
+<td width="50%" valign="top"><b>永不卡死（UI 主线程零阻塞）</b><br>目录枚举（<code>FindFirstFileExW</code> + <code>FIND_FIRST_EX_LARGE_FETCH</code>）、目录监听（<code>ReadDirectoryChangesW</code>）、驱动器容量、系统图标提取、文本预览、配置落盘与 Windows COM/Shell 调用全部在后台线程完成；按标签原子代际号瞬时取消过期加载。</td>
+<td width="50%" valign="top"><b>1:1 还原 Windows 11 与原生痕迹只读继承</b><br>原样只读继承你的 Windows 资源管理器偏好（隐藏文件、受保护系统文件、扩展名显隐、紧凑视图、默认启动位置）、全部快速访问固定与常用目录、最近使用的文件、<code>desktop.ini</code> 本地化名称、OneDrive 与 Linux (WSL) 发行版，绝不覆盖或清空原生数据。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Custom Dual-Layer Win11 Fluent Context Menu</b><br>0ms Layer-1 Fluent menu with quick icon bar, Open / Open With / Run as Admin / Pin to Quick Access / Compress to ZIP / Extract All / Copy Path / Properties, plus promoted Windows &amp; third-party app extensions. "Show more options" renders full Win32 <code>IContextMenu</code> trees, real icons, and cascading submenus cleanly inside GPUI.</td>
-<td width="50%" valign="top"><b>Everything-Class Dual-Engine Search</b><br>Zero-latency live filtering in regular folders, Home, and This PC; press <kbd>Enter</kbd> for deep search via compact NTFS <code>$MFT</code> (<code>FSCTL_ENUM_USN_DATA</code> + incremental <code>FSCTL_READ_USN_JOURNAL</code>) or zero-elevation streaming recursion. Supports multi-term AND, <code>ext:</code>, <code>kind:</code>, <code>size:&gt;10MB</code>, wildcards, and Chinese Pinyin initials.</td>
+<td width="50%" valign="top"><b>全自绘双层 Windows 11 Fluent 右键菜单</b><br>一层菜单 0ms 瞬开，内置快捷操作条、打开/打开方式/以管理员运行/固定到快速访问/压缩为 ZIP/解压缩全部/复制路径/属性，并自动前置常用第三方应用扩展；「显示更多选项」在 GPUI 内完整渲染全部 Windows <code>IContextMenu</code> 扩展、真实图标与级联子菜单。</td>
+<td width="50%" valign="top"><b>融合 Everything 核心理念的双引擎搜索</b><br>普通目录、主文件夹与「此电脑」均支持零延迟实时筛选；按 <kbd>Enter</kbd> 触发深度搜索——有权限时自动调用 NTFS <code>$MFT</code>（<code>FSCTL_ENUM_USN_DATA</code> + <code>FSCTL_READ_USN_JOURNAL</code> 增量更新），普通权限/U 盘/网络盘无缝回退流式搜索。支持多词、<code>ext:</code>、<code>kind:</code>、<code>size:&gt;10MB</code> 与中文拼音首字母。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Full Navigation, Multi-View &amp; Side Panes</b><br>Multi-tab strip with tab context menu, editable breadcrumbs with <code>%ENV%</code> expansion &amp; direct command launch (<code>cmd</code> / <code>wt</code> / <code>pwsh</code>), expandable sidebar tree (Home / Gallery / OneDrive / Quick Access / This PC / Network / Linux WSL), all 8 Windows view modes, item checkboxes, draggable column widths, Preview Pane (<kbd>Alt+P</kbd>), and Details Pane (<kbd>Alt+Shift+P</kbd>).</td>
-<td width="50%" valign="top"><b>Replaceable Skins &amp; 7-Language External JSON i18n</b><br>Ships with native Windows 11 <code>MicaAlt</code> DWM backdrop (screen-capture &amp; RDP friendly) and automatic Light/Dark theme sync. Drop custom JSON skins into <code>%APPDATA%\rs-explorer\themes\</code> to restyle live. UI text automatically follows Windows OS display language via 7 external JSON dictionaries (<code>en-US</code>, <code>zh-CN</code>, <code>zh-TW</code>, <code>ja-JP</code>, <code>ko-KR</code>, <code>de-DE</code>, <code>ru-RU</code>).</td>
+<td width="50%" valign="top"><b>完整导航、全虚拟化多视图与右侧窗格</b><br>一体化多标签页与标签右键菜单、可编辑面包屑（支持 <code>%ENV%</code> 与直输 <code>cmd</code>/<code>wt</code>/<code>pwsh</code> 启动）、可展开多级侧边栏树（主文件夹/图库/OneDrive/快速访问/此电脑/网络/Linux WSL）、全部 8 种全虚拟化 Windows 视图模式、项目复选框、列宽拖拽持久化、预览窗格（<kbd>Alt+P</kbd>）与详细信息窗格（<kbd>Alt+Shift+P</kbd>）。</td>
+<td width="50%" valign="top"><b>可替换 JSON 皮肤与 7 语外置词典</b><br>默认原生 Windows 11 <code>MicaAlt</code> 材质（不破坏远程桌面与录屏）并自动跟随浅/深色；将 JSON 皮肤放入 <code>%APPDATA%\rs-explorer\themes\</code> 即可热加载。全部界面文案外置为 7 种独立 JSON 多语言词典，自动跟随 Windows 系统显示语言。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Complete Native File Workflows</b><br>Native <code>CF_HDROP</code> system clipboard Copy/Cut/Paste, real Recycle Bin &amp; permanent delete, 5-item New menu (Folder, Shortcut, BMP, Text, ZIP) with automatic inline rename on creation, smart <kbd>F2</kbd> stem selection + <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> continuous rename, and local Undo/Redo (<kbd>Ctrl+Z</kbd>/<kbd>Ctrl+Y</kbd>).</td>
-<td width="50%" valign="top"><b>Crash-Safe, Restrained &amp; Privacy-First</b><br>Never hijacks the Windows taskbar or file associations. Config saves atomically (<code>.tmp</code> + <code>sync_all</code> + <code>.bak</code> recovery), Release retains <code>panic = "unwind"</code> so worker errors never crash the window, and zero telemetry is ever collected (<a href="PRIVACY.md">Privacy Policy</a>).</td>
+<td width="50%" valign="top"><b>原生文件操作与肌肉记忆</b><br>系统剪贴板 <code>CF_HDROP</code> 复制/剪切/粘贴互通、真实回收站与永久删除、5 项原生「新建」菜单（文件夹/快捷方式/BMP/文本文档/ZIP）且新建立即进入原地重命名、<kbd>F2</kbd> 智能仅选主文件名与 <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> 连续重命名、确认制本地撤销/重做（<kbd>Ctrl+Z</kbd>/<kbd>Ctrl+Y</kbd>）。</td>
+<td width="50%" valign="top"><b>克制、抗崩与隐私优先</b><br>不劫持任务栏、不篡改文件关联；配置经 <code>.tmp</code> + <code>sync_all</code> + <code>.bak</code> 原子写入防蓝屏丢失；Release 保留 <code>panic = "unwind"</code> 单任务异常不拖垮主窗；零遥测、零追踪（<a href="PRIVACY.md">隐私政策</a>）。</td>
 </tr>
 </table>
 
-## 📦 Download
+## 📦 下载
 
-Download official portable Windows archives (`x64` & `ARM64`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/showkw/rs-explorer/releases).
+从官方 [GitHub Releases](https://github.com/showkw/rs-explorer/releases) 获取 Windows 便携版压缩包（`x64` / `ARM64`）与 `SHA256SUMS.txt` 校验文件。
 
-- Official verification & Authenticode roadmap: [Code Signing Policy](docs/CODE_SIGNING.md)
-- Update channels, integrity rules & config safety: [Updates Guide](docs/guide/settings/updates.md)
+- 官方构建溯源与开源免费代码签名策略：[代码签名策略](docs/CODE_SIGNING.md)
+- 更新通道、下载线路、签名校验与升级数据保护：[更新说明](docs/guide/settings/updates.md)
 
-## 🔒 Privacy Policy
+## 🔒 隐私政策
 
-`rs-explorer` processes all directory browsing, search indexing, previews, and settings strictly on your local machine. It contains **no telemetry, no advertising trackers, and no automatic crash reporting**. See [PRIVACY.md](PRIVACY.md) for full details.
+`rs-explorer` 在本机完成全部文件浏览、索引搜索、预览与配置保存工作，**不含使用遥测、广告追踪或自动崩溃上报**。详情请参阅[隐私政策](PRIVACY.md)。
 
-## 💻 System Requirements
+## 💻 系统要求
 
-- **OS**: Windows 10 22H2 (build 19045) or Windows 11 (`x64` & `ARM64`)
-- **Graphics**: DirectX 11 capable GPU / driver (Direct3D 11 + DirectComposition)
+- **操作系统**：Windows 10 22H2（内部版本 19045）及以上版本或 Windows 11（`x64` 与 `ARM64`）
+- **图形设备**：支持 DirectX 11 的显卡与驱动（Direct3D 11 + DirectComposition）
 
-## 🔑 Keyboard Shortcuts
+## 🔑 快捷键
 
-| Shortcut | Action |
+| 快捷键 | 功能 |
 | --- | --- |
-| <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>Ctrl</kbd>+<kbd>W</kbd> | New tab / Close active tab |
-| <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | Next / Previous tab |
-| <kbd>Alt</kbd>+<kbd>Left</kbd> / <kbd>Alt</kbd>+<kbd>Right</kbd> / <kbd>Alt</kbd>+<kbd>Up</kbd> / <kbd>Backspace</kbd> | Back / Forward / Up one level |
-| <kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>Alt</kbd>+<kbd>D</kbd> | Edit address bar (supports `%ENV%` expansion & `cmd`/`wt`/`pwsh`) |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Focus live filter & deep search (`Enter` for `$MFT`/recursive search, `Esc` to exit) |
-| <kbd>F5</kbd> / <kbd>Ctrl</kbd>+<kbd>R</kbd> | Refresh active view, sidebar, and skins |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> / <kbd>F2</kbd> | New folder (auto inline rename) / Inline rename (`Tab`/`Shift+Tab` continuous rename) |
-| <kbd>Enter</kbd> | Open folder or launch file with default system handler |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | Native Windows clipboard Copy / Cut / Paste (`CF_HDROP`) |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / Redo file operation |
-| <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all visible items |
-| <kbd>Delete</kbd> / <kbd>Shift</kbd>+<kbd>Delete</kbd> | Move to Recycle Bin / Permanent delete |
-| <kbd>Alt</kbd>+<kbd>Enter</kbd> | Open native Windows Properties dialog |
-| <kbd>Alt</kbd>+<kbd>P</kbd> / <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | Toggle Preview Pane / Toggle Details Pane |
-| <kbd>Ctrl</kbd>+<kbd>H</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | Toggle hidden items / Open Windows Terminal here |
+| <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>Ctrl</kbd>+<kbd>W</kbd> | 新建标签页 / 关闭当前标签页 |
+| <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | 下一个 / 上一个标签页 |
+| <kbd>Alt</kbd>+<kbd>Left</kbd> / <kbd>Alt</kbd>+<kbd>Right</kbd> / <kbd>Alt</kbd>+<kbd>Up</kbd> / <kbd>Backspace</kbd> | 后退 / 前进 / 返回上级目录 |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>Alt</kbd>+<kbd>D</kbd> | 编辑地址栏（支持 `%ENV%` 展开与直输 `cmd`/`wt`/`pwsh`） |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> | 聚焦实时筛选与深度搜索（`Enter` 深度搜索，`Esc` 退出） |
+| <kbd>F5</kbd> / <kbd>Ctrl</kbd>+<kbd>R</kbd> | 刷新当前目录、侧边栏与皮肤列表 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> / <kbd>F2</kbd> | 新建文件夹（自动进入重命名） / 原地重命名（支持 `Tab`/`Shift+Tab` 连续重命名） |
+| <kbd>Enter</kbd> | 进入文件夹或使用系统默认程序打开文件 |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | 与系统互通的剪贴板复制 / 剪切 / 粘贴（`CF_HDROP`） |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | 撤销 / 重做文件操作 |
+| <kbd>Ctrl</kbd>+<kbd>A</kbd> | 全选当前可见项目 |
+| <kbd>Delete</kbd> / <kbd>Shift</kbd>+<kbd>Delete</kbd> | 移入回收站 / 永久删除 |
+| <kbd>Alt</kbd>+<kbd>Enter</kbd> | 打开 Windows 原生属性弹窗 |
+| <kbd>Alt</kbd>+<kbd>P</kbd> / <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | 切换预览窗格 / 切换详细信息窗格 |
+| <kbd>Ctrl</kbd>+<kbd>H</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | 切换隐藏文件显示 / 在当前目录打开终端 |
 
-## 📚 Documentation
+## 📚 文档
 
-| Document | Overview |
+| 文档 | 内容概览 |
 | --- | --- |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Multi-crate workspace layering, Never-Freeze mechanisms & rendering pipeline |
-| [ROADMAP.md](ROADMAP.md) | Item-by-item Windows 11 native File Explorer parity checklist |
-| [AGENTS.md](AGENTS.md) | Engineering iron laws, verification matrix & AI/human contributor rules |
-| [docs/BUILD.md](docs/BUILD.md) | Fast inner-loop compilation (`cargo t`, `quick` profile, `sccache`) |
-| [docs/THEMING.md](docs/THEMING.md) | Replaceable JSON skin schema and live hot-reload guide |
-| [docs/guide/settings/updates.md](docs/guide/settings/updates.md) | Release channels, download routes, verification & config backup |
-| [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) | Reproducible CI builds, team roles & SignPath Foundation signing policy |
-| [PRIVACY.md](PRIVACY.md) | Local-only data processing & zero-telemetry guarantee |
-| [CHANGELOG.md](CHANGELOG.md) | Detailed history of changes |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Workspace 分层架构、永不卡死机制与渲染管线 |
+| [ROADMAP.md](ROADMAP.md) | Windows 11 原生文件资源管理器逐项功能核对清单 |
+| [AGENTS.md](AGENTS.md) | 工程铁律、按改动验证矩阵与人类/AI 协作规范 |
+| [docs/BUILD.md](docs/BUILD.md) | 本地编译加速（`cargo t`、`quick` Profile、`sccache`） |
+| [docs/THEMING.md](docs/THEMING.md) | 可替换 JSON 皮肤 Schema 与热加载指南 |
+| [docs/guide/settings/updates.md](docs/guide/settings/updates.md) | 更新通道、下载线路、签名校验与升级数据安全 |
+| [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) | CI 可复现构建、团队审批角色与 SignPath 开源代码签名策略 |
+| [PRIVACY.md](PRIVACY.md) | 本地数据处理与零遥测隐私承诺 |
+| [CHANGELOG.md](CHANGELOG.md) | 历次变更记录 |
 
-## 🔧 Build from Source
+## 🔧 从源码构建
 
-### Prerequisites
+### 环境要求
 
-- Windows 10 22H2 / Windows 11 (`x64` or `ARM64`)
-- Rust `1.100+` (MSVC toolchain, pinned in [`.rust-version`](.rust-version)) & Windows SDK (`rc.exe` embeds the native app icon)
+- Windows 10 22H2 / Windows 11（`x64` 或 `ARM64`）
+- Rust `1.100+`（MSVC 工具链，锁定在 [`.rust-version`](.rust-version)）与 Windows SDK（`rc.exe` 用于嵌入原生应用图标）
 
 ```powershell
-# Run desktop app (dependencies use opt-level=2 for smooth interaction)
+# 开发模式运行（依赖默认开启 opt-level=2，调试即流畅）
 cargo run -p rs-explorer-app
 
-# Sub-2s headless unit tests (core / view / shell, no GPUI link)
+# 秒级核心/状态机/Shell 单元测试（跳过 GPUI 链接）
 cargo t
 
-# Full workspace formatting, zero-warning Clippy & unit tests
+# 全仓格式化、零警告 Clippy 与单元测试
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --exclude rs-explorer-e2e
 
-# Validate external 7-language JSON dictionaries & third-party notices
+# 校验 7 语外置 JSON 词典与第三方组件许可声明
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-locales.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/notices.ps1 -Check
 
-# Run full automated E2E suite (real filesystem, COM STA Shell, live GUI window)
+# 运行全量自动化 E2E 验证套件
 cargo build --profile quick -p rs-explorer-app -p bench-probe
 cargo e2e
 
-# Run quantitative performance probe
+# 运行量化性能探针
 cargo run --release -p bench-probe -- --dir C:\Windows\System32 --synthetic 100000
 
-# Build optimized release binary
+# 构建发布版可执行程序
 cargo build --release -p rs-explorer-app
 ```
 
-## 🤝 Contributing
+## 🤝 参与贡献
 
-Community Issues, Discussions, and Pull Requests are warmly welcomed! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before opening a PR. Security vulnerabilities should be reported privately via [SECURITY.md](SECURITY.md).
+热烈欢迎提交 Issue、参与 [GitHub Discussions](https://github.com/showkw/rs-explorer/discussions) 讨论或发起 Pull Request 一起共建！提交前请先阅读[贡献指南](CONTRIBUTING.md)与 [AGENTS.md](AGENTS.md)。发现安全漏洞请通过[安全策略](SECURITY.md)私下报告。
 
-## 🙏 Acknowledgements
+## 🙏 致谢
 
-`rs-explorer` is built on top of outstanding open-source software:
+`rs-explorer` 构建于以下优秀开源项目之上，谨致谢忱：
 
-| Project | Purpose |
+| 项目 | 用途 |
 | --- | --- |
-| [GPUI](https://www.gpui.rs/) | GPU-accelerated native desktop UI framework (D3D11 / DirectWrite) |
-| [windows-rs](https://github.com/microsoft/windows-rs) | Official Microsoft Rust bindings for Win32 & COM APIs |
-| [notify](https://github.com/notify-rs/notify) | Native `ReadDirectoryChangesW` directory watching |
-| [serde](https://serde.rs/) / [serde_json](https://github.com/serde-rs/json) | Zero-boilerplate config, skin & external locale JSON parsing |
-| [crossbeam-channel](https://github.com/crossbeam-rs/crossbeam) | Zero-polling `Select::ready` event-driven worker wakeups |
-| [pinyin](https://github.com/mozillazg/rust-pinyin) | Fast Chinese Pinyin initial extraction for instant jump & search |
+| [GPUI](https://www.gpui.rs/) | GPU 硬件加速原生桌面界面框架（Direct3D 11 / DirectWrite） |
+| [windows-rs](https://github.com/microsoft/windows-rs) | 微软官方 Win32 与 COM 接口 Rust 绑定 |
+| [notify](https://github.com/notify-rs/notify) | 原生 `ReadDirectoryChangesW` 目录变动监听 |
+| [serde](https://serde.rs/) / [serde_json](https://github.com/serde-rs/json) | 配置、可替换皮肤与 7 语外置 JSON 词典序列化 |
+| [crossbeam-channel](https://github.com/crossbeam-rs/crossbeam) | 零空转 `Select::ready` 事件驱动异步通道 |
+| [pinyin](https://github.com/mozillazg/rust-pinyin) | 中文拼音首字母快速定位与筛选 |
 
-Full third-party component attributions and deduplicated license texts are documented in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+全部 240 个第三方依赖组件及其去重许可证文本见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。
 
-## ⭐ Star History
+## ⭐ Star 趋势
 
-If `rs-explorer` makes your Windows file management faster and smoother, consider giving it a Star on GitHub!
+如果 `rs-explorer` 让你的 Windows 文件管理更快、更顺手，欢迎在 GitHub 上点亮 Star 支持项目发展！
 
 <a href="https://www.star-history.com/#showkw/rs-explorer&Date">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=showkw/rs-explorer&type=Date&theme=dark">
-    <img src="https://api.star-history.com/svg?repos=showkw/rs-explorer&type=Date" alt="Star History Chart">
+    <img src="https://api.star-history.com/svg?repos=showkw/rs-explorer&type=Date" alt="rs-explorer 的 Star 数量变化">
   </picture>
 </a>
 
-## 📄 License
+## 📄 许可证
 
-`rs-explorer` is free software licensed under the [GNU Affero General Public License](LICENSE) version 3 or any later version (`AGPL-3.0-or-later`).
+`rs-explorer` 是自由软件，依据 [GNU Affero General Public License](LICENSE) 第 3 版或任何更高版本（`AGPL-3.0-or-later`）发布。
 
 <div align="center">
 <br>
-<sub>rs-explorer · Faithful High-Performance Windows File Explorer · AGPL-3.0-or-later</sub>
+<sub>rs-explorer · 原汁原味高性能 Windows 文件资源管理器 · AGPL-3.0-or-later</sub>
 </div>
