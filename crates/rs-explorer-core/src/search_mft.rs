@@ -88,7 +88,11 @@ impl NtfsVolumeIndex {
         attributes: EntryAttributes,
     ) {
         let name_lower = name.to_lowercase();
-        let pinyin_initials = compute_pinyin_initials(&name);
+        let pinyin_initials = if name.is_ascii() {
+            String::new()
+        } else {
+            compute_pinyin_initials(&name)
+        };
         if let Some(&slot) = self.frn_to_slot.get(&frn)
             && let Some(node) = self.nodes.get_mut(slot)
         {

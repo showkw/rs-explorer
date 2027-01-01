@@ -213,13 +213,21 @@ fn execute_search(
         }
     };
 
+    let is_whole_volume_scope = match scope {
+        SearchScope::CurrentDrive | SearchScope::AllDrives => true,
+        SearchScope::CurrentDir => is_drive_root(root),
+    };
+
     // Tier 1: Direct NTFS `$MFT` + USN Journal (instant when volume handle is readable).
+    // For specific subfolders, reuse an already-warm cached volume index (USN sync < 2 ms),
+    // but NEVER block a tiny subfolder search on a cold full-volume `$MFT` build.
     #[cfg(windows)]
     if query.size_filter.is_none()
         && query.date_filter.is_none()
         && search_roots.len() == 1
         && let Some(drive) = extract_drive_letter(&search_roots[0])
         && !state.mft_denied.contains(&drive)
+        && (is_whole_volume_scope || state.mft_cache.contains_key(&drive))
     {
         let ready = ensure_mft_volume(state, drive);
         if ready && let Some(index) = state.mft_cache.get(&drive) {
@@ -274,11 +282,7 @@ fn execute_search(
     // Tier 3: Built-in pure-Rust Flat-Arena + 3-Gram `InstantIndex` (zero UAC, zero deps!).
     // Restrict disk-snapshot lookups to whole-volume scopes (`C:\`, `CurrentDrive`, `AllDrives`)
     // so searches inside a specific subfolder always see freshly created files & `Temp`/cache dirs live!
-    let use_instant_index = match scope {
-        SearchScope::CurrentDrive | SearchScope::AllDrives => true,
-        SearchScope::CurrentDir => is_drive_root(root),
-    };
-    let target_drives: Vec<char> = if use_instant_index {
+    let target_drives: Vec<char> = if is_whole_volume_scope {
         search_roots
             .iter()
             .filter_map(|p| extract_drive_letter(p))
