@@ -3,6 +3,7 @@ mod context_menu;
 mod extended_menu;
 mod home;
 mod icon_grid;
+mod md_preview;
 mod menu_geom;
 mod popovers;
 mod side_pane;

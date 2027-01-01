@@ -2,6 +2,7 @@ use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
     div, prelude::*, px,
 };
+use rs_explorer_core::config::ViewMode;
 use rs_explorer_core::entry::format_size;
 use rs_explorer_core::i18n::current_strings;
 use rs_explorer_view::{TabContentMode, TabLocation};
@@ -18,7 +19,8 @@ pub fn render_statusbar(
     let s = current_strings();
     let tab = app.workspace.active_tab();
     let summary = app.workspace.status_summary();
-    let compact = app.config.compact_mode;
+    let view_mode = app.config.view_mode;
+    let is_details = view_mode == ViewMode::Details;
     let icon_font = theme.icon_font.clone();
 
     let total_count = match tab.location {
@@ -122,28 +124,26 @@ pub fn render_statusbar(
                         .cursor_pointer()
                         .font_family(icon_font.clone())
                         .text_size(px(11.0))
-                        .bg(if !compact {
+                        .bg(if is_details {
                             theme.row_selected_bg
                         } else {
                             ExplorerTheme::transparent()
                         })
                         .border_1()
-                        .border_color(if !compact {
+                        .border_color(if is_details {
                             theme.accent_soft
                         } else {
                             ExplorerTheme::transparent()
                         })
                         .hover(|st| st.bg(theme.row_hover_bg))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            if this.config.compact_mode {
-                                this.toggle_compact_mode(cx);
-                            }
+                            this.set_view_mode(ViewMode::Details, cx);
                         }))
-                        .child(fluent_icons::SORT),
+                        .child(fluent_icons::VIEW_LIST),
                 )
                 .child(
                     div()
-                        .id("status-view-compact")
+                        .id("status-view-thumbnails")
                         .w(px(22.0))
                         .h(px(20.0))
                         .rounded(px(3.0))
@@ -153,24 +153,22 @@ pub fn render_statusbar(
                         .cursor_pointer()
                         .font_family(icon_font)
                         .text_size(px(11.0))
-                        .bg(if compact {
+                        .bg(if !is_details {
                             theme.row_selected_bg
                         } else {
                             ExplorerTheme::transparent()
                         })
                         .border_1()
-                        .border_color(if compact {
+                        .border_color(if !is_details {
                             theme.accent_soft
                         } else {
                             ExplorerTheme::transparent()
                         })
                         .hover(|st| st.bg(theme.row_hover_bg))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            if !this.config.compact_mode {
-                                this.toggle_compact_mode(cx);
-                            }
+                            this.set_view_mode(ViewMode::LargeIcons, cx);
                         }))
-                        .child(fluent_icons::EYE),
+                        .child(fluent_icons::PICTURES),
                 ),
         )
 }

@@ -6,6 +6,19 @@ use crate::icon::IconPixels;
 /// checks so valid 64-bit sign-extended GDI handles (whose bit 31 is 1) are NEVER dropped.
 #[cfg(windows)]
 pub(crate) fn hbitmap_to_bgra(hbmp: windows::Win32::Graphics::Gdi::HBITMAP) -> Option<IconPixels> {
+    hbitmap_to_bgra_max(hbmp, 128, false)
+}
+
+/// Convert any Win32 `HBITMAP` up to `max_dim x max_dim` into top-down 32-bit BGRA pixels.
+///
+/// When `opaque_if_no_alpha` is `true` (used for photo/video/PDF thumbnails), a 32-bit bitmap
+/// whose alpha channel is entirely zero is treated as fully opaque (preserving pure-black pixels).
+#[cfg(windows)]
+pub(crate) fn hbitmap_to_bgra_max(
+    hbmp: windows::Win32::Graphics::Gdi::HBITMAP,
+    max_dim: i32,
+    opaque_if_no_alpha: bool,
+) -> Option<IconPixels> {
     use std::ffi::c_void;
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
@@ -18,7 +31,7 @@ pub(crate) fn hbitmap_to_bgra(hbmp: windows::Win32::Graphics::Gdi::HBITMAP) -> O
     }
 
     let mut bmp = BITMAP::default();
-    // SAFETY: `hbmp` is a Shell-owned `HBITMAP` alive during `extract_hmenu_items`; never deleted here.
+    // SAFETY: `hbmp` is a valid `HBITMAP` alive during this call; never deleted here.
     let got = unsafe {
         GetObjectW(
             HGDIOBJ(hbmp.0),
@@ -26,7 +39,11 @@ pub(crate) fn hbitmap_to_bgra(hbmp: windows::Win32::Graphics::Gdi::HBITMAP) -> O
             Some((&mut bmp as *mut BITMAP).cast::<c_void>()),
         )
     };
-    if got == 0 || bmp.bmWidth <= 0 || bmp.bmHeight <= 0 || bmp.bmWidth > 128 || bmp.bmHeight > 128
+    if got == 0
+        || bmp.bmWidth <= 0
+        || bmp.bmHeight <= 0
+        || bmp.bmWidth > max_dim
+        || bmp.bmHeight > max_dim
     {
         return None;
     }
@@ -71,7 +88,11 @@ pub(crate) fn hbitmap_to_bgra(hbmp: windows::Win32::Graphics::Gdi::HBITMAP) -> O
         return None;
     }
 
-    normalize_menu_alpha(&mut bgra);
+    if opaque_if_no_alpha {
+        normalize_opaque_alpha(&mut bgra);
+    } else {
+        normalize_menu_alpha(&mut bgra);
+    }
     Some(IconPixels {
         width,
         height,
@@ -189,6 +210,15 @@ pub(crate) fn render_callback_menu_icon(
         height: SIZE as u32,
         bgra,
     })
+}
+
+fn normalize_opaque_alpha(bgra: &mut [u8]) {
+    let any_alpha = bgra.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
+    if !any_alpha {
+        for px in bgra.as_chunks_mut::<4>().0 {
+            px[3] = 255;
+        }
+    }
 }
 
 fn normalize_menu_alpha(bgra: &mut [u8]) {

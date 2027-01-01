@@ -28,6 +28,16 @@ pub fn render_toolbar(
     let can_up = tab.can_go_up();
     let has_selection = !is_virtual && !tab.selected_paths.is_empty();
     let single_selection = !is_virtual && tab.selected_paths.len() == 1;
+    let selected_archive = if single_selection {
+        tab.selected_paths.iter().next().and_then(|sel| {
+            tab.all_entries
+                .iter()
+                .find(|e| !e.is_dir() && &e.path == sel && is_archive_ext(&e.extension))
+                .map(|e| e.path.clone())
+        })
+    } else {
+        None
+    };
     let has_search_text = !tab.filter_query.trim().is_empty() || tab.is_deep_search();
     let preview_active = app.config.right_pane == RightPaneMode::Preview;
     let location = tab.location.clone();
@@ -342,6 +352,34 @@ pub fn render_toolbar(
                             ))
                         })
                         .child(divider(theme))
+                        .when_some(selected_archive, |el, archive_path| {
+                            let ext_font = icon_font.clone();
+                            el.child(
+                                div()
+                                    .id("cmd-extract-all")
+                                    .h(px(30.0))
+                                    .px_2p5()
+                                    .rounded(px(5.0))
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .cursor_pointer()
+                                    .text_xs()
+                                    .text_color(theme.text_primary)
+                                    .hover(|st| st.bg(theme.row_hover_bg))
+                                    .on_click(cx.listener(move |this, _, _, _| {
+                                        this.extract_archive_path(archive_path.clone());
+                                    }))
+                                    .child(
+                                        div()
+                                            .font_family(ext_font)
+                                            .text_size(px(13.0))
+                                            .text_color(theme.accent)
+                                            .child(fluent_icons::EXTRACT),
+                                    )
+                                    .child(s.ctx_extract_all),
+                            )
+                        })
                         .child(cmd_icon_only(
                             "cmd-overflow",
                             fluent_icons::MORE,
@@ -388,6 +426,13 @@ pub fn render_toolbar(
                         .child(s.cmd_preview_short),
                 ),
         )
+}
+
+fn is_archive_ext(ext: &str) -> bool {
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "zst"
+    )
 }
 
 fn nav_icon_btn(

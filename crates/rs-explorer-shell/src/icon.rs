@@ -395,6 +395,81 @@ fn hicon_to_bgra(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Optio
     })
 }
 
+/// Extract a native high-resolution preview thumbnail (PNG/JPG/WEBP/BMP/GIF/HEIC/PDF/Video/Office)
+/// via Windows `IShellItemImageFactory::GetImage`, safe to call on any background worker thread.
+#[must_use]
+pub fn extract_file_thumbnail(path: &Path, max_size: i32) -> Option<IconPixels> {
+    #[cfg(windows)]
+    {
+        extract_file_thumbnail_win(path, max_size)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, max_size);
+        None
+    }
+}
+
+#[cfg(windows)]
+fn extract_file_thumbnail_win(path: &Path, max_size: i32) -> Option<IconPixels> {
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Graphics::Gdi::{DeleteObject, HGDIOBJ};
+    use windows::Win32::UI::Shell::{
+        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_RESIZETOFIT,
+        SIIGBF_THUMBNAILONLY,
+    };
+    use windows::core::PCWSTR;
+
+    let _com = crate::worker_guard::ComStaGuard::init();
+    let clamped = max_size.clamp(64, 1024);
+    let path_w = crate::ops::to_utf16_nul(path);
+    // SAFETY: `path_w` is a NUL-terminated UTF-16 path valid across `SHCreateItemFromParsingName`.
+    let factory: IShellItemImageFactory =
+        unsafe { SHCreateItemFromParsingName(PCWSTR(path_w.as_ptr()), None) }.ok()?;
+
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let is_image_ext = matches!(
+        ext.as_str(),
+        "png"
+            | "jpg"
+            | "jpeg"
+            | "webp"
+            | "bmp"
+            | "gif"
+            | "ico"
+            | "heic"
+            | "heif"
+            | "tif"
+            | "tiff"
+            | "svg"
+            | "avif"
+    );
+
+    let size = SIZE {
+        cx: clamped,
+        cy: clamped,
+    };
+    // SAFETY: `factory` is a valid COM interface on an initialized thread; returned `HBITMAP` is owned.
+    let hbmp = unsafe { factory.GetImage(size, SIIGBF_THUMBNAILONLY | SIIGBF_RESIZETOFIT) }
+        .or_else(|err| {
+            if is_image_ext {
+                // SAFETY: Fallback for image files when thumbnail cache is disabled on the host.
+                unsafe { factory.GetImage(size, SIIGBF_RESIZETOFIT) }
+            } else {
+                Err(err)
+            }
+        })
+        .ok()?;
+
+    let pixels = crate::menu_bitmap::hbitmap_to_bgra_max(hbmp, 2048, true);
+    // SAFETY: `hbmp` was returned by `IShellItemImageFactory::GetImage` and must be freed here.
+    let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
+    pixels
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -412,6 +487,14 @@ mod tests {
 
             let txt = extract_entry_icon("txt", false).expect("extract txt icon");
             assert!(txt.width >= 16 && txt.height >= 16);
+
+            // Verify native `IShellItemImageFactory` thumbnail extraction on a real BMP file.
+            let dir = tempfile::tempdir().expect("tempdir");
+            let bmp =
+                crate::shell_ext::create_bmp_file(dir.path(), "preview_test").expect("create bmp");
+            let thumb = extract_file_thumbnail(&bmp, 256).expect("extract bmp thumbnail");
+            assert!(thumb.width > 0 && thumb.height > 0);
+            assert_eq!(thumb.bgra.len(), (thumb.width * thumb.height * 4) as usize);
         }
     }
 }

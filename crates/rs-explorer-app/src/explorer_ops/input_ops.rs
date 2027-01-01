@@ -276,10 +276,89 @@ impl ExplorerApp {
         cx.notify();
     }
 
-    /// Asynchronously load a bounded UTF-8 text preview off the GPUI UI thread when Preview Pane
-    /// is open, keeping UI frames strictly non-blocking.
+    /// Handle interactive dragging for sidebar width, right preview pane width, and Details columns.
+    pub fn handle_resize_mouse_move(
+        &mut self,
+        event: &gpui::MouseMoveEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((start_x, start_w)) = self.resizing_sidebar {
+            if event.pressed_button != Some(gpui::MouseButton::Left) {
+                self.resizing_sidebar = None;
+                self.persist_config();
+            } else {
+                let cur_x: f32 = event.position.x.into();
+                self.config.sidebar_width = (start_w + (cur_x - start_x)).clamp(176.0, 360.0);
+            }
+            cx.notify();
+            return;
+        }
+        if let Some((start_x, start_w)) = self.resizing_preview_pane {
+            if event.pressed_button != Some(gpui::MouseButton::Left) {
+                self.resizing_preview_pane = None;
+                self.persist_config();
+            } else {
+                let cur_x: f32 = event.position.x.into();
+                let vp_w: f32 = window.viewport_size().width.into();
+                let sidebar_w = self.config.sidebar_width.clamp(176.0, 360.0);
+                let max_w = (vp_w - sidebar_w - 280.0).clamp(220.0, 760.0);
+                self.config.preview_pane_width = (start_w + (start_x - cur_x)).clamp(220.0, max_w);
+            }
+            cx.notify();
+            return;
+        }
+        if let Some((idx, start_x, start_w)) = self.resizing_col {
+            if event.pressed_button != Some(gpui::MouseButton::Left) {
+                self.resizing_col = None;
+                self.persist_config();
+            } else if idx < self.config.col_widths.len() {
+                let cur_x: f32 = event.position.x.into();
+                let vp_w: f32 = window.viewport_size().width.into();
+                let sidebar_w = self.config.sidebar_width.clamp(176.0, 360.0);
+                let pane_w = if self.config.right_pane != RightPaneMode::None {
+                    self.config.preview_pane_width.clamp(220.0, 760.0) + 5.0
+                } else {
+                    0.0
+                };
+                let avail = (vp_w - sidebar_w - pane_w - 48.0).max(360.0);
+                let others: f32 = self
+                    .config
+                    .col_widths
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, &w)| (i != idx).then_some(w))
+                    .sum();
+                let min_w = if idx == 0 { 120.0 } else { 64.0 };
+                let max_w = (avail - others).max(min_w).min(720.0);
+                self.config.col_widths[idx] = (start_w + (cur_x - start_x)).clamp(min_w, max_w);
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn handle_resize_mouse_up(&mut self, cx: &mut Context<Self>) {
+        let mut changed = false;
+        if self.resizing_col.take().is_some() {
+            changed = true;
+        }
+        if self.resizing_sidebar.take().is_some() {
+            changed = true;
+        }
+        if self.resizing_preview_pane.take().is_some() {
+            changed = true;
+        }
+        if changed {
+            self.persist_config();
+            cx.notify();
+        }
+    }
+
+    /// Asynchronously load a native Windows thumbnail (images/videos/PDFs) or bounded UTF-8 text /
+    /// Markdown preview off the GPUI UI thread, keeping UI frames strictly non-blocking.
     pub fn refresh_preview_for_selection(&mut self, cx: &mut Context<Self>) {
-        if self.config.right_pane != RightPaneMode::Preview {
+        let mode = self.config.right_pane;
+        if mode == RightPaneMode::None {
             return;
         }
         let target: Option<(PathBuf, bool)> = if self.workspace.active_tab().is_virtual() {
@@ -297,19 +376,31 @@ impl ExplorerApp {
         if is_dir {
             self.preview_state = PreviewState {
                 path: Some(path),
+                image_preview: None,
+                image_zoom: None,
                 text_snippet: None,
+                is_markdown: false,
                 is_binary: false,
                 loading: false,
             };
             return;
         }
-        if self.preview_state.path.as_ref() == Some(&path) && !self.preview_state.loading {
+        let text_enabled = mode == RightPaneMode::Preview;
+        if self.preview_state.path.as_ref() == Some(&path)
+            && !self.preview_state.loading
+            && (!text_enabled
+                || self.preview_state.text_snippet.is_some()
+                || self.preview_state.image_preview.is_some())
+        {
             return;
         }
 
         self.preview_state = PreviewState {
             path: Some(path.clone()),
+            image_preview: None,
+            image_zoom: None,
             text_snippet: None,
+            is_markdown: false,
             is_binary: false,
             loading: true,
         };
@@ -318,18 +409,32 @@ impl ExplorerApp {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { read_text_preview(&bg_path) })
+                .spawn(async move { load_preview_payload(&bg_path, text_enabled) })
                 .await;
             let _ = this.update(cx, |app, cx| {
                 if app.preview_state.path.as_ref() == Some(&path) {
                     app.preview_state.loading = false;
                     match result {
-                        Some(text) => {
-                            app.preview_state.text_snippet = Some(text);
+                        PreviewPayload::Image(pixels) => {
+                            let w = pixels.width;
+                            let h = pixels.height;
+                            app.preview_state.image_preview =
+                                crate::icon_cache::pixels_to_render_image(pixels)
+                                    .map(|img| (img, w, h));
+                            app.preview_state.text_snippet = None;
+                            app.preview_state.is_markdown = false;
                             app.preview_state.is_binary = false;
                         }
-                        None => {
+                        PreviewPayload::Text { text, is_markdown } => {
+                            app.preview_state.image_preview = None;
+                            app.preview_state.text_snippet = Some(text);
+                            app.preview_state.is_markdown = is_markdown;
+                            app.preview_state.is_binary = false;
+                        }
+                        PreviewPayload::Unsupported => {
+                            app.preview_state.image_preview = None;
                             app.preview_state.text_snippet = None;
+                            app.preview_state.is_markdown = false;
                             app.preview_state.is_binary = true;
                         }
                     }
@@ -409,6 +514,59 @@ impl ExplorerApp {
     }
 }
 
+enum PreviewPayload {
+    Image(rs_explorer_shell::IconPixels),
+    Text { text: String, is_markdown: bool },
+    Unsupported,
+}
+
+fn load_preview_payload(path: &Path, text_enabled: bool) -> PreviewPayload {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let is_visual = matches!(
+        ext.as_str(),
+        "png"
+            | "jpg"
+            | "jpeg"
+            | "webp"
+            | "bmp"
+            | "gif"
+            | "ico"
+            | "heic"
+            | "heif"
+            | "tif"
+            | "tiff"
+            | "svg"
+            | "avif"
+            | "psd"
+            | "pdf"
+            | "mp4"
+            | "mkv"
+            | "mov"
+            | "avi"
+            | "wmv"
+            | "webm"
+            | "m4v"
+            | "docx"
+            | "xlsx"
+            | "pptx"
+    );
+
+    if is_visual && let Some(pixels) = rs_explorer_shell::extract_file_thumbnail(path, 1024) {
+        return PreviewPayload::Image(pixels);
+    }
+    if text_enabled && let Some(text) = read_text_preview(path) {
+        let is_markdown = matches!(ext.as_str(), "md" | "markdown" | "mdx");
+        return PreviewPayload::Text { text, is_markdown };
+    }
+    if !is_visual && let Some(pixels) = rs_explorer_shell::extract_file_thumbnail(path, 1024) {
+        return PreviewPayload::Image(pixels);
+    }
+    PreviewPayload::Unsupported
+}
+
 fn read_text_preview(path: &Path) -> Option<String> {
     use std::io::Read;
     let meta = std::fs::metadata(path).ok()?;
@@ -422,6 +580,6 @@ fn read_text_preview(path: &Path) -> Option<String> {
         return None;
     }
     let text = String::from_utf8(buf).ok()?;
-    let preview: String = text.lines().take(60).collect::<Vec<_>>().join("\n");
+    let preview: String = text.lines().take(240).collect::<Vec<_>>().join("\n");
     Some(preview)
 }

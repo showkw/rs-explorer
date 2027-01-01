@@ -1,3 +1,4 @@
+pub mod archive;
 pub mod context_menu;
 pub mod icon;
 mod menu_bitmap;
@@ -11,6 +12,7 @@ use thiserror::Error;
 
 pub use icon::{
     IconKey, IconPixels, IconReady, IconWorker, extract_drive_icon, extract_entry_icon,
+    extract_file_thumbnail,
 };
 pub use native_menu::NativeMenuItem;
 pub use ops::ClipboardMode;

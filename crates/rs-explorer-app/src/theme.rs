@@ -32,6 +32,7 @@ pub mod fluent_icons {
     pub const SORT: &str = "\u{E8CB}";
     pub const OPEN_NEW_TAB: &str = "\u{E8A7}";
     pub const FOLDER_OPEN: &str = "\u{E838}";
+    pub const EXTRACT: &str = "\u{E8DE}";
     pub const CHROME_MIN: &str = "\u{E921}";
     pub const CHROME_MAX: &str = "\u{E922}";
     pub const CHROME_RESTORE: &str = "\u{E923}";

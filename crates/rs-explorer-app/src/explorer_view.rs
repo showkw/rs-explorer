@@ -84,6 +84,7 @@ pub struct ExplorerApp {
     pub next_menu_session_id: u64,
     pub resizing_col: Option<(usize, f32, f32)>,
     pub resizing_sidebar: Option<(f32, f32)>,
+    pub resizing_preview_pane: Option<(f32, f32)>,
     pub selected_home_item: Option<(PathBuf, bool)>,
     pub startup_fallback_gen: Option<u64>,
     pub pending_title_sync: bool,
@@ -244,6 +245,7 @@ impl ExplorerApp {
             next_menu_session_id: 1,
             resizing_col: None,
             resizing_sidebar: None,
+            resizing_preview_pane: None,
             selected_home_item: None,
             startup_fallback_gen,
             pending_title_sync: false,
@@ -404,56 +406,12 @@ impl Render for ExplorerApp {
             .text_color(theme.text_primary)
             .on_key_down(cx.listener(Self::handle_list_key_down))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                if let Some((start_x, start_w)) = this.resizing_sidebar {
-                    if event.pressed_button != Some(MouseButton::Left) {
-                        this.resizing_sidebar = None;
-                        this.persist_config();
-                    } else {
-                        let cur_x: f32 = event.position.x.into();
-                        this.config.sidebar_width =
-                            (start_w + (cur_x - start_x)).clamp(176.0, 360.0);
-                    }
-                    cx.notify();
-                    return;
-                }
-                if let Some((idx, start_x, start_w)) = this.resizing_col {
-                    if event.pressed_button != Some(MouseButton::Left) {
-                        this.resizing_col = None;
-                        this.persist_config();
-                    } else if idx < this.config.col_widths.len() {
-                        let cur_x: f32 = event.position.x.into();
-                        let vp_w: f32 = window.viewport_size().width.into();
-                        let sidebar_w = this.config.sidebar_width.clamp(176.0, 360.0);
-                        let avail = (vp_w - sidebar_w - 48.0).max(420.0);
-                        let others: f32 = this
-                            .config
-                            .col_widths
-                            .iter()
-                            .enumerate()
-                            .filter_map(|(i, &w)| (i != idx).then_some(w))
-                            .sum();
-                        let min_w = if idx == 0 { 120.0 } else { 64.0 };
-                        let max_w = (avail - others).max(min_w).min(720.0);
-                        this.config.col_widths[idx] =
-                            (start_w + (cur_x - start_x)).clamp(min_w, max_w);
-                    }
-                    cx.notify();
-                }
+                this.handle_resize_mouse_move(event, window, cx);
             }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {
-                    let mut changed = false;
-                    if this.resizing_col.take().is_some() {
-                        changed = true;
-                    }
-                    if this.resizing_sidebar.take().is_some() {
-                        changed = true;
-                    }
-                    if changed {
-                        this.persist_config();
-                        cx.notify();
-                    }
+                    this.handle_resize_mouse_up(cx);
                 }),
             )
             .on_mouse_down(

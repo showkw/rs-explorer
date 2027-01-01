@@ -86,10 +86,10 @@
 - [ ] 更多高级搜索语法（`dm:today`、`path:`、布尔组合与正则）与搜索历史下拉
 
 ## 九、预览窗格、详细信息窗格与状态栏 (Preview, Details Pane & Status Bar)
-- [x] 底部原生风格状态栏：项目计数、多选数量与总字节数、右下角详细信息/紧凑视图快速切换按钮
-- [x] 右侧「预览窗格 (Preview Pane, `Alt+P`)」（后台异步 UTF-8 文本/代码预览 + 媒体元信息，主线程零 I/O）
-- [x] 右侧「详细信息窗格 (Details Pane, `Alt+Shift+P`)」（文件类型、大小、时间、路径、属性摘要）
-- [ ] 预览窗格增强（语法高亮/图片大图/PDF/音视频）与空格键 Quick Look、详细信息窗格属性快捷编辑与 EXIF 信息
+- [x] 底部原生风格状态栏：项目计数、多选数量与总字节数、右下角「详细信息 / 大图标」原生视图快速切换按钮
+- [x] 右侧「预览窗格 (Preview Pane, `Alt+P`)」：支持左边缘拖拽调宽持久化、后台异步原生缩略图预览（`IShellItemImageFactory` 支持 PNG/JPG/WEBP/BMP/GIF/HEIC/视频/PDF）、Markdown 富文本渲染（标题/表格/代码块/列表/加粗/行内代码）与纯文本代码预览
+- [x] 右侧「详细信息窗格 (Details Pane, `Alt+Shift+P`)」（顶部缩略图预览、文件类型、大小、时间、路径、属性摘要）
+- [ ] 预览窗格增强（代码语法高亮/PDF 翻页/音视频播放）与空格键 Quick Look、详细信息窗格属性快捷编辑与 EXIF 信息
 
 ## 十、多语言、皮肤、开源治理、性能与发布 (i18n, Skins, Governance & Release)
 - [x] 全部界面文案外置为 7 语独立 JSON 词典（`crates/rs-explorer-core/locales/*.json`，零代码内嵌翻译），自动跟随 Windows 系统显示语言（`GetUserDefaultUILanguage` / `RS_EXPLORER_LANG`）并由 CI 自动校验键一致性

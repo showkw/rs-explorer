@@ -83,7 +83,7 @@ pub fn render_icon_grid(
         ViewMode::SmallIcons | ViewMode::List | ViewMode::Details => (228.0_f32, 34.0_f32),
     };
     let pane_w = if app.config.right_pane != RightPaneMode::None {
-        296.0
+        app.config.preview_pane_width.clamp(220.0, 760.0) + 5.0
     } else {
         0.0
     };

@@ -59,6 +59,7 @@ pub struct AppConfig {
     pub window_width: f32,
     pub window_height: f32,
     pub sidebar_width: f32,
+    pub preview_pane_width: f32,
     /// Details-view column widths `[Name, Date modified, Type, Size]` matching Win11 defaults.
     pub col_widths: [f32; 4],
     pub last_path: Option<PathBuf>,
@@ -86,6 +87,7 @@ impl Default for AppConfig {
             window_width: 1220.0,
             window_height: 780.0,
             sidebar_width: 224.0,
+            preview_pane_width: 340.0,
             col_widths: [280.0, 150.0, 132.0, 92.0],
             last_path: None,
             theme: ThemePreference::System,

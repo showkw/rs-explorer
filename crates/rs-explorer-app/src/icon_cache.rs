@@ -187,7 +187,7 @@ fn needs_per_file_icon(extension: &str) -> bool {
     )
 }
 
-fn pixels_to_render_image(pixels: IconPixels) -> Option<Arc<RenderImage>> {
+pub fn pixels_to_render_image(pixels: IconPixels) -> Option<Arc<RenderImage>> {
     // GPUI `RenderImage` expects BGRA bytes inside `image::RgbaImage` buffer directly on Windows.
     let rgba = RgbaImage::from_raw(pixels.width, pixels.height, pixels.bgra)?;
     let frame = Frame::new(rgba);
