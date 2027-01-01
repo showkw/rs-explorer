@@ -3,7 +3,7 @@ use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
@@ -109,6 +109,8 @@ pub struct DirectoryLoader {
     event_rx: Receiver<LoadEvent>,
     tab_generations: Arc<Mutex<HashMap<u64, u64>>>,
     shutdown: Arc<AtomicBool>,
+    #[cfg(windows)]
+    device_watch_hwnd: Arc<AtomicIsize>,
     config_worker: Option<JoinHandle<()>>,
 }
 
@@ -138,6 +140,20 @@ impl DirectoryLoader {
             .name("rs-explorer-sidebar-sta".to_string())
             .spawn(move || run_sidebar_loop(sidebar_rx, side_tx, side_shut));
 
+        #[cfg(windows)]
+        let device_watch_hwnd = Arc::new(AtomicIsize::new(0));
+        #[cfg(windows)]
+        {
+            let dev_tx = sidebar_tx.clone();
+            crate::device_watch::spawn_device_change_watcher(
+                move || {
+                    let _ = dev_tx.send(SidebarCommand::Refresh);
+                },
+                Arc::clone(&shutdown),
+                Arc::clone(&device_watch_hwnd),
+            );
+        }
+
         let config_worker = thread::Builder::new()
             .name("rs-explorer-config-io".to_string())
             .spawn(move || run_config_loop(config_rx))
@@ -150,6 +166,8 @@ impl DirectoryLoader {
             event_rx,
             tab_generations,
             shutdown,
+            #[cfg(windows)]
+            device_watch_hwnd,
             config_worker,
         }
     }
@@ -215,6 +233,23 @@ impl DirectoryLoader {
 impl Drop for DirectoryLoader {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::Release);
+        #[cfg(windows)]
+        {
+            let raw = self.device_watch_hwnd.swap(0, Ordering::AcqRel);
+            if raw != 0 {
+                use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+                use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+                // SAFETY: Posts `WM_CLOSE` to our watcher window so `GetMessageW` exits promptly.
+                let _ = unsafe {
+                    PostMessageW(
+                        Some(HWND(raw as *mut std::ffi::c_void)),
+                        WM_CLOSE,
+                        WPARAM(0),
+                        LPARAM(0),
+                    )
+                };
+            }
+        }
         self.tab_generations.lock().clear();
         let _ = self.cmd_tx.send(LoaderCommand::Shutdown);
         let _ = self.sidebar_tx.send(SidebarCommand::Shutdown);

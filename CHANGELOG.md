@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Externalized 7-Language JSON Dictionaries**: Moved all UI strings out of Rust source into standalone `crates/rs-explorer-core/locales/{en-US,zh-CN,zh-TW,ja-JP,ko-KR,de-DE,ru-RU}.json` files validated in CI by `scripts/check-locales.ps1`.
 
 ### Added
+- **Independent Argus-Style Settings & About Tab, Topbar Skin/Theme Quick Controls & Promoted Options Menu**:
+  - Promoted `Options ⌄` (`选项`) side-by-side next to `Sort ⌄` and `View ⌄` on the Command Bar with click-aligned dropdown (`Undo`, `Pin to Quick access`, `Select all/none/invert`, `Properties`, `Open in Terminal`, `Windows Folder Options`, `About rs-explorer`), and added a dedicated top-right `Settings` (`设置`, `Ctrl+,`) button opening a full-canvas Argus-inspired dual-pane Settings & About tab (`Language & appearance` with instant 7-language runtime switching, `General & startup`, `Files & view` with Windows registry read-only re-sync, `Search & index` displaying real non-C index cache path & rebuild trigger, `Shortcuts`, `Data & reset`, and Argus-style `About` page with sanitized diagnostics copy, links, and `AGPL-3.0-or-later` / `THIRD-PARTY-NOTICES` viewers).
+  - Placed quick **Skin picker (`🎨`)** and **Theme mode (`☀/🌙/◐`)** buttons in the top-right titlebar immediately to the left of window caption controls (`[-]` `[□]` `[×]`).
+- **Native Windows 11 High-DPI Icons, View Modes, Checkboxes & Context Menus**:
+  - Upgraded large icons (`ExtraLarge` / `Large` / `Medium` / `Tiles`) to Windows `SHGetImageList(SHIL_JUMBO)` 256×256 alpha-weighted 2×2 downsampled 128×128 icons (auto-falling back to `SHIL_EXTRALARGE` for legacy icons) with a 1px transparent perimeter border eliminating bilinear edge wrap artifacts.
+  - Implemented true Windows 11 vertical column-major multi-column flow for `List` view (distinct from horizontal `Small Icons` grid), distinct Fluent view icons for all 8 view modes, and authentic WinUI 3 Item Checkboxes (master Select-All/Indeterminate header checkbox + hover/selected per-row independent toggle checkboxes).
+  - Added dedicated Windows 11 right-click context menus for **This PC** (`Collapse/Expand`, `Open in new tab/window`, `Map/Disconnect network drive...`, `Properties` -> `ms-settings:about`, plus full native Shell `IContextMenu`) and **Drives (`C:\`, `D:\`, ...)** in both Sidebar and This PC (`Expand/Collapse`, `Open`, `Pin`, `Terminal`, `Copy path`, `Properties`, plus full native `Show more options` BitLocker / Defender / 7-Zip / Format / Git extensions).
+  - Added clickable breadcrumb `>` chevron sibling/child directory dropdown menus, `Ctrl+X` cut item visual dimming (`0.46` opacity), `Ctrl+ScrollWheel` view zoom stepping, zero-polling `WM_DEVICECHANGE` USB/network drive hot-plug auto-refresh (`device_watch.rs`), and persisted window width/height.
 - **4-Tier Everything + Flow Launcher Search Engine & Query Studio Panel** (zero UAC, zero third-party dependency):
   - Tier 1: Direct NTFS `$MFT` + USN Journal (extended to support subdirectories under the volume).
   - Tier 2: Optional zero-elevation Everything IPC (`EVERYTHING_IPC_QUERY2`, 0.01 ms no-op when not installed).
@@ -32,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Extended search filters (`ext:`, `kind:`, `size:`) across regular directories, Home, and This PC.
 
 ### Fixed
+- Fixed clicking `.lnk` folder shortcuts launching native Windows `explorer.exe`: `ShellWorker` now resolves `.lnk` targets via COM `IShellLinkW` off the UI thread and navigates directory targets directly inside `rs-explorer`.
+- Fixed 1px dark horizontal line above folder icons in Extra Large Icons view via `pad_transparent_border` + `SHIL_JUMBO` high-DPI extraction, fixed `List` view rendering identically to `Small Icons`, and fixed `fluent_icons::CHECKBOX` glyph (`\u{E739}`).
 - Fixed Quick Access sidebar listing `.zip` compressed archives by filtering out `SFGAO_STREAM` items in `win_profile/mod.rs`, fixed inline-rename row icon/input vertical & horizontal alignment in `file_list.rs`, and fixed the broken relative link (`../CODE_SIGNING.md` -> `../../CODE_SIGNING.md`) in `docs/guide/settings/updates.md`.
 - Fixed 64-bit GDI `HBITMAP` sign-extension check in `menu_bitmap.rs` (plus `MIIM_CHECKMARKS` & `HBMMENU_CALLBACK` DIB rendering) that previously dropped ~50% of real Windows context menu icons.
 - Fixed extended context menu bottom clipping and cascading submenu misalignment via single-source-of-truth `menu_geom.rs` + `.flex_none()` + `ScrollHandle` offset tracking.

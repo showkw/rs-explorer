@@ -1,4 +1,5 @@
 pub mod config;
+mod device_watch;
 pub mod entry;
 pub mod fs_win;
 pub mod i18n;

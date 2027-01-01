@@ -328,6 +328,13 @@ pub fn render_sidebar(
                                         }
                                     }),
                                 )
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        this.open_this_pc_context_menu(event.position, window, cx);
+                                    }),
+                                )
                                 .child(
                                     div()
                                         .id("nav-this-pc-chev")

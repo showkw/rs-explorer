@@ -152,8 +152,8 @@ fn extract_entry_icon_and_type(
 ) -> (Option<IconPixels>, Option<String>) {
     use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL};
     use windows::Win32::UI::Shell::{
-        SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SMALLICON, SHGFI_TYPENAME,
-        SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
+        SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SMALLICON, SHGFI_SYSICONINDEX,
+        SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
     };
     use windows::core::PCWSTR;
 
@@ -170,21 +170,21 @@ fn extract_entry_icon_and_type(
     } else {
         FILE_ATTRIBUTE_NORMAL
     };
-    let size_flag = if large {
-        SHGFI_LARGEICON
+    let flags = if large {
+        SHGFI_SYSICONINDEX | SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES
     } else {
-        SHGFI_SMALLICON
+        SHGFI_ICON | SHGFI_TYPENAME | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES
     };
     let mut info = SHFILEINFOW::default();
 
-    // SAFETY: `name_w` is NUL-terminated UTF-16 and `info` receives an owned `HICON` + type name.
+    // SAFETY: `name_w` is NUL-terminated UTF-16 and `info` receives icon index/handle + type name.
     let rc = unsafe {
         SHGetFileInfoW(
             PCWSTR(name_w.as_ptr()),
             attrs,
             Some(&mut info),
             std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_TYPENAME | size_flag | SHGFI_USEFILEATTRIBUTES,
+            flags,
         )
     };
     if rc == 0 {
@@ -199,7 +199,22 @@ fn extract_entry_icon_and_type(
         let s = String::from_utf16_lossy(&info.szTypeName[..end]);
         (!s.is_empty()).then_some(s)
     };
-    let pixels = if info.hIcon.is_invalid() {
+    let pixels = if large {
+        extract_high_res_sys_icon(info.iIcon).or_else(|| {
+            let mut fb = SHFILEINFOW::default();
+            // SAFETY: Fallback to standard 32x32 large icon when `SHGetImageList` is unavailable.
+            let ok = unsafe {
+                SHGetFileInfoW(
+                    PCWSTR(name_w.as_ptr()),
+                    attrs,
+                    Some(&mut fb),
+                    std::mem::size_of::<SHFILEINFOW>() as u32,
+                    SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES,
+                )
+            };
+            (ok != 0 && !fb.hIcon.is_invalid()).then(|| hicon_to_bgra(fb.hIcon))?
+        })
+    } else if info.hIcon.is_invalid() {
         None
     } else {
         hicon_to_bgra(info.hIcon)
@@ -212,25 +227,25 @@ fn extract_path_icon_and_type(path: &Path, large: bool) -> (Option<IconPixels>, 
     use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
     use windows::Win32::UI::Shell::{
         SHFILEINFOW, SHGFI_ADDOVERLAYS, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SMALLICON,
-        SHGFI_TYPENAME, SHGetFileInfoW,
+        SHGFI_SYSICONINDEX, SHGFI_TYPENAME, SHGetFileInfoW,
     };
     use windows::core::PCWSTR;
 
     let path_w = crate::ops::to_utf16_nul(path);
-    let size_flag = if large {
-        SHGFI_LARGEICON
+    let flags = if large {
+        SHGFI_SYSICONINDEX | SHGFI_TYPENAME | SHGFI_ADDOVERLAYS
     } else {
-        SHGFI_SMALLICON
+        SHGFI_ICON | SHGFI_TYPENAME | SHGFI_ADDOVERLAYS | SHGFI_SMALLICON
     };
     let mut info = SHFILEINFOW::default();
-    // SAFETY: `path_w` is NUL-terminated UTF-16 and `info` receives an owned `HICON` + type name.
+    // SAFETY: `path_w` is NUL-terminated UTF-16 and `info` receives icon index/handle + type name.
     let rc = unsafe {
         SHGetFileInfoW(
             PCWSTR(path_w.as_ptr()),
             FILE_FLAGS_AND_ATTRIBUTES(0),
             Some(&mut info),
             std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_TYPENAME | SHGFI_ADDOVERLAYS | size_flag,
+            flags,
         )
     };
     if rc == 0 {
@@ -245,12 +260,52 @@ fn extract_path_icon_and_type(path: &Path, large: bool) -> (Option<IconPixels>, 
         let s = String::from_utf16_lossy(&info.szTypeName[..end]);
         (!s.is_empty()).then_some(s)
     };
-    let pixels = if info.hIcon.is_invalid() {
+    let pixels = if large {
+        extract_high_res_sys_icon(info.iIcon).or_else(|| {
+            let mut fb = SHFILEINFOW::default();
+            // SAFETY: Fallback to standard 32x32 large icon when `SHGetImageList` is unavailable.
+            let ok = unsafe {
+                SHGetFileInfoW(
+                    PCWSTR(path_w.as_ptr()),
+                    FILE_FLAGS_AND_ATTRIBUTES(0),
+                    Some(&mut fb),
+                    std::mem::size_of::<SHFILEINFOW>() as u32,
+                    SHGFI_ICON | SHGFI_ADDOVERLAYS | SHGFI_LARGEICON,
+                )
+            };
+            (ok != 0 && !fb.hIcon.is_invalid()).then(|| hicon_to_bgra(fb.hIcon))?
+        })
+    } else if info.hIcon.is_invalid() {
         None
     } else {
         hicon_to_bgra(info.hIcon)
     };
     (pixels, type_name)
+}
+
+/// Extract a crisp high-DPI icon from Windows' system `IImageList`: tries `SHIL_JUMBO` (256x256 ->
+/// 128x128 anti-aliased downsample) and automatically falls back to `SHIL_EXTRALARGE` (48x48) if
+/// Windows placed a small legacy icon only in the top-left corner of the 256x256 frame.
+#[cfg(windows)]
+fn extract_high_res_sys_icon(icon_index: i32) -> Option<IconPixels> {
+    use windows::Win32::UI::Controls::{IImageList, ILD_TRANSPARENT};
+    use windows::Win32::UI::Shell::{SHGetImageList, SHIL_EXTRALARGE, SHIL_JUMBO};
+
+    let fetch_from_list = |list_id: u32| -> Option<IconPixels> {
+        // SAFETY: `SHGetImageList` returns a COM `IImageList` on this STA thread.
+        let list: IImageList = unsafe { SHGetImageList(list_id as i32) }.ok()?;
+        // SAFETY: `GetIcon` returns a newly owned `HICON` freed inside `hicon_to_bgra_raw`.
+        let hicon = unsafe { list.GetIcon(icon_index, ILD_TRANSPARENT.0) }.ok()?;
+        hicon_to_bgra_raw(hicon)
+    };
+
+    if let Some(jumbo) = fetch_from_list(SHIL_JUMBO)
+        && !crate::menu_bitmap::is_jumbo_top_left_only(&jumbo)
+    {
+        let crisp = crate::menu_bitmap::downsample_2x2(jumbo);
+        return Some(crate::menu_bitmap::pad_transparent_border(crisp));
+    }
+    fetch_from_list(SHIL_EXTRALARGE).map(crate::menu_bitmap::pad_transparent_border)
 }
 
 #[cfg(not(windows))]
@@ -269,6 +324,11 @@ fn extract_path_icon_and_type(_path: &Path, _large: bool) -> (Option<IconPixels>
 
 #[cfg(windows)]
 fn hicon_to_bgra(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Option<IconPixels> {
+    hicon_to_bgra_raw(hicon).map(crate::menu_bitmap::pad_transparent_border)
+}
+
+#[cfg(windows)]
+fn hicon_to_bgra_raw(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Option<IconPixels> {
     use std::ffi::c_void;
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,

@@ -231,3 +231,86 @@ fn normalize_menu_alpha(bgra: &mut [u8]) {
         }
     }
 }
+
+/// Add a 1px fully transparent safety perimeter around an icon so GPU texture-atlas bilinear
+/// upscaling (e.g. ExtraLargeIcons at 150% DPI) NEVER wraps bottom-row drop shadows onto row 0.
+pub(crate) fn pad_transparent_border(src: IconPixels) -> IconPixels {
+    let nw = src.width + 2;
+    let nh = src.height + 2;
+    let mut dst = vec![0u8; (nw * nh * 4) as usize];
+    let row_bytes = (src.width * 4) as usize;
+    for y in 0..src.height as usize {
+        let src_off = y * row_bytes;
+        let dst_off = ((y + 1) * nw as usize + 1) * 4;
+        dst[dst_off..dst_off + row_bytes].copy_from_slice(&src.bgra[src_off..src_off + row_bytes]);
+    }
+    IconPixels {
+        width: nw,
+        height: nh,
+        bgra: dst,
+    }
+}
+
+/// Detect the classic Windows `SHIL_JUMBO` (256x256) fallback quirk where legacy apps only have a
+/// 32x32 or 48x48 icon placed in the top-left corner of a mostly transparent 256x256 canvas.
+pub(crate) fn is_jumbo_top_left_only(src: &IconPixels) -> bool {
+    if src.width < 128 || src.height < 128 {
+        return false;
+    }
+    let probe_limit = 64u32.min(src.width / 2);
+    for y in 0..src.height {
+        for x in 0..src.width {
+            if x < probe_limit && y < probe_limit {
+                continue;
+            }
+            let off = ((y * src.width + x) * 4) as usize;
+            if src.bgra[off + 3] > 8 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// High-quality 2x2 alpha-weighted box downsample (256x256 -> 128x128) cutting icon VRAM by 4x.
+pub(crate) fn downsample_2x2(src: IconPixels) -> IconPixels {
+    if src.width < 128 || src.height < 128 {
+        return src;
+    }
+    let nw = src.width / 2;
+    let nh = src.height / 2;
+    let mut dst = vec![0u8; (nw * nh * 4) as usize];
+    let sw = src.width as usize;
+    for y in 0..nh as usize {
+        for x in 0..nw as usize {
+            let coords = [
+                (2 * y * sw + 2 * x) * 4,
+                (2 * y * sw + 2 * x + 1) * 4,
+                ((2 * y + 1) * sw + 2 * x) * 4,
+                ((2 * y + 1) * sw + 2 * x + 1) * 4,
+            ];
+            let (mut b, mut g, mut r, mut a_sum) = (0u32, 0u32, 0u32, 0u32);
+            for off in coords {
+                let a = u32::from(src.bgra[off + 3]);
+                b += u32::from(src.bgra[off]) * a;
+                g += u32::from(src.bgra[off + 1]) * a;
+                r += u32::from(src.bgra[off + 2]) * a;
+                a_sum += a;
+            }
+            let out = (y * nw as usize + x) * 4;
+            let avg_a = (a_sum + 2) / 4;
+            if let Some(nz) = std::num::NonZeroU32::new(a_sum) {
+                let half = a_sum / 2;
+                dst[out] = ((b + half) / nz).min(255) as u8;
+                dst[out + 1] = ((g + half) / nz).min(255) as u8;
+                dst[out + 2] = ((r + half) / nz).min(255) as u8;
+                dst[out + 3] = avg_a.min(255) as u8;
+            }
+        }
+    }
+    IconPixels {
+        width: nw,
+        height: nh,
+        bgra: dst,
+    }
+}

@@ -1,29 +1,41 @@
 mod view_sort;
 
+use std::path::PathBuf;
+
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, Pixels, Point, Styled, div, px,
+    ParentElement, Pixels, Point, Styled, Window, div, px,
 };
-use rs_explorer_core::config::ThemePreference;
 use rs_explorer_core::i18n::current_strings;
 
-use self::view_sort::{build_sort_items, build_view_items, pop_div, pop_row};
+use self::view_sort::{
+    build_skin_items, build_sort_items, build_view_items, pop_div, pop_row, pop_row_indexed,
+};
 use crate::explorer_view::ExplorerApp;
+use crate::settings_ui::SettingsSection;
 use crate::theme::{ExplorerTheme, fluent_icons};
 
-/// Unified GPUI Fluent popover state for Command Bar dropdowns, tab menu, and history menus.
+/// Unified GPUI Fluent popover state for Command Bar dropdowns, skin picker, tab & history menus.
 #[derive(Debug, Clone)]
 pub enum ActivePopover {
     New,
     Sort,
     View,
     Filter,
-    Overflow,
+    Overflow {
+        x: f32,
+    },
+    SkinPicker,
     HistoryBack,
     HistoryForward,
     TabMenu {
         tab_idx: usize,
         position: Point<Pixels>,
+    },
+    /// Breadcrumb `>` chevron sibling/child directory dropdown (`None` = This PC drives).
+    BreadcrumbMenu {
+        parent: Option<PathBuf>,
+        x: f32,
     },
 }
 
@@ -32,6 +44,7 @@ pub fn render_active_popover(
     popover: &ActivePopover,
     app: &ExplorerApp,
     theme: &ExplorerTheme,
+    window: &Window,
     cx: &mut Context<ExplorerApp>,
 ) -> impl IntoElement + use<> {
     let s = current_strings();
@@ -158,13 +171,7 @@ pub fn render_active_popover(
                 .collect();
             (470.0, 124.0, 206.0, list)
         }
-        ActivePopover::Overflow => {
-            let mode_label = match app.config.theme {
-                ThemePreference::System => s.theme_auto,
-                ThemePreference::Light => s.theme_light,
-                ThemePreference::Dark => s.theme_dark,
-            };
-            let skin_label = format!("{}: {}", s.cmd_skin_prefix, theme.skin_name);
+        ActivePopover::Overflow { x } => {
             let is_dir_view = !app.workspace.active_tab().is_virtual();
             let cur_dir = app.workspace.active_tab().current_path.clone();
             let mut list: Vec<AnyElement> = Vec::new();
@@ -293,29 +300,49 @@ pub fn render_active_popover(
             list.push(pop_div(theme).into_any_element());
             list.push(
                 pop_row(
-                    "ov-skin",
-                    fluent_icons::PALETTE,
-                    skin_label,
+                    "ov-win-opts",
+                    fluent_icons::SETTINGS,
+                    s.cmd_win_folder_options.to_string(),
                     false,
                     &icon_font,
                     theme,
-                    cx.listener(|this, _, _, cx| this.cycle_skin(cx)),
+                    cx.listener(|this, _, _, cx| {
+                        this.open_windows_folder_options(cx);
+                    }),
                 )
                 .into_any_element(),
             );
             list.push(
                 pop_row(
-                    "ov-theme",
-                    fluent_icons::THEME_DARK,
-                    mode_label.to_string(),
+                    "ov-about",
+                    fluent_icons::PROPERTIES,
+                    format!("{} rs-explorer", s.cmd_about),
                     false,
                     &icon_font,
                     theme,
-                    cx.listener(|this, _, _, cx| this.cycle_theme(cx)),
+                    cx.listener(|this, _, window, cx| {
+                        this.active_popover = None;
+                        this.open_settings_section(SettingsSection::About, window, cx);
+                    }),
                 )
                 .into_any_element(),
             );
-            (552.0, 124.0, 238.0, list)
+            let vp_w: f32 = window.viewport_size().width.into();
+            (
+                x.clamp(220.0, (vp_w - 252.0).max(220.0)),
+                124.0,
+                240.0,
+                list,
+            )
+        }
+        ActivePopover::SkinPicker => {
+            let vp_w: f32 = window.viewport_size().width.into();
+            (
+                (vp_w - 372.0).max(16.0),
+                40.0,
+                224.0,
+                build_skin_items(app, &icon_font, theme, cx),
+            )
         }
         ActivePopover::HistoryBack | ActivePopover::HistoryForward => {
             let is_back = matches!(popover, ActivePopover::HistoryBack);
@@ -428,6 +455,75 @@ pub fn render_active_popover(
                 .into_any_element(),
             );
             (px_x.max(8.0), px_y.max(34.0), 216.0, list)
+        }
+        ActivePopover::BreadcrumbMenu { parent, x } => {
+            let list: Vec<AnyElement> = match parent {
+                None => app
+                    .drives
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, d)| {
+                        let root = d.root_path.clone();
+                        pop_row_indexed(
+                            "bc-drv",
+                            ix,
+                            fluent_icons::HARD_DRIVE,
+                            d.display_name(),
+                            false,
+                            &icon_font,
+                            theme,
+                            cx.listener(move |this, _, window, cx| {
+                                this.active_popover = None;
+                                this.navigate_active_tab(root.clone(), window, cx);
+                            }),
+                        )
+                        .into_any_element()
+                    })
+                    .collect(),
+                Some(dir) => match app.tree_children_cache.get(dir) {
+                    Some(children) if !children.is_empty() => children
+                        .iter()
+                        .take(32)
+                        .enumerate()
+                        .map(|(ix, (name, child_path))| {
+                            let target = child_path.clone();
+                            pop_row_indexed(
+                                "bc-dir",
+                                ix,
+                                fluent_icons::FOLDER,
+                                name.clone(),
+                                false,
+                                &icon_font,
+                                theme,
+                                cx.listener(move |this, _, window, cx| {
+                                    this.active_popover = None;
+                                    this.navigate_active_tab(target.clone(), window, cx);
+                                }),
+                            )
+                            .into_any_element()
+                        })
+                        .collect(),
+                    Some(_) => vec![
+                        div()
+                            .px_3()
+                            .py_1p5()
+                            .text_xs()
+                            .text_color(theme.text_muted)
+                            .child(s.empty_folder)
+                            .into_any_element(),
+                    ],
+                    None => vec![
+                        div()
+                            .px_3()
+                            .py_1p5()
+                            .text_xs()
+                            .text_color(theme.text_muted)
+                            .child(s.loading_folder)
+                            .into_any_element(),
+                    ],
+                },
+            };
+            (x.clamp(120.0, 960.0), 80.0, 232.0, list)
         }
     };
 

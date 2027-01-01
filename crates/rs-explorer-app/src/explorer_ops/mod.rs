@@ -4,12 +4,12 @@ mod input_ops;
 mod menu_ops;
 mod preview_ops;
 pub mod undo_ops;
+pub mod view_ops;
 
 use std::path::PathBuf;
 
 use gpui::{Context, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use rs_explorer_core::config::ThemePreference;
 use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::sort::SortColumn;
 use rs_explorer_shell::{ClipboardMode, ShellRequest};
@@ -79,7 +79,11 @@ impl ExplorerApp {
 
         let gen_id = match target {
             TabLocation::Directory(ref path) => self.loader.request_load(tab_id, path.clone()),
-            TabLocation::Home | TabLocation::ThisPc | TabLocation::Network | TabLocation::Linux => {
+            TabLocation::Home
+            | TabLocation::ThisPc
+            | TabLocation::Network
+            | TabLocation::Linux
+            | TabLocation::Settings => {
                 self.loader.cancel_tab(tab_id);
                 0
             }
@@ -204,7 +208,11 @@ impl ExplorerApp {
         self.search_engine.cancel_tab(tab_id);
         let gen_id = match prev {
             TabLocation::Directory(ref path) => self.loader.request_load(tab_id, path.clone()),
-            TabLocation::Home | TabLocation::ThisPc | TabLocation::Network | TabLocation::Linux => {
+            TabLocation::Home
+            | TabLocation::ThisPc
+            | TabLocation::Network
+            | TabLocation::Linux
+            | TabLocation::Settings => {
                 self.loader.cancel_tab(tab_id);
                 0
             }
@@ -226,7 +234,11 @@ impl ExplorerApp {
         self.search_engine.cancel_tab(tab_id);
         let gen_id = match next {
             TabLocation::Directory(ref path) => self.loader.request_load(tab_id, path.clone()),
-            TabLocation::Home | TabLocation::ThisPc | TabLocation::Network | TabLocation::Linux => {
+            TabLocation::Home
+            | TabLocation::ThisPc
+            | TabLocation::Network
+            | TabLocation::Linux
+            | TabLocation::Settings => {
                 self.loader.cancel_tab(tab_id);
                 0
             }
@@ -377,34 +389,6 @@ impl ExplorerApp {
         cx.notify();
     }
 
-    pub fn cycle_theme(&mut self, cx: &mut Context<Self>) {
-        self.config.theme = match self.config.theme {
-            ThemePreference::System => ThemePreference::Dark,
-            ThemePreference::Dark => ThemePreference::Light,
-            ThemePreference::Light => ThemePreference::System,
-        };
-        self.persist_config();
-        cx.notify();
-    }
-
-    /// Cycle through loaded skins immediately and trigger an async background rescan of `themes/`.
-    pub fn cycle_skin(&mut self, cx: &mut Context<Self>) {
-        self.loader.request_skins_reload(self.themes_dir.clone());
-        if self.skins.is_empty() {
-            return;
-        }
-        let cur_idx = self
-            .skins
-            .iter()
-            .position(|s| s.id == self.config.skin_id)
-            .unwrap_or(0);
-        let next = &self.skins[(cur_idx + 1) % self.skins.len()];
-        self.config.skin_id = next.id.clone();
-        self.toast_message = Some((current_strings().skin_switched(&next.name), false));
-        self.persist_config();
-        cx.notify();
-    }
-
     pub fn begin_address_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.dismiss_context_menu(cx);
         let current = match &self.workspace.active_tab().location {
@@ -503,19 +487,29 @@ impl ExplorerApp {
         }
     }
 
-    pub fn copy_selected(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+    pub fn copy_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = self.selected_path_vec();
+        if !self.cut_paths.is_empty() {
+            self.cut_paths.clear();
+            cx.notify();
+        }
         self.clipboard_write_paths(paths, ClipboardMode::Copy, window);
     }
 
-    pub fn cut_selected(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+    pub fn cut_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = self.selected_path_vec();
+        self.cut_paths = paths.iter().cloned().collect();
         self.clipboard_write_paths(paths, ClipboardMode::Cut, window);
+        cx.notify();
     }
 
-    pub fn paste_here(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+    pub fn paste_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.workspace.active_tab().is_virtual() {
             return;
+        }
+        if !self.cut_paths.is_empty() {
+            self.cut_paths.clear();
+            cx.notify();
         }
         let target_dir = self.workspace.active_tab().current_path.clone();
         self.shell_worker.send(ShellRequest::Paste {

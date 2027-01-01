@@ -140,6 +140,20 @@ pub(crate) fn load_index_from_file(src: &Path) -> std::io::Result<InstantIndex> 
     Ok(loaded)
 }
 
+/// Resolved base directory where 3-gram drive index snapshots are stored.
+#[must_use]
+pub fn preferred_index_dir() -> Option<PathBuf> {
+    if let Some(override_dir) = std::env::var_os("RS_EXPLORER_INDEX_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    {
+        return Some(override_dir);
+    }
+    INDEX_BASE_DIR
+        .get_or_init(resolve_preferred_index_dir)
+        .clone()
+}
+
 /// Preferred per-drive binary snapshot path:
 /// 1. `RS_EXPLORER_INDEX_DIR` override when explicitly configured.
 /// 2. First fixed local non-`C:` drive with ≥ 1 GB free space (`<Drive>:\.rs-explorer-cache\indexes\`),
@@ -149,14 +163,7 @@ pub(crate) fn load_index_from_file(src: &Path) -> std::io::Result<InstantIndex> 
 pub fn index_snapshot_path(drive_letter: char) -> Option<PathBuf> {
     let up = drive_letter.to_ascii_uppercase();
     let file_name = format!("drive_{up}_v2.bin");
-    if let Some(override_dir) = std::env::var_os("RS_EXPLORER_INDEX_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-    {
-        return Some(override_dir.join(file_name));
-    }
-    let base = INDEX_BASE_DIR.get_or_init(resolve_preferred_index_dir);
-    base.as_ref().map(|dir| dir.join(file_name))
+    preferred_index_dir().map(|dir| dir.join(file_name))
 }
 
 fn resolve_preferred_index_dir() -> Option<PathBuf> {

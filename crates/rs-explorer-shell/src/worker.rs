@@ -18,7 +18,8 @@ use crate::ops::{
 };
 use crate::shell_ext::{
     compress_to_zip, create_bmp_file, create_empty_zip, create_shortcut, create_text_file,
-    extract_archive, open_new_shortcut_wizard, open_with_dialog, pin_quick_access, run_as_admin,
+    extract_archive, open_folder_options, open_network_drive_dialog, open_new_shortcut_wizard,
+    open_with_dialog, pin_quick_access, resolve_shortcut_target, run_as_admin,
 };
 
 /// Distinguishes user-initiated renames from Undo/Redo replays so the UI updates its undo/redo
@@ -79,6 +80,10 @@ pub enum ShellRequest {
     },
     OpenNewShortcutWizard {
         dir: PathBuf,
+    },
+    OpenFolderOptions,
+    MapNetworkDrive {
+        connect: bool,
     },
     CreateShortcut {
         target: PathBuf,
@@ -156,6 +161,11 @@ pub enum ShellEvent {
     },
     QuickAccessChanged {
         message: String,
+    },
+    /// Emitted when opening a `.lnk` shortcut that resolves to an existing directory so
+    /// `rs-explorer` navigates internally instead of spawning Windows `explorer.exe`.
+    NavigateToDir {
+        path: PathBuf,
     },
     ContextMenuReady {
         session_id: u64,
@@ -280,6 +290,24 @@ fn err_only(res: Result<(), crate::ShellError>) -> Option<ShellEvent> {
     })
 }
 
+fn created_file_event(res: Result<PathBuf, crate::ShellError>, dir: PathBuf) -> Option<ShellEvent> {
+    match res {
+        Ok(created) => Some(ShellEvent::Info {
+            message: created
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            refresh_dir: Some(dir),
+            select_path: Some(created),
+            auto_rename: true,
+        }),
+        Err(e) => Some(ShellEvent::Error {
+            message: e.to_string(),
+        }),
+    }
+}
+
 fn handle_request(
     req: ShellRequest,
     active_menu: &mut Option<(u64, NativeMenuSession)>,
@@ -287,7 +315,17 @@ fn handle_request(
     let s = rs_explorer_core::i18n::current_strings();
     match req {
         ShellRequest::Shutdown => None,
-        ShellRequest::Open { hwnd, path } => err_only(open_path(hwnd, &path)),
+        ShellRequest::Open { hwnd, path } => {
+            if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+                && let Some(target) = resolve_shortcut_target(&path)
+                && target.is_dir()
+            {
+                return Some(ShellEvent::NavigateToDir { path: target });
+            }
+            err_only(open_path(hwnd, &path))
+        }
         ShellRequest::OpenTarget {
             hwnd,
             target,
@@ -322,53 +360,13 @@ fn handle_request(
             }),
         },
         ShellRequest::CreateTextFile { dir, base_stem } => {
-            match create_text_file(&dir, &base_stem) {
-                Ok(created) => Some(ShellEvent::Info {
-                    message: created
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned(),
-                    refresh_dir: Some(dir),
-                    select_path: Some(created),
-                    auto_rename: true,
-                }),
-                Err(e) => Some(ShellEvent::Error {
-                    message: e.to_string(),
-                }),
-            }
+            created_file_event(create_text_file(&dir, &base_stem), dir)
         }
-        ShellRequest::CreateBmpFile { dir, base_stem } => match create_bmp_file(&dir, &base_stem) {
-            Ok(created) => Some(ShellEvent::Info {
-                message: created
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned(),
-                refresh_dir: Some(dir),
-                select_path: Some(created),
-                auto_rename: true,
-            }),
-            Err(e) => Some(ShellEvent::Error {
-                message: e.to_string(),
-            }),
-        },
+        ShellRequest::CreateBmpFile { dir, base_stem } => {
+            created_file_event(create_bmp_file(&dir, &base_stem), dir)
+        }
         ShellRequest::CreateEmptyZip { dir, base_stem } => {
-            match create_empty_zip(&dir, &base_stem) {
-                Ok(created) => Some(ShellEvent::Info {
-                    message: created
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned(),
-                    refresh_dir: Some(dir),
-                    select_path: Some(created),
-                    auto_rename: true,
-                }),
-                Err(e) => Some(ShellEvent::Error {
-                    message: e.to_string(),
-                }),
-            }
+            created_file_event(create_empty_zip(&dir, &base_stem), dir)
         }
         ShellRequest::OpenNewShortcutWizard { dir } => match open_new_shortcut_wizard(&dir) {
             Ok(()) => None,
@@ -376,6 +374,8 @@ fn handle_request(
                 message: e.to_string(),
             }),
         },
+        ShellRequest::OpenFolderOptions => err_only(open_folder_options()),
+        ShellRequest::MapNetworkDrive { connect } => err_only(open_network_drive_dialog(connect)),
         ShellRequest::CreateShortcut { target } => {
             let parent = target.parent().map(PathBuf::from);
             match create_shortcut(&target) {

@@ -111,21 +111,61 @@ pub(super) fn build_view_items(
     let vm = app.config.view_mode;
     let rp = app.config.right_pane;
     let modes = [
-        ("vm-xl", ViewMode::ExtraLargeIcons, s.view_extra_large),
-        ("vm-lg", ViewMode::LargeIcons, s.view_large),
-        ("vm-md", ViewMode::MediumIcons, s.view_medium),
-        ("vm-sm", ViewMode::SmallIcons, s.view_small),
-        ("vm-ls", ViewMode::List, s.view_list),
-        ("vm-dt", ViewMode::Details, s.view_details),
-        ("vm-tl", ViewMode::Tiles, s.view_tiles),
-        ("vm-ct", ViewMode::Content, s.view_content),
+        (
+            "vm-xl",
+            ViewMode::ExtraLargeIcons,
+            fluent_icons::VIEW_GRID_XL,
+            s.view_extra_large,
+        ),
+        (
+            "vm-lg",
+            ViewMode::LargeIcons,
+            fluent_icons::VIEW_GRID_LG,
+            s.view_large,
+        ),
+        (
+            "vm-md",
+            ViewMode::MediumIcons,
+            fluent_icons::VIEW_GRID_MD,
+            s.view_medium,
+        ),
+        (
+            "vm-sm",
+            ViewMode::SmallIcons,
+            fluent_icons::VIEW_GRID_MD,
+            s.view_small,
+        ),
+        (
+            "vm-ls",
+            ViewMode::List,
+            fluent_icons::VIEW_LIST,
+            s.view_list,
+        ),
+        (
+            "vm-dt",
+            ViewMode::Details,
+            fluent_icons::VIEW_LIST,
+            s.view_details,
+        ),
+        (
+            "vm-tl",
+            ViewMode::Tiles,
+            fluent_icons::VIEW_TILES,
+            s.view_tiles,
+        ),
+        (
+            "vm-ct",
+            ViewMode::Content,
+            fluent_icons::VIEW_CONTENT,
+            s.view_content,
+        ),
     ];
     let mut list: Vec<AnyElement> = modes
         .into_iter()
-        .map(|(id, mode, lbl)| {
+        .map(|(id, mode, icon, lbl)| {
             pop_row(
                 id,
-                fluent_icons::VIEW_LIST,
+                icon,
                 lbl.to_string(),
                 vm == mode,
                 icon_font,
@@ -237,6 +277,57 @@ pub(super) fn build_view_items(
     list
 }
 
+pub(super) fn build_skin_items(
+    app: &ExplorerApp,
+    icon_font: &SharedString,
+    theme: &ExplorerTheme,
+    cx: &mut Context<ExplorerApp>,
+) -> Vec<AnyElement> {
+    let s = current_strings();
+    let active_id = app.config.skin_id.clone();
+    let mut list: Vec<AnyElement> = app
+        .skins
+        .iter()
+        .enumerate()
+        .map(|(ix, sk)| {
+            let id = sk.id.clone();
+            let checked = sk.id == active_id;
+            pop_row_indexed(
+                "skin-opt",
+                ix,
+                fluent_icons::PALETTE,
+                sk.name.clone(),
+                checked,
+                icon_font,
+                theme,
+                cx.listener(move |this, _, _, cx| {
+                    this.active_popover = None;
+                    this.set_skin_by_id(id.clone(), cx);
+                }),
+            )
+            .into_any_element()
+        })
+        .collect();
+    list.push(pop_div(theme).into_any_element());
+    let dir = app.themes_dir.clone();
+    list.push(
+        pop_row(
+            "skin-open-dir",
+            fluent_icons::FOLDER_OPEN,
+            s.set_open_dir.to_string(),
+            false,
+            icon_font,
+            theme,
+            cx.listener(move |this, _, window, cx| {
+                this.active_popover = None;
+                this.open_dir_in_new_tab(dir.clone(), window, cx);
+            }),
+        )
+        .into_any_element(),
+    );
+    list
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pop_row(
     id: &'static str,
@@ -247,9 +338,32 @@ pub(super) fn pop_row(
     theme: &ExplorerTheme,
     on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
+    pop_row_indexed(
+        id,
+        label.len(),
+        glyph,
+        label,
+        checked,
+        icon_font,
+        theme,
+        on_click,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pop_row_indexed(
+    id: &'static str,
+    idx: usize,
+    glyph: &'static str,
+    label: String,
+    checked: bool,
+    icon_font: &SharedString,
+    theme: &ExplorerTheme,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
     let f2 = icon_font.clone();
     div()
-        .id((id, label.len()))
+        .id((id, idx))
         .h(px(27.0))
         .px_2()
         .rounded(px(5.0))

@@ -8,7 +8,7 @@ use rs_explorer_core::i18n::current_strings;
 use rs_explorer_view::SelectionMode;
 
 use crate::explorer_view::ExplorerApp;
-use crate::theme::{ExplorerTheme, fluent_icons};
+use crate::theme::{ExplorerTheme, fluent_icons, win11_checkbox_box};
 
 /// Renders Windows 11 Icon Grid / List / Tiles / Content views (all non-Details `ViewMode`s)
 /// using row-virtualized `uniform_list` so folders with 100k+ items never truncate or stall,
@@ -74,13 +74,77 @@ pub fn render_icon_grid(
             .into_any_element();
     }
 
+    // Native Windows 11 `List` view: vertical column-major multi-column flow (fills top-to-bottom
+    // down Column 1 first, then flows rightward into Column 2, 3...) — completely distinct from
+    // `SmallIcons` which fills left-to-right across horizontal rows!
+    if mode == ViewMode::List {
+        let vp_h = f32::from(window.viewport_size().height);
+        let avail_h = (vp_h - 160.0).max(160.0);
+        let rows_per_col = ((avail_h / 25.0).floor() as usize).max(1);
+        let col_count = item_count.div_ceil(rows_per_col);
+        app.grid_cols = col_count;
+
+        let mut columns: Vec<AnyElement> = Vec::with_capacity(col_count.min(64));
+        for col in 0..col_count.min(64) {
+            let start = col.saturating_mul(rows_per_col);
+            let end = (start + rows_per_col).min(item_count);
+            let mut col_items: Vec<AnyElement> = Vec::with_capacity(end - start);
+            for row_idx in start..end {
+                if let Some(card) = build_grid_card(app, row_idx, mode, theme, cx) {
+                    col_items.push(card);
+                }
+            }
+            columns.push(
+                div()
+                    .w(px(232.0))
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.0))
+                    .children(col_items)
+                    .into_any_element(),
+            );
+        }
+
+        return div()
+            .id("icon-list-surface")
+            .flex_1()
+            .h_full()
+            .bg(theme.content_bg)
+            .overflow_x_scroll()
+            .px_4()
+            .py_2()
+            .flex()
+            .items_start()
+            .gap_3()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    this.dismiss_context_menu(cx);
+                    if !event.modifiers.control && !event.modifiers.shift {
+                        this.workspace.active_tab_mut().clear_selection();
+                    }
+                    this.focus_list(window, cx);
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    this.open_background_context_menu(event.position, window, cx);
+                }),
+            )
+            .children(columns)
+            .into_any_element();
+    }
+
     let (cell_w, row_h) = match mode {
-        ViewMode::ExtraLargeIcons => (134.0_f32, 118.0_f32),
-        ViewMode::LargeIcons => (114.0_f32, 98.0_f32),
-        ViewMode::MediumIcons => (100.0_f32, 82.0_f32),
-        ViewMode::Tiles => (244.0_f32, 64.0_f32),
+        ViewMode::ExtraLargeIcons => (144.0_f32, 140.0_f32),
+        ViewMode::LargeIcons => (120.0_f32, 108.0_f32),
+        ViewMode::MediumIcons => (102.0_f32, 86.0_f32),
+        ViewMode::Tiles => (248.0_f32, 64.0_f32),
         ViewMode::Content => (560.0_f32, 60.0_f32),
-        ViewMode::SmallIcons | ViewMode::List | ViewMode::Details => (228.0_f32, 34.0_f32),
+        ViewMode::SmallIcons | ViewMode::List | ViewMode::Details => (220.0_f32, 30.0_f32),
     };
     let pane_w = if app.config.right_pane != RightPaneMode::None {
         app.config.preview_pane_width.clamp(220.0, 760.0) + 5.0
@@ -186,9 +250,11 @@ fn build_grid_card(
         ViewMode::ExtraLargeIcons | ViewMode::LargeIcons | ViewMode::MediumIcons | ViewMode::Tiles
     );
     let icon_px = match mode {
-        ViewMode::ExtraLargeIcons => 64.0_f32,
-        ViewMode::LargeIcons => 48.0_f32,
-        ViewMode::MediumIcons | ViewMode::Tiles | ViewMode::Content => 32.0_f32,
+        ViewMode::ExtraLargeIcons => 96.0_f32,
+        ViewMode::LargeIcons => 64.0_f32,
+        ViewMode::MediumIcons => 44.0_f32,
+        ViewMode::Tiles => 40.0_f32,
+        ViewMode::Content => 32.0_f32,
         ViewMode::SmallIcons | ViewMode::List | ViewMode::Details => 16.0_f32,
     };
 
@@ -222,7 +288,14 @@ fn build_grid_card(
     let modified = format_timestamp(entry.modified_unix_secs);
     let entry_path = entry.path.clone();
     let icon_font = theme.icon_font.clone();
-    let opacity = if entry.attributes.hidden { 0.56 } else { 1.0 };
+    let is_cut = app.cut_paths.contains(&entry.path);
+    let opacity = if is_cut {
+        0.46
+    } else if entry.attributes.hidden {
+        0.56
+    } else {
+        1.0
+    };
 
     let icon_el = if let Some(ic) = icon {
         img(ic)
@@ -238,7 +311,7 @@ fn build_grid_card(
             .flex()
             .items_center()
             .justify_center()
-            .font_family(icon_font.clone())
+            .font_family(icon_font)
             .text_size(px((icon_px * 0.72).max(14.0)))
             .text_color(if is_dir {
                 theme.folder_tint
@@ -282,6 +355,8 @@ fn build_grid_card(
 
     let base = div()
         .id(("grid-item", row_idx))
+        .group("grid-card")
+        .relative()
         .flex_none()
         .opacity(opacity)
         .rounded(px(6.0))
@@ -342,9 +417,9 @@ fn build_grid_card(
     let card = match mode {
         ViewMode::ExtraLargeIcons | ViewMode::LargeIcons | ViewMode::MediumIcons => {
             let card_w = match mode {
-                ViewMode::ExtraLargeIcons => 126.0,
-                ViewMode::LargeIcons => 106.0,
-                _ => 92.0,
+                ViewMode::ExtraLargeIcons => 136.0,
+                ViewMode::LargeIcons => 112.0,
+                _ => 94.0,
             };
             base.w(px(card_w))
                 .p_2()
@@ -352,6 +427,32 @@ fn build_grid_card(
                 .flex_col()
                 .items_center()
                 .gap_1p5()
+                .when(show_checks, |el| {
+                    el.child(
+                        div()
+                            .id(("grid-chk", row_idx))
+                            .absolute()
+                            .top(px(4.0))
+                            .left(px(4.0))
+                            .opacity(if selected { 1.0 } else { 0.0 })
+                            .group_hover("grid-card", |st| st.opacity(1.0))
+                            .cursor_pointer()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.dismiss_context_menu(cx);
+                                    this.focus_list(window, cx);
+                                    this.workspace
+                                        .active_tab_mut()
+                                        .select_row(row_idx, SelectionMode::Toggle);
+                                    this.refresh_preview_for_selection(cx);
+                                    cx.notify();
+                                }),
+                            )
+                            .child(win11_checkbox_box(selected, false, theme)),
+                    )
+                })
                 .child(icon_el)
                 .child(name_el)
                 .into_any_element()
@@ -415,8 +516,16 @@ fn build_grid_card(
             )
             .into_any_element(),
         ViewMode::SmallIcons | ViewMode::List | ViewMode::Details => base
-            .w(px(220.0))
-            .h(px(28.0))
+            .w(if mode == ViewMode::List {
+                px(230.0)
+            } else {
+                px(212.0)
+            })
+            .h(if mode == ViewMode::List {
+                px(24.0)
+            } else {
+                px(28.0)
+            })
             .px_2()
             .flex()
             .items_center()
@@ -424,18 +533,25 @@ fn build_grid_card(
             .when(show_checks, |el| {
                 el.child(
                     div()
-                        .font_family(icon_font)
-                        .text_size(px(12.0))
-                        .text_color(if selected {
-                            theme.accent
-                        } else {
-                            theme.text_muted
-                        })
-                        .child(if selected {
-                            fluent_icons::CHECKBOX_CHECKED
-                        } else {
-                            fluent_icons::CHECKBOX
-                        }),
+                        .id(("sm-chk", row_idx))
+                        .flex_none()
+                        .opacity(if selected { 1.0 } else { 0.0 })
+                        .group_hover("grid-card", |st| st.opacity(1.0))
+                        .cursor_pointer()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.dismiss_context_menu(cx);
+                                this.focus_list(window, cx);
+                                this.workspace
+                                    .active_tab_mut()
+                                    .select_row(row_idx, SelectionMode::Toggle);
+                                this.refresh_preview_for_selection(cx);
+                                cx.notify();
+                            }),
+                        )
+                        .child(win11_checkbox_box(selected, false, theme)),
                 )
             })
             .child(icon_el)

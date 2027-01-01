@@ -111,6 +111,54 @@ impl ExplorerApp {
         );
     }
 
+    pub fn open_this_pc_context_menu(
+        &mut self,
+        position: Point<Pixels>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let this_pc_clsid = PathBuf::from("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}");
+        let refresh_dir = self.workspace.active_tab().current_path.clone();
+        self.open_gpui_menu(
+            position,
+            ContextMenuTarget::ThisPc {
+                expanded: self.this_pc_expanded,
+            },
+            None,
+            vec![this_pc_clsid],
+            false,
+            refresh_dir,
+            cx,
+        );
+    }
+
+    pub fn open_drive_context_menu(
+        &mut self,
+        root: PathBuf,
+        in_sidebar: bool,
+        position: Point<Pixels>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let expanded = self.expanded_tree_dirs.contains(&root);
+        let pinned = self.is_pinned_quick_access(&root);
+        let icon = self.icon_cache.path_small_icon(&root);
+        self.open_gpui_menu(
+            position,
+            ContextMenuTarget::Drive {
+                root: root.clone(),
+                expanded,
+                pinned,
+                in_sidebar,
+            },
+            icon,
+            vec![root.clone()],
+            false,
+            root,
+            cx,
+        );
+    }
+
     pub fn open_path_context_menu(
         &mut self,
         path: PathBuf,

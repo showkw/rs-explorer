@@ -21,7 +21,7 @@ use parking_lot::Mutex;
 
 use crate::entry::FileEntry;
 use crate::loader::next_request_id;
-pub use crate::search::index_io::index_snapshot_path;
+pub use crate::search::index_io::{index_snapshot_path, preferred_index_dir};
 pub use crate::search::instant_index::InstantIndex;
 pub use crate::search::query::{
     DateFilter, EntryTypeFilter, SearchEngineKind, SearchOptions, SearchQuery, SearchScope,

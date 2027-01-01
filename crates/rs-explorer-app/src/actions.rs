@@ -36,6 +36,7 @@ actions!(
         UndoAction,
         RedoAction,
         OpenTerminal,
+        OpenSettings,
     ]
 );
 
@@ -68,6 +69,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-p", TogglePreviewPane, Some("Explorer")),
         KeyBinding::new("alt-shift-p", ToggleDetailsPane, Some("Explorer")),
         KeyBinding::new("ctrl-shift-t", OpenTerminal, Some("Explorer")),
+        KeyBinding::new("ctrl-,", OpenSettings, Some("Explorer")),
         // File-list-only shortcuts (STRICTLY disabled while a TextField has keyboard focus!)
         KeyBinding::new("backspace", GoUp, Some("Explorer && !TextField")),
         KeyBinding::new("up", MoveUp, Some("Explorer && !TextField")),

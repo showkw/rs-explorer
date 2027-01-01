@@ -97,6 +97,34 @@ pub(super) fn render_quick_bar(
                 })
                 .into_any_element()
         }
+        ContextMenuTarget::Drive { root, .. } => {
+            let copy_paths = vec![root.clone()];
+            div()
+                .h(px(QUICK_BAR_H))
+                .w_full()
+                .flex_none()
+                .px_1p5()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .child(quick_action_btn(
+                    "ctx-quick-copy-drv",
+                    fluent_icons::COPY,
+                    icon_font,
+                    true,
+                    theme,
+                    cx.listener(move |this, _, window, cx| {
+                        this.dismiss_context_menu(cx);
+                        this.clipboard_write_paths(
+                            copy_paths.clone(),
+                            rs_explorer_shell::ClipboardMode::Copy,
+                            window,
+                        );
+                    }),
+                ))
+                .into_any_element()
+        }
+        ContextMenuTarget::ThisPc { .. } => div().into_any_element(),
         ContextMenuTarget::Background { .. } => div()
             .h(px(QUICK_BAR_H))
             .w_full()

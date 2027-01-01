@@ -1,0 +1,374 @@
+use gpui::{
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, px,
+};
+use rs_explorer_core::i18n::current_strings;
+
+use crate::explorer_view::ExplorerApp;
+use crate::theme::{ExplorerTheme, fluent_icons};
+
+use super::{action_btn, setting_card};
+
+const REPO_URL: &str = "https://github.com/showkw/rs-explorer";
+const CHANGELOG_URL: &str = "https://github.com/showkw/rs-explorer/blob/master/CHANGELOG.md";
+const RELEASES_URL: &str = "https://github.com/showkw/rs-explorer/releases";
+const ISSUES_URL: &str = "https://github.com/showkw/rs-explorer/issues";
+const DISCUSSIONS_URL: &str = "https://github.com/showkw/rs-explorer/discussions";
+const LICENSE_URL: &str = "https://github.com/showkw/rs-explorer/blob/master/LICENSE";
+const NOTICES_URL: &str =
+    "https://github.com/showkw/rs-explorer/blob/master/THIRD-PARTY-NOTICES.txt";
+const THEMING_URL: &str = "https://github.com/showkw/rs-explorer/blob/master/docs/THEMING.md";
+const BUILD_URL: &str = "https://github.com/showkw/rs-explorer/blob/master/docs/BUILD.md";
+const UPDATES_URL: &str =
+    "https://github.com/showkw/rs-explorer/blob/master/docs/guide/settings/updates.md";
+
+/// Argus-inspired About page: Hero header card, 2-column Docs & GitHub cards, and Support cards.
+pub(super) fn render_about_page(
+    app: &ExplorerApp,
+    theme: &ExplorerTheme,
+    cx: &mut Context<ExplorerApp>,
+) -> AnyElement {
+    let s = current_strings();
+    let version = env!("CARGO_PKG_VERSION");
+
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap_4()
+        // 1. Hero Card
+        .child(
+            div()
+                .w_full()
+                .p_5()
+                .rounded(px(10.0))
+                .bg(theme.surface_bg)
+                .border_1()
+                .border_color(theme.border_subtle)
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_4()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_4()
+                        .child(
+                            div()
+                                .w(px(56.0))
+                                .h(px(56.0))
+                                .rounded(px(12.0))
+                                .bg(theme.row_selected_bg)
+                                .border_1()
+                                .border_color(theme.accent_soft)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .font_family(theme.icon_font.clone())
+                                .text_size(px(28.0))
+                                .text_color(theme.folder_tint)
+                                .child(fluent_icons::FOLDER),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_size(px(20.0))
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .text_color(theme.text_primary)
+                                                .child("rs-explorer"),
+                                        )
+                                        .child(
+                                            div()
+                                                .px_2()
+                                                .py_0p5()
+                                                .rounded(px(4.0))
+                                                .bg(theme.row_selected_bg)
+                                                .text_xs()
+                                                .text_color(theme.accent)
+                                                .child(format!("v{version}")),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .text_color(theme.text_secondary)
+                                        .child(s.about_tagline),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.0))
+                                        .text_color(theme.text_muted)
+                                        .child("© 2026 rs-explorer contributors · Rust + GPUI + windows-rs"),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1p5()
+                        .w(px(148.0))
+                        .child(action_btn(
+                            "about-changelog-btn",
+                            s.about_changelog,
+                            false,
+                            theme,
+                            cx.listener(|this, _, window, _| {
+                                this.open_external_url(CHANGELOG_URL, window);
+                            }),
+                        ))
+                        .child(action_btn(
+                            "about-updates-btn",
+                            s.about_check_updates,
+                            false,
+                            theme,
+                            cx.listener(|this, _, window, _| {
+                                this.open_external_url(RELEASES_URL, window);
+                            }),
+                        ))
+                        .child(action_btn(
+                            "about-win-opts-btn",
+                            s.cmd_win_folder_options,
+                            false,
+                            theme,
+                            cx.listener(|this, _, _, cx| {
+                                this.open_windows_folder_options(cx);
+                            }),
+                        )),
+                ),
+        )
+        // 2. Two-column Docs & GitHub Repo cards
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .gap_3()
+                .child(
+                    div()
+                        .flex_1()
+                        .p_4()
+                        .rounded(px(10.0))
+                        .bg(theme.surface_bg)
+                        .border_1()
+                        .border_color(theme.border_subtle)
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2p5()
+                                .child(
+                                    div()
+                                        .w(px(32.0))
+                                        .h(px(32.0))
+                                        .rounded(px(8.0))
+                                        .bg(theme.row_selected_bg)
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .font_family(theme.icon_font.clone())
+                                        .text_size(px(15.0))
+                                        .text_color(theme.accent)
+                                        .child(fluent_icons::BOOK),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .child(
+                                            div()
+                                                .text_size(px(13.0))
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .text_color(theme.text_primary)
+                                                .child(s.about_docs_title),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.0))
+                                                .text_color(theme.text_muted)
+                                                .child("github.com/showkw/rs-explorer"),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(link_chip("lnk-build", "BUILD", BUILD_URL, theme, cx))
+                                .child(link_chip("lnk-theme", "THEMING", THEMING_URL, theme, cx))
+                                .child(link_chip("lnk-upd", s.about_check_updates, UPDATES_URL, theme, cx)),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .p_4()
+                        .rounded(px(10.0))
+                        .bg(theme.surface_bg)
+                        .border_1()
+                        .border_color(theme.border_subtle)
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2p5()
+                                .child(
+                                    div()
+                                        .w(px(32.0))
+                                        .h(px(32.0))
+                                        .rounded(px(8.0))
+                                        .bg(theme.row_hover_bg)
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .font_family(theme.icon_font.clone())
+                                        .text_size(px(15.0))
+                                        .text_color(theme.text_primary)
+                                        .child(fluent_icons::GLOBE),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .child(
+                                            div()
+                                                .text_size(px(13.0))
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .text_color(theme.text_primary)
+                                                .child(s.about_repo_title),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.0))
+                                                .text_color(theme.text_muted)
+                                                .child("showkw/rs-explorer"),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(link_chip("lnk-repo", "Repo", REPO_URL, theme, cx))
+                                .child(link_chip("lnk-issues", s.about_issues, ISSUES_URL, theme, cx))
+                                .child(link_chip(
+                                    "lnk-disc",
+                                    s.about_discussions,
+                                    DISCUSSIONS_URL,
+                                    theme,
+                                    cx,
+                                ))
+                                .child(link_chip("lnk-rel", s.about_releases, RELEASES_URL, theme, cx)),
+                        ),
+                ),
+        )
+        // 3. Project & Support cards
+        .child(
+            div()
+                .mt_1()
+                .text_size(px(13.0))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(theme.text_secondary)
+                .child(s.about_section_support),
+        )
+        .child(setting_card(
+            fluent_icons::DOCUMENT,
+            s.about_diag_title,
+            s.about_diag_desc,
+            action_btn(
+                "about-copy-diag",
+                s.about_copy_diag,
+                false,
+                theme,
+                cx.listener(|this, _, _, cx| this.copy_diagnostics(cx)),
+            ),
+            theme,
+        ))
+        .child(setting_card(
+            fluent_icons::SEARCH,
+            s.about_engine_title,
+            format!("{} ({} indexed)", s.about_engine_desc, app.indexed_entries_count),
+            action_btn(
+                "about-goto-search",
+                s.set_nav_search,
+                false,
+                theme,
+                cx.listener(|this, _, _, cx| {
+                    this.settings_section = super::SettingsSection::Search;
+                    cx.notify();
+                }),
+            ),
+            theme,
+        ))
+        .child(setting_card(
+            fluent_icons::BOOK,
+            s.about_notices_title,
+            "THIRD-PARTY-NOTICES.txt",
+            action_btn(
+                "about-view-notices",
+                s.about_view_notices,
+                false,
+                theme,
+                cx.listener(|this, _, window, _| {
+                    this.open_external_url(NOTICES_URL, window);
+                }),
+            ),
+            theme,
+        ))
+        .child(setting_card(
+            fluent_icons::SHIELD,
+            s.about_license_title,
+            s.about_license_desc,
+            action_btn(
+                "about-view-license",
+                s.about_view_license,
+                false,
+                theme,
+                cx.listener(|this, _, window, _| {
+                    this.open_external_url(LICENSE_URL, window);
+                }),
+            ),
+            theme,
+        ))
+        .into_any_element()
+}
+
+fn link_chip(
+    id: &'static str,
+    label: &'static str,
+    url: &'static str,
+    theme: &ExplorerTheme,
+    cx: &mut Context<ExplorerApp>,
+) -> AnyElement {
+    div()
+        .id(id)
+        .px_2()
+        .py_1()
+        .rounded(px(4.0))
+        .cursor_pointer()
+        .text_xs()
+        .text_color(theme.accent)
+        .hover(|st| st.bg(theme.row_hover_bg))
+        .on_click(cx.listener(move |this, _, window, _| {
+            this.open_external_url(url, window);
+        }))
+        .child(label)
+        .into_any_element()
+}

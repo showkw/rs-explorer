@@ -40,6 +40,9 @@ pub fn classify_address_input(raw: &str) -> AddressAction {
     if low == "linux" || low == "wsl" || trimmed == s.linux_wsl {
         return AddressAction::NavigateLocation(TabLocation::Linux);
     }
+    if low == "settings" || trimmed == s.cmd_settings {
+        return AddressAction::NavigateLocation(TabLocation::Settings);
+    }
 
     // 2. Terminal commands opened in the active directory
     if matches!(

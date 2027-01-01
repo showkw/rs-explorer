@@ -17,6 +17,7 @@ impl ExplorerApp {
         address_input: &Entity<TextField>,
         search_input: &Entity<TextField>,
         rename_input: &Entity<TextField>,
+        settings_search_input: &Entity<TextField>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Subscription> {
@@ -111,6 +112,25 @@ impl ExplorerApp {
                     TextFieldEvent::Changed(_) => {}
                 },
             ),
+            cx.subscribe_in(
+                settings_search_input,
+                window,
+                |this, _, event: &TextFieldEvent, _, cx| match event {
+                    TextFieldEvent::Changed(q) => {
+                        this.settings_search_query = q.clone();
+                        cx.notify();
+                    }
+                    TextFieldEvent::Cancel => {
+                        this.settings_search_query.clear();
+                        this.settings_search_input
+                            .update(cx, |f, cx| f.set_text("", None, cx));
+                        cx.notify();
+                    }
+                    TextFieldEvent::Submit(_)
+                    | TextFieldEvent::TabNext(_)
+                    | TextFieldEvent::TabPrev(_) => {}
+                },
+            ),
         ]
     }
 
@@ -186,6 +206,7 @@ impl ExplorerApp {
         self.search_input.read(cx).is_focused(window)
             || self.address_input.read(cx).is_focused(window)
             || self.rename_input.read(cx).is_focused(window)
+            || self.settings_search_input.read(cx).is_focused(window)
     }
 
     pub fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -216,7 +237,11 @@ impl ExplorerApp {
                 | (Some(ActivePopover::Sort), ActivePopover::Sort)
                 | (Some(ActivePopover::View), ActivePopover::View)
                 | (Some(ActivePopover::Filter), ActivePopover::Filter)
-                | (Some(ActivePopover::Overflow), ActivePopover::Overflow)
+                | (
+                    Some(ActivePopover::Overflow { .. }),
+                    ActivePopover::Overflow { .. }
+                )
+                | (Some(ActivePopover::SkinPicker), ActivePopover::SkinPicker)
                 | (Some(ActivePopover::HistoryBack), ActivePopover::HistoryBack)
                 | (
                     Some(ActivePopover::HistoryForward),

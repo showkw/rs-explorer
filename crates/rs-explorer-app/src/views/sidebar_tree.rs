@@ -70,13 +70,23 @@ pub fn push_tree_node(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_path_context_menu(
-                        target_ctx.clone(),
-                        true,
-                        event.position,
-                        window,
-                        cx,
-                    );
+                    if id_prefix == "pc" && depth == 1 {
+                        this.open_drive_context_menu(
+                            target_ctx.clone(),
+                            true,
+                            event.position,
+                            window,
+                            cx,
+                        );
+                    } else {
+                        this.open_path_context_menu(
+                            target_ctx.clone(),
+                            true,
+                            event.position,
+                            window,
+                            cx,
+                        );
+                    }
                 }),
             )
             .child(if can_expand {

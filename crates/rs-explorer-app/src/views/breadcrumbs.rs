@@ -1,6 +1,6 @@
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, px,
+    Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, div, px,
 };
 use rs_explorer_core::entry::DriveInfo;
 use rs_explorer_core::i18n::current_strings;
@@ -120,6 +120,28 @@ pub fn render_breadcrumbs(
             )
             .child(chev(icon_font.clone()))
             .into_any_element(),
+        TabLocation::Settings => div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .font_family(icon_font.clone())
+                    .text_size(px(13.0))
+                    .text_color(theme.accent)
+                    .child(fluent_icons::SETTINGS),
+            )
+            .child(chev(icon_font.clone()))
+            .child(
+                div()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded(px(4.0))
+                    .text_size(px(12.0))
+                    .text_color(theme.text_primary)
+                    .child(s.cmd_settings),
+            )
+            .into_any_element(),
         TabLocation::Directory(path) => {
             let breadcrumbs = parse_breadcrumbs(path);
             let chev_font = icon_font.clone();
@@ -155,6 +177,11 @@ pub fn render_breadcrumbs(
                 )
                 .children(breadcrumbs.into_iter().enumerate().map(|(ix, seg)| {
                     let target = seg.path.clone();
+                    let chevron_parent = if ix == 0 {
+                        None
+                    } else {
+                        seg.path.parent().map(std::path::PathBuf::from)
+                    };
                     let label = if ix == 0 {
                         drives
                             .iter()
@@ -170,10 +197,28 @@ pub fn render_breadcrumbs(
                         .gap_0p5()
                         .child(
                             div()
+                                .id(("crumb-chev", ix))
+                                .w(px(18.0))
+                                .h(px(22.0))
+                                .rounded(px(4.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
                                 .font_family(cf)
                                 .text_size(px(9.0))
                                 .text_color(theme.text_muted)
-                                .px_0p5()
+                                .hover(|st| {
+                                    st.bg(theme.row_hover_bg).text_color(theme.text_primary)
+                                })
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        let x: f32 = ev.position.x.into();
+                                        this.open_breadcrumb_menu(chevron_parent.clone(), x, cx);
+                                    }),
+                                )
                                 .child(fluent_icons::CHEVRON_RIGHT),
                         )
                         .child(
@@ -193,7 +238,31 @@ pub fn render_breadcrumbs(
                                 .child(label),
                         )
                 }))
-                .child(chev(icon_font.clone()))
+                .child({
+                    let tail_parent = Some(path.clone());
+                    div()
+                        .id("crumb-chev-tail")
+                        .w(px(18.0))
+                        .h(px(22.0))
+                        .rounded(px(4.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .font_family(icon_font.clone())
+                        .text_size(px(9.0))
+                        .text_color(theme.text_muted)
+                        .hover(|st| st.bg(theme.row_hover_bg).text_color(theme.text_primary))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                let x: f32 = ev.position.x.into();
+                                this.open_breadcrumb_menu(tail_parent.clone(), x, cx);
+                            }),
+                        )
+                        .child(fluent_icons::CHEVRON_RIGHT)
+                })
                 .into_any_element()
         }
     }

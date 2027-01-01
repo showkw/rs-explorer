@@ -179,18 +179,22 @@ impl TabState {
     pub fn go_back(&mut self, next_generation: u64) -> Option<PathBuf> {
         match self.go_back_location(next_generation)? {
             TabLocation::Directory(path) => Some(path),
-            TabLocation::Home | TabLocation::ThisPc | TabLocation::Network | TabLocation::Linux => {
-                None
-            }
+            TabLocation::Home
+            | TabLocation::ThisPc
+            | TabLocation::Network
+            | TabLocation::Linux
+            | TabLocation::Settings => None,
         }
     }
 
     pub fn go_forward(&mut self, next_generation: u64) -> Option<PathBuf> {
         match self.go_forward_location(next_generation)? {
             TabLocation::Directory(path) => Some(path),
-            TabLocation::Home | TabLocation::ThisPc | TabLocation::Network | TabLocation::Linux => {
-                None
-            }
+            TabLocation::Home
+            | TabLocation::ThisPc
+            | TabLocation::Network
+            | TabLocation::Linux
+            | TabLocation::Settings => None,
         }
     }
 

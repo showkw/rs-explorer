@@ -44,6 +44,8 @@ pub enum ThemePreference {
 pub struct AppConfig {
     pub show_hidden: bool,
     pub show_super_hidden: bool,
+    /// When `None`, stays synced with live Windows Registry `ShowSuperHidden`.
+    pub show_super_hidden_override: Option<bool>,
     /// When `None`, automatically stays synced with the user's live Windows Explorer registry
     /// preference (`HKCU\...\Explorer\Advanced\Hidden`); `Some(v)` records an explicit override.
     pub show_hidden_override: Option<bool>,
@@ -54,6 +56,12 @@ pub struct AppConfig {
     /// When `None`, stays synced with live Windows Registry `UseCompactMode`.
     pub compact_mode_override: Option<bool>,
     pub launch_to_this_pc: bool,
+    /// When `None`, stays synced with live Windows Registry `LaunchTo`.
+    pub launch_to_this_pc_override: Option<bool>,
+    /// When `true`, restore `last_path` on startup instead of Home / This PC.
+    pub startup_open_last_path: bool,
+    /// Explicit UI language tag (`"zh-CN"`, `"en-US"`, etc.); `None` follows Windows UI language.
+    pub language: Option<String>,
     pub sort_column: SortColumn,
     pub sort_direction: SortDirection,
     pub window_width: f32,
@@ -76,12 +84,16 @@ impl Default for AppConfig {
         Self {
             show_hidden: false,
             show_super_hidden: false,
+            show_super_hidden_override: None,
             show_hidden_override: None,
             hide_file_ext: false,
             hide_file_ext_override: None,
             compact_mode: false,
             compact_mode_override: None,
             launch_to_this_pc: false,
+            launch_to_this_pc_override: None,
+            startup_open_last_path: false,
+            language: None,
             sort_column: SortColumn::Name,
             sort_direction: SortDirection::Asc,
             window_width: 1220.0,
@@ -127,10 +139,14 @@ pub fn load_or_inherit_config_from(path: &Path) -> AppConfig {
     };
 
     cfg.show_hidden = cfg.show_hidden_override.unwrap_or(prefs.show_hidden);
-    cfg.show_super_hidden = prefs.show_super_hidden;
+    cfg.show_super_hidden = cfg
+        .show_super_hidden_override
+        .unwrap_or(prefs.show_super_hidden);
     cfg.hide_file_ext = cfg.hide_file_ext_override.unwrap_or(prefs.hide_file_ext);
     cfg.compact_mode = cfg.compact_mode_override.unwrap_or(prefs.compact_mode);
-    cfg.launch_to_this_pc = prefs.launch_to_this_pc;
+    cfg.launch_to_this_pc = cfg
+        .launch_to_this_pc_override
+        .unwrap_or(prefs.launch_to_this_pc);
     cfg
 }
 

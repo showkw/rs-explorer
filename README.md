@@ -51,12 +51,12 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 <td width="50%" valign="top"><b>1:1 还原 Windows 11 与原生痕迹只读继承</b><br>原样只读继承你的 Windows 资源管理器偏好（隐藏文件、受保护系统文件、扩展名显隐、紧凑视图、默认启动位置）、全部快速访问固定与常用目录、最近使用的文件、<code>desktop.ini</code> 本地化名称、OneDrive 与 Linux (WSL) 发行版，绝不覆盖或清空原生数据。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>全自绘双层 Windows 11 Fluent 右键菜单</b><br>一层菜单 0ms 瞬开，内置快捷操作条、打开/打开方式/以管理员运行/固定到快速访问/压缩为 ZIP/解压缩全部/复制路径/属性，并自动前置常用第三方应用扩展；「显示更多选项」在 GPUI 内完整渲染全部 Windows <code>IContextMenu</code> 扩展、真实图标与级联子菜单。</td>
+<td width="50%" valign="top"><b>全自绘双层 Windows 11 Fluent 右键菜单与 `.lnk` 直达</b><br>覆盖文件/目录、目录空白、「此电脑」（含映射/断开网络驱动器）与各磁盘右键菜单；一层菜单 0ms 瞬开并自动前置高频第三方扩展，「显示更多选项」在 GPUI 内完整渲染全部 Windows <code>IContextMenu</code> 扩展（BitLocker、7-Zip、Defender、Git、格式化等）与级联子菜单；点击文件夹 <code>.lnk</code> 快捷方式直接在应用内跳转，不再误拉起系统 <code>explorer.exe</code>。</td>
 <td width="50%" valign="top"><b>超越 Everything + 融合 Flow Launcher 的四层极速搜索</b><br>内置纯 Rust <b>四层自动级联引擎</b>（无需管理员权限、无需安装第三方软件）：① NTFS <code>$MFT</code> + USN 增量；② 可选 Everything IPC 零提权直连；③ <b>内置扁平内存池 + 3-Gram 倒排索引</b>（单盘 ≤25 万常用项、仅占约 10 MB 磁盘且优先存放非 C 盘固定卷隐藏缓存目录，热搜 <b>&lt; 1 ms</b>，首次冷搜自动建索引并带友好实时提示）；④ 2–4 线程低优先级零分配优先扫描（首条 <b>4 ms</b> 直推）。附带独立可折叠<b>高阶查询面板</b>（<kbd>Ctrl+Shift+F</kbd>/<kbd>Ctrl+K</kbd>）：范围切换（当前目录/当前磁盘/全部磁盘）、一键类型/大小/时间标签、完整 Everything 语法（<code>ext:rs;md</code>、<code>!排除</code>、<code>a|b</code>、<code>size:1mb..50mb</code>、<code>dm:today</code>、<code>path:</code>、<code>regex:</code>）、Flow Launcher 智能模糊首字母排序、结果内联所在路径与 <kbd>Ctrl+Enter</kbd> 直达目录。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>完整导航、全虚拟化多视图与原生预览窗格</b><br>一体化多标签页与标签右键菜单、原生可鼠标拖选编辑的地址栏（支持 <code>%ENV%</code> / <code>~</code> / <code>file:///</code>、直开网址 <code>https://</code> / <code>www.*</code>、<code>shell:</code> / <code>ms-settings:</code>、<code>cmd</code>/<code>wt</code>/<code>pwsh</code>/<code>control</code>/<code>*.msc</code> 与直接打开文件路径）、可展开多级侧边栏树（主文件夹/图库/OneDrive/快速访问/此电脑/网络/Linux WSL）、全部 8 种全虚拟化视图、项目复选框、列宽与预览窗格拖拽持久化、硬件级图片/视频/PDF 缩略图预览（含适应/1:1/缩放）与纯 Rust Markdown 富文本渲染（<kbd>Alt+P</kbd>/<kbd>Alt+Shift+P</kbd>）、选中压缩包顶栏自动呈现「全部解压缩」。</td>
-<td width="50%" valign="top"><b>可替换 JSON 皮肤与 7 语外置词典</b><br>默认原生 Windows 11 <code>MicaAlt</code> 材质（不破坏远程桌面与录屏）并自动跟随浅/深色；将 JSON 皮肤放入 <code>%APPDATA%\rs-explorer\themes\</code> 即可热加载。全部界面文案外置为 7 种独立 JSON 多语言词典，自动跟随 Windows 系统显示语言。</td>
+<td width="50%" valign="top"><b>完整导航、高 DPI 8 视图与原生预览窗格</b><br>一体化多标签页、面包屑 <code>&gt;</code> 下拉子目录菜单、原生可拖选地址栏（支持 <code>%ENV%</code>/<code>~</code>/<code>file:///</code>、直开网址、<code>shell:</code>/<code>ms-settings:</code>、<code>cmd</code>/<code>wt</code>/<code>control</code> 与直接打开文件）、零轮询 <code>WM_DEVICECHANGE</code> U 盘热插拔侧边栏树、<code>SHIL_JUMBO</code> 128px 高清图标 8 种全虚拟化视图（真正纵向多列「列表」视图 + <kbd>Ctrl+滚轮</kbd> 缩放）、WinUI 3 表头全选/行悬停复选框、硬件缩略图预览与纯 Rust Markdown 渲染（<kbd>Alt+P</kbd>/<kbd>Alt+Shift+P</kbd>）。</td>
+<td width="50%" valign="top"><b>独立双栏设置/关于页、顶部快捷换肤与 7 语免重启切换</b><br>窗口控制按钮紧靠左侧一键切换皮肤与浅/深色主题；命令栏并列呈现「选项 ⌄」与独立「设置」（<kbd>Ctrl+,</kbd>）按钮，在全画幅双栏设置与关于页中集中管理 7 语即时切换、启动行为、文件与视图、非 C 盘索引缓存、快捷键速查、一键同步/唤起 Windows 原生文件夹选项及脱敏诊断信息复制。</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><b>原生文件操作与肌肉记忆</b><br>系统剪贴板 <code>CF_HDROP</code> 复制/剪切/粘贴互通、真实回收站与永久删除、5 项原生「新建」菜单（文件夹/快捷方式/BMP/文本文档/ZIP）且新建立即进入原地重命名、<kbd>F2</kbd> 智能仅选主文件名与 <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> 连续重命名、点空白处自动保存与清空还原默认名、鼠标拖选/双击选词/三击全选、确认制本地撤销/重做（<kbd>Ctrl+Z</kbd>/<kbd>Ctrl+Y</kbd>）。</td>
@@ -100,6 +100,7 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 | <kbd>Alt</kbd>+<kbd>Enter</kbd> | 打开 Windows 原生属性弹窗 |
 | <kbd>Alt</kbd>+<kbd>P</kbd> / <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | 切换预览窗格 / 切换详细信息窗格 |
 | <kbd>Ctrl</kbd>+<kbd>H</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | 切换隐藏文件显示 / 在当前目录打开终端 |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> / <kbd>Ctrl</kbd>+滚轮 | 打开独立「设置」标签页 / 平滑缩放图标视图模式 |
 
 ## 📚 文档
 

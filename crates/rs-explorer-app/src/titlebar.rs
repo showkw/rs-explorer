@@ -2,6 +2,7 @@ use gpui::{
     Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
     StatefulInteractiveElement, Styled, Window, WindowControlArea, div, img, prelude::*, px,
 };
+use rs_explorer_core::config::ThemePreference;
 use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
@@ -93,6 +94,12 @@ pub fn render_titlebar(
                                 .text_size(px(13.0))
                                 .text_color(theme.text_primary)
                                 .child(fluent_icons::TERMINAL)
+                                .into_any_element(),
+                            TabLocation::Settings => div()
+                                .font_family(icon_f.clone())
+                                .text_size(px(13.0))
+                                .text_color(theme.accent)
+                                .child(fluent_icons::SETTINGS)
                                 .into_any_element(),
                             TabLocation::Directory(_) => {
                                 if let Some(icon) = icon_opt {
@@ -235,11 +242,79 @@ pub fn render_titlebar(
                 .h_full()
                 .window_control_area(WindowControlArea::Drag),
         )
-        .child(
+        .child({
+            let theme_glyph = match app.config.theme {
+                ThemePreference::System => fluent_icons::THEME_AUTO,
+                ThemePreference::Light => fluent_icons::THEME_LIGHT,
+                ThemePreference::Dark => fluent_icons::THEME_DARK,
+            };
+            let skin_active = matches!(app.active_popover, Some(ActivePopover::SkinPicker));
             div()
                 .h_full()
                 .flex()
                 .items_stretch()
+                .child(
+                    div()
+                        .id("win-skin-btn")
+                        .w(px(36.0))
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .font_family(icon_font.clone())
+                        .text_size(px(13.0))
+                        .bg(if skin_active {
+                            theme.tab_hover_bg
+                        } else {
+                            ExplorerTheme::transparent()
+                        })
+                        .text_color(if skin_active {
+                            theme.accent
+                        } else {
+                            theme.text_secondary
+                        })
+                        .hover(|s| s.bg(theme.tab_hover_bg).text_color(theme.text_primary))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_popover(ActivePopover::SkinPicker, cx);
+                            }),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(|this, _, _, cx| {
+                                this.cycle_skin(cx);
+                            }),
+                        )
+                        .child(fluent_icons::PALETTE),
+                )
+                .child(
+                    div()
+                        .id("win-theme-btn")
+                        .w(px(36.0))
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .font_family(icon_font.clone())
+                        .text_size(px(13.0))
+                        .text_color(theme.text_secondary)
+                        .hover(|s| s.bg(theme.tab_hover_bg).text_color(theme.text_primary))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.cycle_theme(cx);
+                        }))
+                        .child(theme_glyph),
+                )
+                .child(
+                    div()
+                        .w(px(1.0))
+                        .h(px(16.0))
+                        .my_auto()
+                        .mx_0p5()
+                        .bg(theme.border_subtle),
+                )
                 .child(
                     div()
                         .id("win-min")
@@ -291,6 +366,6 @@ pub fn render_titlebar(
                         .window_control_area(WindowControlArea::Close)
                         .on_click(|_, window, _| window.remove_window())
                         .child(fluent_icons::CHROME_CLOSE),
-                ),
-        )
+                )
+        })
 }

@@ -342,9 +342,9 @@ pub(super) fn render_drives_grid(
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
                         this.selected_home_item = Some((target_ctx.clone(), true));
-                        this.open_path_context_menu(
+                        this.open_drive_context_menu(
                             target_ctx.clone(),
-                            true,
+                            false,
                             event.position,
                             window,
                             cx,

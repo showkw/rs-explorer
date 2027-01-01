@@ -51,8 +51,9 @@
 
 ## 3. 渲染、多语言、可替换皮肤与性能基线
 
-- **虚拟化列表、非通栏行命中区与 100% 异步图标管线**：详细信息视图采用 GPUI `uniform_list`，精确还原 Windows 11 原生左侧留白 + 4 列命中区 + 右侧空白右键区；支持全部 8 种视图模式与右侧预览/详细信息窗格；系统图标与本地化文件类型（`SHGFI_ICON | SHGFI_TYPENAME`）统一由独立 COM STA `IconWorker` 异步提取并带代际清理缓存为 BGRA `RenderImage`。
-- **全自绘双层 Windows 11 右键菜单与单真源几何（`menu_geom.rs`）**：第一层 Fluent 菜单 0ms 瞬开并前置高频第三方扩展；点击「显示更多选项」后在 GPUI 浮层内完整绘制所有 `IContextMenu` 项、真实图标与像素级对齐级联子菜单，强制保留上下安全边距避免触底裁切。
+- **虚拟化列表、高 DPI 图标管线与原生交互细节**：详细信息视图采用 GPUI `uniform_list`（拆分为 `file_list/{mod.rs, row.rs}`），提供原生 WinUI 3 表头全选/半选与行悬停独立复选框、非通栏 4 列命中区与 `Ctrl+X` 剪切半透明状态；`icon_grid.rs` 为「列表」视图实现真正的纵向多列流式布局（区别于横向「小图标」网格）并支持 `Ctrl+滚轮` 缩放；`IconWorker` 大图标采用 `SHGetImageList(SHIL_JUMBO)` 256→128 2×2 Alpha 加权降采样与 1px 透明防采样边界（彻底消除纹理边缘黑线）；`device_watch.rs` 以零轮询隐藏窗监听 `WM_DEVICECHANGE` 实现 U 盘与网络驱动器热插拔即时刷新；`shell_ext.rs` 在 COM STA 线程解析 `.lnk` 目标目录，点击文件夹快捷方式直接在 `rs-explorer` 内跳转而不拉起 `explorer.exe`。
+- **独立双栏设置/关于页、顶部并列菜单与标题栏快捷外观控制**：顶部标题栏窗口按钮紧靠左侧提供快捷皮肤选择与浅/深色切换按钮；命令栏并列呈现「排序 ⌄」「查看 ⌄」「选项 ⌄」（含唤起 Windows 原生文件夹选项）与右侧独立「设置」按钮（`Ctrl+,`），以 `TabLocation::Settings` 独立标签页承载参考 Argus 风格的双栏设置与关于页面，并支持免重启 7 语即时切换。
+- **全自绘双层 Windows 11 右键菜单与单真源几何（`menu_geom.rs`）**：覆盖普通文件/目录、目录空白处、「此电脑」（含映射/断开网络驱动器与 `::{20D04FE0-...}` 系统扩展）与各磁盘（含 BitLocker/Defender/7-Zip/格式化等完整 `IContextMenu`）；第一层 0ms 瞬开，「显示更多选项」在 GPUI 浮层内完整渲染所有真实图标与像素级对齐级联子菜单，强制保留上下安全边距避免触底裁切。
 - **原样继承用户原生 Windows 配置与痕迹 + 外置 7 语 JSON 词典**：只读查询 `HKCU\...\Explorer\Advanced`（含 `Hidden` 与 `ShowSuperHidden`）、Windows Shell `Quick Access`、`Recent`、OneDrive、WSL `Lxss` 注册表与 `desktop.ini` 本地化目录名；全部界面文案统一存放在 `crates/rs-explorer-core/locales/*.json`（7 种语言，经 `OnceLock` 零每帧分配加载），按 `GetUserDefaultUILanguage` / `RS_EXPLORER_LANG` 自动切换。
 - **键盘上下文隔离**：所有列表快捷键绑定于 `Explorer && !TextField`，保证搜索框、地址栏与原地重命名输入框完全不受列表快捷键劫持。
 - **四层极速搜索架构（Everything + Flow Launcher 融合，零 UAC 零外部依赖）**：

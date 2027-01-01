@@ -99,6 +99,86 @@ pub fn create_empty_zip(dir: &Path, base_stem: &str) -> Result<PathBuf, ShellErr
     create_new_file_with_bytes(dir, base_stem, "zip", &EMPTY_ZIP_EOCD)
 }
 
+/// Launch the native Windows "Folder Options" dialog (`rundll32.exe shell32.dll,Options_RunDLL 0`).
+pub fn open_folder_options() -> Result<(), ShellError> {
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("rundll32.exe");
+        cmd.arg("shell32.dll,Options_RunDLL")
+            .arg("0")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        cmd.spawn()
+            .map_err(|e| ShellError::Windows(format!("打开系统文件夹选项失败: {e}")))?;
+    }
+    Ok(())
+}
+
+/// Launch the native Windows "Map Network Drive" or "Disconnect Network Drive" dialog.
+pub fn open_network_drive_dialog(connect: bool) -> Result<(), ShellError> {
+    #[cfg(windows)]
+    {
+        let entry = if connect {
+            "shell32.dll,SHHelpShortcuts_RunDLL Connect"
+        } else {
+            "shell32.dll,SHHelpShortcuts_RunDLL Disconnect"
+        };
+        let mut cmd = Command::new("rundll32.exe");
+        for arg in entry.split(' ') {
+            cmd.arg(arg);
+        }
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        cmd.spawn()
+            .map_err(|e| ShellError::Windows(format!("打开网络驱动器向导失败: {e}")))?;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = connect;
+    }
+    Ok(())
+}
+
+/// Resolve a Windows `.lnk` shortcut's target path via COM `IShellLinkW` + `IPersistFile`.
+/// Runs on the dedicated COM STA thread so clicking a folder `.lnk` navigates directly inside
+/// `rs-explorer` instead of spawning native `explorer.exe`.
+#[cfg(windows)]
+#[must_use]
+pub fn resolve_shortcut_target(lnk_path: &Path) -> Option<PathBuf> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM};
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    use windows::core::{Interface, PCWSTR};
+
+    // SAFETY: Runs on COM STA thread; creates standard `ShellLink` COM object.
+    let link: IShellLinkW =
+        unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    let persist: IPersistFile = link.cast().ok()?;
+    let lnk_w = crate::ops::to_utf16_nul(lnk_path);
+    // SAFETY: `lnk_w` is NUL-terminated UTF-16; `STGM(0)` is `STGM_READ`.
+    unsafe { persist.Load(PCWSTR(lnk_w.as_ptr()), STGM(0)) }.ok()?;
+
+    let mut target_buf = [0u16; 1024];
+    // SAFETY: `target_buf` is writable UTF-16 buffer; `pfd = null_mut()` is explicitly permitted.
+    unsafe { link.GetPath(&mut target_buf, std::ptr::null_mut(), 0) }.ok()?;
+    let len = target_buf
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(target_buf.len());
+    if len == 0 {
+        return None;
+    }
+    let resolved = PathBuf::from(String::from_utf16_lossy(&target_buf[..len]));
+    (!resolved.as_os_str().is_empty()).then_some(resolved)
+}
+
+#[cfg(not(windows))]
+#[must_use]
+pub fn resolve_shortcut_target(_lnk_path: &Path) -> Option<PathBuf> {
+    None
+}
+
 /// Launch the native Windows "Create Shortcut" wizard rooted in `dir`.
 pub fn open_new_shortcut_wizard(dir: &Path) -> Result<(), ShellError> {
     #[cfg(windows)]
@@ -297,3 +377,25 @@ pub fn apply_embedded_window_icon(hwnd_raw: isize) {
 
 #[cfg(not(windows))]
 pub fn apply_embedded_window_icon(_hwnd_raw: isize) {}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use crate::worker_guard::ComStaGuard;
+    use tempfile::tempdir;
+
+    #[test]
+    fn resolves_folder_lnk_shortcut_target_to_directory() {
+        let _com = ComStaGuard::init();
+        let root = tempdir().expect("tempdir");
+        let sub = root.path().join("TargetFolder");
+        std::fs::create_dir(&sub).expect("mkdir");
+        let lnk = create_shortcut(&sub).expect("create lnk");
+        let resolved = resolve_shortcut_target(&lnk).expect("resolve lnk");
+        assert!(resolved.is_dir());
+        assert_eq!(
+            resolved.file_name().and_then(|n| n.to_str()),
+            Some("TargetFolder")
+        );
+    }
+}

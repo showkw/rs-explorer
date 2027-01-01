@@ -1,6 +1,8 @@
+mod buttons;
+
 use gpui::{
     Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, div, prelude::*, px,
+    StatefulInteractiveElement, Styled, div, prelude::*, px,
 };
 use rs_explorer_core::config::RightPaneMode;
 use rs_explorer_core::i18n::current_strings;
@@ -9,10 +11,12 @@ use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
 use crate::views::{ActivePopover, render_breadcrumbs};
 
+use self::buttons::{cmd_dropdown_btn, cmd_icon_only, divider, is_archive_ext, nav_icon_btn};
+
 /// Faithful Windows 11 23H2 dual-row top area:
 /// Row 1: Navigation buttons (with right-click history dropdown) + Breadcrumb Address Bar +
-///        Interactive Search Box (with live clear `×` & clickable `🔍` deep search trigger)
-/// Row 2: Full Native Command Bar (`New ⌄ | Cut Copy Paste Rename Share Delete | Sort ⌄ View ⌄ Filter ⌄ | ⋯` ... `Preview`)
+///        Interactive Search Box (with live clear `×`, filter panel & clickable `🔍` search)
+/// Row 2: Command Bar (`New ⌄ | Cut Copy Paste Rename Share Delete | Sort ⌄ View ⌄ Options ⌄` ... `Preview | Settings`)
 pub fn render_toolbar(
     app: &ExplorerApp,
     theme: &ExplorerTheme,
@@ -22,7 +26,7 @@ pub fn render_toolbar(
     let tab = app.workspace.active_tab();
     let is_virtual = tab.is_virtual();
     let is_home = tab.location.is_home();
-    let can_sort = !is_home;
+    let can_sort = !is_home && !tab.location.is_settings();
     let can_back = tab.can_go_back();
     let can_forward = tab.can_go_forward();
     let can_up = tab.can_go_up();
@@ -40,6 +44,7 @@ pub fn render_toolbar(
     };
     let has_search_text = !tab.filter_query.trim().is_empty() || tab.is_deep_search();
     let preview_active = app.config.right_pane == RightPaneMode::Preview;
+    let settings_active = tab.location.is_settings();
     let location = tab.location.clone();
     let drives = app.drives.clone();
     let radius = px(theme.corner_radius);
@@ -268,7 +273,7 @@ pub fn render_toolbar(
                         ),
                 ),
         )
-        // Row 2: Native Windows 11 Command Bar matching all stock groups & right Preview button
+        // Row 2: Command Bar with promoted side-by-side Options dropdown & independent Settings button
         .child(
             div()
                 .h(px(44.0))
@@ -366,12 +371,52 @@ pub fn render_toolbar(
                             fluent_icons::VIEW_LIST,
                             s.cmd_view,
                             &icon_font,
-                            true,
+                            !settings_active,
                             theme,
                             cx.listener(|this, _, _, cx| {
                                 this.toggle_popover(ActivePopover::View, cx);
                             }),
                         ))
+                        .child(
+                            div()
+                                .id("cmd-options-menu")
+                                .h(px(30.0))
+                                .px_2()
+                                .rounded(px(5.0))
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .text_xs()
+                                .text_color(theme.text_primary)
+                                .cursor_pointer()
+                                .hover(|st| st.bg(theme.row_hover_bg))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                                        let x: f32 = ev.position.x.into();
+                                        this.toggle_popover(
+                                            ActivePopover::Overflow {
+                                                x: (x - 24.0).max(240.0),
+                                            },
+                                            cx,
+                                        );
+                                    }),
+                                )
+                                .child(
+                                    div()
+                                        .font_family(icon_font.clone())
+                                        .text_size(px(13.0))
+                                        .child(fluent_icons::SLIDERS),
+                                )
+                                .child(s.cmd_options.to_string())
+                                .child(
+                                    div()
+                                        .font_family(icon_font.clone())
+                                        .text_size(px(8.0))
+                                        .text_color(theme.text_muted)
+                                        .child(fluent_icons::CHEVRON_DOWN),
+                                ),
+                        )
                         .when(is_home, |el| {
                             el.child(cmd_dropdown_btn(
                                 "cmd-filter",
@@ -385,10 +430,9 @@ pub fn render_toolbar(
                                 }),
                             ))
                         })
-                        .child(divider(theme))
                         .when_some(selected_archive, |el, archive_path| {
                             let ext_font = icon_font.clone();
-                            el.child(
+                            el.child(divider(theme)).child(
                                 div()
                                     .id("cmd-extract-all")
                                     .h(px(30.0))
@@ -413,171 +457,82 @@ pub fn render_toolbar(
                                     )
                                     .child(s.ctx_extract_all),
                             )
-                        })
-                        .child(cmd_icon_only(
-                            "cmd-overflow",
-                            fluent_icons::MORE,
-                            &icon_font,
-                            true,
-                            theme,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_popover(ActivePopover::Overflow, cx);
-                            }),
-                        )),
+                        }),
                 )
                 .child(
                     div()
-                        .id("cmd-preview-toggle")
-                        .h(px(30.0))
-                        .px_2p5()
-                        .rounded(px(5.0))
                         .flex()
                         .items_center()
-                        .gap_1p5()
-                        .cursor_pointer()
-                        .text_xs()
-                        .bg(if preview_active {
-                            theme.row_selected_bg
-                        } else {
-                            ExplorerTheme::transparent()
-                        })
-                        .text_color(theme.text_primary)
-                        .hover(|st| st.bg(theme.row_hover_bg))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_preview_pane(cx);
-                        }))
+                        .gap_1()
                         .child(
                             div()
-                                .font_family(icon_font)
-                                .text_size(px(13.0))
-                                .text_color(if preview_active {
-                                    theme.accent
+                                .id("cmd-preview-toggle")
+                                .h(px(30.0))
+                                .px_2p5()
+                                .rounded(px(5.0))
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .cursor_pointer()
+                                .text_xs()
+                                .bg(if preview_active && !settings_active {
+                                    theme.row_selected_bg
                                 } else {
-                                    theme.text_secondary
+                                    ExplorerTheme::transparent()
                                 })
-                                .child(fluent_icons::PREVIEW_PANE),
+                                .text_color(theme.text_primary)
+                                .hover(|st| st.bg(theme.row_hover_bg))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toggle_preview_pane(cx);
+                                }))
+                                .child(
+                                    div()
+                                        .font_family(icon_font.clone())
+                                        .text_size(px(13.0))
+                                        .text_color(if preview_active && !settings_active {
+                                            theme.accent
+                                        } else {
+                                            theme.text_secondary
+                                        })
+                                        .child(fluent_icons::PREVIEW_PANE),
+                                )
+                                .child(s.cmd_preview_short),
                         )
-                        .child(s.cmd_preview_short),
+                        .child(divider(theme))
+                        .child(
+                            div()
+                                .id("cmd-settings-btn")
+                                .h(px(30.0))
+                                .px_2p5()
+                                .rounded(px(5.0))
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .cursor_pointer()
+                                .text_xs()
+                                .bg(if settings_active {
+                                    theme.row_selected_bg
+                                } else {
+                                    ExplorerTheme::transparent()
+                                })
+                                .text_color(theme.text_primary)
+                                .hover(|st| st.bg(theme.row_hover_bg))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_settings_tab(window, cx);
+                                }))
+                                .child(
+                                    div()
+                                        .font_family(icon_font)
+                                        .text_size(px(13.0))
+                                        .text_color(if settings_active {
+                                            theme.accent
+                                        } else {
+                                            theme.text_secondary
+                                        })
+                                        .child(fluent_icons::SETTINGS),
+                                )
+                                .child(s.cmd_settings),
+                        ),
                 ),
         )
-}
-
-fn is_archive_ext(ext: &str) -> bool {
-    matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "zst"
-    )
-}
-
-fn nav_icon_btn(
-    id: &'static str,
-    glyph: &'static str,
-    icon_font: &SharedString,
-    enabled: bool,
-    theme: &ExplorerTheme,
-    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .w(px(32.0))
-        .h(px(32.0))
-        .rounded(px(5.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .font_family(icon_font.clone())
-        .text_size(px(13.0))
-        .text_color(if enabled {
-            theme.text_primary
-        } else {
-            theme.text_muted
-        })
-        .opacity(if enabled { 1.0 } else { 0.45 })
-        .when(enabled, |el| {
-            el.cursor_pointer()
-                .hover(|s| s.bg(theme.row_hover_bg))
-                .on_click(on_click)
-        })
-        .child(glyph)
-}
-
-fn cmd_icon_only(
-    id: &'static str,
-    glyph: &'static str,
-    icon_font: &SharedString,
-    enabled: bool,
-    theme: &ExplorerTheme,
-    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .w(px(32.0))
-        .h(px(30.0))
-        .rounded(px(5.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .font_family(icon_font.clone())
-        .text_size(px(14.0))
-        .text_color(if enabled {
-            theme.text_primary
-        } else {
-            theme.text_muted
-        })
-        .opacity(if enabled { 1.0 } else { 0.42 })
-        .when(enabled, |el| {
-            el.cursor_pointer()
-                .hover(|s| s.bg(theme.row_hover_bg))
-                .on_click(on_click)
-        })
-        .child(glyph)
-}
-
-fn cmd_dropdown_btn(
-    id: &'static str,
-    glyph: &'static str,
-    label: &str,
-    icon_font: &SharedString,
-    enabled: bool,
-    theme: &ExplorerTheme,
-    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .h(px(30.0))
-        .px_2()
-        .rounded(px(5.0))
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .text_xs()
-        .text_color(if enabled {
-            theme.text_primary
-        } else {
-            theme.text_muted
-        })
-        .opacity(if enabled { 1.0 } else { 0.45 })
-        .when(enabled, |el| {
-            el.cursor_pointer()
-                .hover(|s| s.bg(theme.row_hover_bg))
-                .on_click(on_click)
-        })
-        .child(
-            div()
-                .font_family(icon_font.clone())
-                .text_size(px(13.0))
-                .child(glyph),
-        )
-        .child(label.to_string())
-        .child(
-            div()
-                .font_family(icon_font.clone())
-                .text_size(px(8.0))
-                .text_color(theme.text_muted)
-                .child(fluent_icons::CHEVRON_DOWN),
-        )
-}
-
-fn divider(theme: &ExplorerTheme) -> impl IntoElement {
-    div().w(px(1.0)).h(px(18.0)).mx_1().bg(theme.border_subtle)
 }

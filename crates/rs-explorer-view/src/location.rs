@@ -15,6 +15,8 @@ pub enum TabLocation {
     Network,
     /// Windows 11 Linux ("Linux") showing installed WSL distributions (`\\wsl.localhost\<distro>`).
     Linux,
+    /// Independent Argus-style Settings & About tab (`rs-explorer` preferences & diagnostics).
+    Settings,
     /// Standard filesystem directory.
     Directory(PathBuf),
 }
@@ -36,10 +38,15 @@ impl TabLocation {
     }
 
     #[must_use]
+    pub const fn is_settings(&self) -> bool {
+        matches!(self, Self::Settings)
+    }
+
+    #[must_use]
     pub fn directory_path(&self) -> Option<&Path> {
         match self {
             Self::Directory(path) => Some(path.as_path()),
-            Self::Home | Self::ThisPc | Self::Network | Self::Linux => None,
+            Self::Home | Self::ThisPc | Self::Network | Self::Linux | Self::Settings => None,
         }
     }
 
@@ -58,6 +65,7 @@ impl TabLocation {
             Self::ThisPc => s.this_pc.to_string(),
             Self::Network => s.network.to_string(),
             Self::Linux => s.linux_wsl.to_string(),
+            Self::Settings => s.cmd_settings.to_string(),
             Self::Directory(path) => {
                 if let Some(name) = path.file_name() {
                     let text = name.to_string_lossy();
@@ -75,7 +83,7 @@ impl TabLocation {
     pub fn parent_location(&self) -> Option<Self> {
         match self {
             Self::Home => None,
-            Self::ThisPc | Self::Network | Self::Linux => Some(Self::Home),
+            Self::ThisPc | Self::Network | Self::Linux | Self::Settings => Some(Self::Home),
             Self::Directory(path) => match parent_directory(path) {
                 Some(parent) => Some(Self::Directory(parent)),
                 None => Some(Self::ThisPc),

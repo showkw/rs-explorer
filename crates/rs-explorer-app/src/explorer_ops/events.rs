@@ -225,6 +225,9 @@ impl ExplorerApp {
                                 self.toast_message = Some((message, false));
                                 self.loader.request_sidebar_refresh();
                             }
+                            ShellEvent::NavigateToDir { path } => {
+                                self.pending_nav_dir = Some(path);
+                            }
                             ShellEvent::ContextMenuReady { session_id, items } => {
                                 if let Some(ref mut menu) = self.context_menu
                                     && menu.session_id == session_id

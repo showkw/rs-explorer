@@ -7,6 +7,7 @@ mod file_list;
 mod icon_cache;
 mod input;
 mod search_ui;
+mod settings_ui;
 mod sidebar;
 mod statusbar;
 mod theme;
@@ -22,6 +23,7 @@ use gpui::{
 };
 use gpui_platform::application;
 use rs_explorer_core::config::{default_config_path, load_or_inherit_config_from};
+use rs_explorer_core::i18n::{UiLocale, set_runtime_locale};
 use rs_explorer_core::skin::{BackdropKind, default_themes_dir, load_all_skins};
 
 use crate::actions::bind_keys;
@@ -33,6 +35,9 @@ fn main() {
     let initial_path = std::env::args_os().nth(1).map(PathBuf::from);
     let config_path = default_config_path();
     let config = load_or_inherit_config_from(&config_path);
+    if let Some(ref lang_tag) = config.language {
+        set_runtime_locale(Some(UiLocale::from_tag(lang_tag)));
+    }
     let themes_dir = default_themes_dir();
     let skins = load_all_skins(&themes_dir);
     let backdrop = skins

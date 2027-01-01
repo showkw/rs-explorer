@@ -1,4 +1,7 @@
-use gpui::{Hsla, SharedString, WindowAppearance, hsla, rgba};
+use gpui::{
+    AnyElement, Hsla, IntoElement, ParentElement, SharedString, Styled, WindowAppearance, div,
+    hsla, px, rgba,
+};
 use rs_explorer_core::config::ThemePreference;
 use rs_explorer_core::skin::{SkinPalette, ThemeSkin, parse_hex_rgba};
 
@@ -14,7 +17,6 @@ pub mod fluent_icons {
     pub const ADD: &str = "\u{E710}";
     pub const ADD_CIRCLE: &str = "\u{ECC8}";
     pub const CLOSE: &str = "\u{E711}";
-    pub const MORE: &str = "\u{E712}";
     pub const PIN: &str = "\u{E718}";
     /// Solid 45-degree filled thumbtack matching Windows 11 Quick Access pinned indicator.
     pub const PIN_SOLID: &str = "\u{E840}";
@@ -22,12 +24,17 @@ pub mod fluent_icons {
     pub const FILTER: &str = "\u{E71C}";
     pub const PREVIEW_PANE: &str = "\u{E89F}";
     pub const VIEW_LIST: &str = "\u{E8FD}";
+    pub const VIEW_GRID_XL: &str = "\u{E8A9}";
+    pub const VIEW_GRID_LG: &str = "\u{F0E2}";
+    pub const VIEW_GRID_MD: &str = "\u{E80A}";
+    pub const VIEW_TILES: &str = "\u{ECA5}";
+    pub const VIEW_CONTENT: &str = "\u{E8A1}";
     pub const STAR: &str = "\u{E734}";
     pub const STAR_FILL: &str = "\u{E735}";
     pub const PEOPLE: &str = "\u{E716}";
     pub const CHECKMARK: &str = "\u{E73E}";
-    pub const CHECKBOX: &str = "\u{E73A}";
-    pub const CHECKBOX_CHECKED: &str = "\u{E73B}";
+    pub const CHECKBOX: &str = "\u{E739}";
+    pub const CHECKBOX_CHECKED: &str = "\u{E73A}";
     pub const LINK_COPY: &str = "\u{E71B}";
     pub const SORT: &str = "\u{E8CB}";
     pub const OPEN_NEW_TAB: &str = "\u{E8A7}";
@@ -46,7 +53,16 @@ pub mod fluent_icons {
     pub const TERMINAL: &str = "\u{E756}";
     pub const EYE: &str = "\u{E890}";
     pub const PALETTE: &str = "\u{E790}";
+    pub const THEME_LIGHT: &str = "\u{E706}";
     pub const THEME_DARK: &str = "\u{E708}";
+    pub const THEME_AUTO: &str = "\u{E793}";
+    pub const SETTINGS: &str = "\u{E713}";
+    pub const SLIDERS: &str = "\u{E9E9}";
+    pub const KEYBOARD: &str = "\u{E765}";
+    pub const DATABASE: &str = "\u{E74E}";
+    pub const RESET: &str = "\u{E777}";
+    pub const SHIELD: &str = "\u{E72E}";
+    pub const BOOK: &str = "\u{E82D}";
     pub const FOLDER: &str = "\u{E8B7}";
     pub const DESKTOP: &str = "\u{E7F4}";
     pub const DOWNLOAD: &str = "\u{E896}";
@@ -157,5 +173,36 @@ impl ExplorerTheme {
     #[must_use]
     pub fn transparent() -> Hsla {
         hsla(0.0, 0.0, 0.0, 0.0)
+    }
+}
+
+/// Native Windows 11 WinUI 3 checkbox box visual (unchecked empty square, accent-filled white
+/// checkmark when selected, or accent-filled horizontal bar for partial header selection).
+pub fn win11_checkbox_box(checked: bool, indeterminate: bool, theme: &ExplorerTheme) -> AnyElement {
+    let active = checked || indeterminate;
+    let white: Hsla = rgba(0xFFFF_FFFF).into();
+    let base = div()
+        .w(px(15.0))
+        .h(px(15.0))
+        .flex_none()
+        .rounded(px(3.5))
+        .border_1()
+        .border_color(if active { theme.accent } else { theme.border })
+        .bg(if active { theme.accent } else { theme.input_bg })
+        .flex()
+        .items_center()
+        .justify_center();
+
+    if checked {
+        base.font_family(theme.icon_font.clone())
+            .text_size(px(9.5))
+            .text_color(white)
+            .child(fluent_icons::CHECKMARK)
+            .into_any_element()
+    } else if indeterminate {
+        base.child(div().w(px(7.0)).h(px(1.5)).rounded(px(1.0)).bg(white))
+            .into_any_element()
+    } else {
+        base.into_any_element()
     }
 }

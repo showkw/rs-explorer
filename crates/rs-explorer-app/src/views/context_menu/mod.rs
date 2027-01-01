@@ -1,3 +1,4 @@
+mod special;
 mod widgets;
 
 use std::path::PathBuf;
@@ -10,6 +11,7 @@ use gpui::{
 };
 use rs_explorer_core::i18n::current_strings;
 
+use self::special::{build_drive_rows, build_this_pc_rows};
 use self::widgets::{
     QUICK_BAR_H, build_background_rows, menu_divider, menu_row, menu_row_with_opt_icon,
     render_quick_bar,
@@ -36,6 +38,15 @@ pub enum ContextMenuTarget {
     },
     Background {
         dir: PathBuf,
+    },
+    ThisPc {
+        expanded: bool,
+    },
+    Drive {
+        root: PathBuf,
+        expanded: bool,
+        pinned: bool,
+        in_sidebar: bool,
     },
 }
 
@@ -75,10 +86,17 @@ pub fn render_context_menu(
         .map(|items| select_promoted_layer1_items(items, is_background))
         .unwrap_or_default();
 
-    let mut content_h = QUICK_BAR_H + EXT_SEP_H;
+    let has_quick_bar = !matches!(state.target, ContextMenuTarget::ThisPc { .. });
+    let mut content_h = if has_quick_bar {
+        QUICK_BAR_H + EXT_SEP_H
+    } else {
+        0.0
+    };
     let mut rows: Vec<gpui::AnyElement> = Vec::with_capacity(20);
-    rows.push(render_quick_bar(&state.target, &icon_font, theme, cx).into_any_element());
-    rows.push(menu_divider(theme).into_any_element());
+    if has_quick_bar {
+        rows.push(render_quick_bar(&state.target, &icon_font, theme, cx).into_any_element());
+        rows.push(menu_divider(theme).into_any_element());
+    }
 
     match &state.target {
         ContextMenuTarget::Entries {
@@ -324,6 +342,30 @@ pub fn render_context_menu(
         ContextMenuTarget::Background { dir } => {
             rows.extend(build_background_rows(dir, &icon_font, theme, cx));
             content_h += EXT_ROW_H * 6.0;
+        }
+        ContextMenuTarget::ThisPc { expanded } => {
+            let (built, h) = build_this_pc_rows(*expanded, &icon_font, theme, cx);
+            rows.extend(built);
+            content_h += h;
+        }
+        ContextMenuTarget::Drive {
+            root,
+            expanded,
+            pinned,
+            in_sidebar,
+        } => {
+            let (built, h) = build_drive_rows(
+                root,
+                *expanded,
+                *pinned,
+                *in_sidebar,
+                state.primary_icon.clone(),
+                &icon_font,
+                theme,
+                cx,
+            );
+            rows.extend(built);
+            content_h += h;
         }
     }
 

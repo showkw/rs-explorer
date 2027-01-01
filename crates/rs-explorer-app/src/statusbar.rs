@@ -24,22 +24,27 @@ pub fn render_statusbar(
     let is_details = view_mode == ViewMode::Details;
     let icon_font = theme.icon_font.clone();
 
-    let total_count = match tab.location {
-        TabLocation::Home => {
-            app.quick_access.iter().filter(|q| q.id != "home").count()
-                + app.recent_files.len()
-                + app.drives.len()
-        }
-        TabLocation::ThisPc => app.drives.len(),
-        TabLocation::Network => app
-            .drives
-            .iter()
-            .filter(|d| d.drive_kind == rs_explorer_core::entry::DriveKind::Network)
-            .count(),
-        TabLocation::Linux => app.wsl_distros.len(),
-        TabLocation::Directory(_) => summary.total_items,
+    let count_text = if tab.location.is_settings() {
+        format!("rs-explorer v{}", env!("CARGO_PKG_VERSION"))
+    } else {
+        let total_count = match tab.location {
+            TabLocation::Home => {
+                app.quick_access.iter().filter(|q| q.id != "home").count()
+                    + app.recent_files.len()
+                    + app.drives.len()
+            }
+            TabLocation::ThisPc => app.drives.len(),
+            TabLocation::Network => app
+                .drives
+                .iter()
+                .filter(|d| d.drive_kind == rs_explorer_core::entry::DriveKind::Network)
+                .count(),
+            TabLocation::Linux => app.wsl_distros.len(),
+            TabLocation::Settings => 0,
+            TabLocation::Directory(_) => summary.total_items,
+        };
+        s.items_count(total_count)
     };
-    let count_text = s.items_count(total_count);
 
     let selection_text = if !tab.is_virtual() && summary.selected_count > 0 {
         let sz = (summary.selected_bytes > 0).then(|| format_size(summary.selected_bytes));
