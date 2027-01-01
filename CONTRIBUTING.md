@@ -23,8 +23,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-## 4. Pull Request 流程
+## 4. Pull Request 零信任安全审查策略（重要）
 
-1. 从 `master` 分支切出特性分支（如 `feat/icon-cache` 或 `fix/rename-ext`）。
-2. 确保所有 CI 检查通过，并在 PR 描述中附带变更说明与测试/性能实测结果。
-3. 涉及性能优化的 PR 请附带 `bench-probe` 优化前后的对比数据。
+鉴于当前开源软件供应链投毒事件频发，而 `rs-explorer` 直接访问用户本地全盘文件，本项目对外部 PR 采取**极度审慎的零信任政策**：
+
+1. **先 Issue、后 PR**：提交非拼写类 PR 前必须先创建 Issue 讨论设计；未经讨论的大型突击 PR 可能被直接关闭。必要时维护者有权随时暂停接收外部 PR，仅保留 Issue 渠道。
+2. **禁止随意新增依赖**：严禁在 PR 中擅自引入新的第三方 crate（尤其是 proc-macro、含 `build.rs` 的包或非官方 `crates.io` 源）。
+3. **高危区域强人工逐行审计**：凡触及 `build.rs`、`unsafe` 代码、Win32 Shell/注册表/网络调用、`.github/workflows/` 或依赖锁文件（`Cargo.lock`）的变更均按高危审查处理，**永不自动合并**。
+4. **合规与质量门禁**：从 `master` 切出分支，确保 CI 全部通过（含格式化、Clippy 零警告、单元测试、单文件 ≤600 行、Trojan Source 隐形字符扫描与依赖源校验），并在 PR 描述中附带测试及 `bench-probe` 实测数据。

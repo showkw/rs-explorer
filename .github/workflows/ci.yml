@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [master]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -15,7 +18,7 @@ env:
 
 jobs:
   hygiene-and-fmt:
-    name: Format & Repo Hygiene
+    name: Format, Hygiene & Supply-Chain Guard
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +27,7 @@ jobs:
           components: rustfmt
       - name: Check rustfmt
         run: cargo fmt --all -- --check
-      - name: Enforce AGENTS.md file size (<=600 lines) & dir density (<=10 files)
+      - name: Enforce file size (<=600 lines), dir density (<=10 files) & anti-poisoning checks
         shell: pwsh
         run: |
           $failed = $false
@@ -42,6 +45,29 @@ jobs:
               $failed = $true
             }
           }
+
+          # Trojan Source guard: reject invisible bidirectional Unicode control characters.
+          $bidiPattern = '[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]'
+          Get-ChildItem -Path crates, tools, .github, .cargo -Recurse -File | Where-Object {
+            $_.Extension -in '.rs', '.toml', '.yml', '.yaml', '.json', '.ps1', '.sh'
+          } | ForEach-Object {
+            $text = Get-Content -Raw -Encoding UTF8 $_.FullName
+            if ($text -match $bidiPattern) {
+              Write-Error "Trojan Source hidden bidi Unicode detected in: $($_.FullName)"
+              $failed = $true
+            }
+          }
+
+          # Supply-chain guard: every external source in Cargo.lock must come from official crates.io.
+          $badSources = Select-String -Path Cargo.lock -Pattern '^source = ' | Where-Object {
+            $_.Line -ne 'source = "registry+https://github.com/rust-lang/crates.io-index"'
+          }
+          if ($badSources) {
+            Write-Error "Unauthorized non-crates.io dependency source detected in Cargo.lock:"
+            $badSources | ForEach-Object { Write-Error $_.Line }
+            $failed = $true
+          }
+
           if ($failed) { exit 1 }
 
   fast-core-tests:

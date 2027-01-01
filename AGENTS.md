@@ -78,8 +78,12 @@ cargo build --profile quick -p rs-explorer-app
 cargo run --release -p bench-probe -- --dir C:\Windows\System32
 ```
 
-## 6. 分支、提交与 PR 规范
+## 6. 分支、提交与零信任 PR 防投毒规范
 
-- 主分支为 `master`；功能开发与缺陷修复请从 `master` 切出独立分支（如 `feat/...`、`fix/...`、`perf/...`）。
+- 主分支为 `master`；维护者开发与修复请从 `master` 切出独立分支（如 `feat/...`、`fix/...`、`perf/...`）。
 - 仅提交本任务相关改动，不得把日志、临时文件或个人本地配置纳入版本控制。
-- PR 提交前必须通过 `fmt`、`clippy -D warnings` 与 `cargo test --workspace`；涉及核心状态机逻辑必须补充对应单元测试。
+- **零信任 PR 与防供应链投毒铁律**：
+  - `rs-explorer` 属于高信任桌面基础软件，对外部 PR 实行**极度审慎的零信任逐行审查**；**严禁自动合并任何外部 PR（包括依赖机器人 PR）**，必要时维护者可直接暂停/关闭外部 PR 通道，仅接收经核实的 Issue 反馈。
+  - **高危改动强审清单**：任何涉及 `Cargo.toml` / `Cargo.lock` 新增或换源、`build.rs`、proc-macro、`unsafe` 块、Win32 注册表/进程/网络调用、`.github/workflows/` 的 PR 必须逐行人工审计；无强必要严禁引入新的第三方依赖。
+  - **防投毒自动化门禁**：CI 强制最小权限（`permissions: contents: read`），严禁使用 `pull_request_target`，并自动拦截 Trojan Source 隐形双向 Unicode 字符及非 `crates.io` 的未授权 `Cargo.lock` 来源。
+- PR 合并前必须通过 `fmt`、`clippy -D warnings`、`cargo test --workspace`、文档/代码/测试同步核验及 Codex 评审；涉及核心状态机逻辑必须补充对应单元测试。
