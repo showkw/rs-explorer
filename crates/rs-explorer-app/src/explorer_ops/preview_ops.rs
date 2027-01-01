@@ -1,10 +1,18 @@
+use std::io::Read;
 use std::path::Path;
 
 const MAX_PREVIEW_BYTES: u64 = 64 * 1024;
+const MAX_IMAGE_HDR_BYTES: u64 = 64 * 1024;
 
 pub(crate) enum PreviewPayload {
-    Image(rs_explorer_shell::IconPixels),
-    Text { text: String, is_markdown: bool },
+    Image {
+        pixels: rs_explorer_shell::IconPixels,
+        source_dimensions: Option<(u32, u32)>,
+    },
+    Text {
+        text: String,
+        is_markdown: bool,
+    },
     Unsupported,
 }
 
@@ -43,20 +51,116 @@ pub(crate) fn load_preview_payload(path: &Path, text_enabled: bool) -> PreviewPa
     );
 
     if is_visual && let Some(pixels) = rs_explorer_shell::extract_file_thumbnail(path, 1024) {
-        return PreviewPayload::Image(pixels);
+        let source_dimensions = read_image_dimensions(path);
+        return PreviewPayload::Image {
+            pixels,
+            source_dimensions,
+        };
     }
     if text_enabled && let Some(text) = read_text_preview(path) {
         let is_markdown = matches!(ext.as_str(), "md" | "markdown" | "mdx");
         return PreviewPayload::Text { text, is_markdown };
     }
     if !is_visual && let Some(pixels) = rs_explorer_shell::extract_file_thumbnail(path, 1024) {
-        return PreviewPayload::Image(pixels);
+        let source_dimensions = read_image_dimensions(path);
+        return PreviewPayload::Image {
+            pixels,
+            source_dimensions,
+        };
     }
     PreviewPayload::Unsupported
 }
 
+/// Zero-dependency header-only pixel dimension reader for PNG, GIF, BMP, WebP, and JPEG.
+pub(crate) fn read_image_dimensions(path: &Path) -> Option<(u32, u32)> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut buf = Vec::with_capacity(4096);
+    file.take(MAX_IMAGE_HDR_BYTES).read_to_end(&mut buf).ok()?;
+    parse_image_dimensions(&buf)
+}
+
+pub(crate) fn parse_image_dimensions(b: &[u8]) -> Option<(u32, u32)> {
+    // PNG: 8-byte signature + IHDR chunk (width at 16..20, height at 20..24, big-endian)
+    if b.len() >= 24 && &b[0..8] == b"\x89PNG\r\n\x1a\n" && &b[12..16] == b"IHDR" {
+        let w = u32::from_be_bytes([b[16], b[17], b[18], b[19]]);
+        let h = u32::from_be_bytes([b[20], b[21], b[22], b[23]]);
+        return (w > 0 && h > 0).then_some((w, h));
+    }
+    // GIF87a / GIF89a: little-endian u16 width/height at 6..10
+    if b.len() >= 10 && (&b[0..6] == b"GIF87a" || &b[0..6] == b"GIF89a") {
+        let w = u32::from(u16::from_le_bytes([b[6], b[7]]));
+        let h = u32::from(u16::from_le_bytes([b[8], b[9]]));
+        return (w > 0 && h > 0).then_some((w, h));
+    }
+    // BMP: BITMAPINFOHEADER i32 width/height at 18..26
+    if b.len() >= 26 && &b[0..2] == b"BM" {
+        let w = i32::from_le_bytes([b[18], b[19], b[20], b[21]]).unsigned_abs();
+        let h = i32::from_le_bytes([b[22], b[23], b[24], b[25]]).unsigned_abs();
+        return (w > 0 && h > 0).then_some((w, h));
+    }
+    // WebP: RIFF....WEBP + VP8X / VP8L / VP8
+    if b.len() >= 30 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        if &b[12..16] == b"VP8X" {
+            let w = 1 + u32::from_le_bytes([b[24], b[25], b[26], 0]);
+            let h = 1 + u32::from_le_bytes([b[27], b[28], b[29], 0]);
+            return Some((w, h));
+        }
+        if &b[12..16] == b"VP8L" && b[20] == 0x2F {
+            let bits = u32::from_le_bytes([b[21], b[22], b[23], b[24]]);
+            let w = (bits & 0x3FFF) + 1;
+            let h = ((bits >> 14) & 0x3FFF) + 1;
+            return Some((w, h));
+        }
+        if &b[12..16] == b"VP8 " && b[23..26] == [0x9D, 0x01, 0x2A] {
+            let w = u32::from(u16::from_le_bytes([b[26], b[27]]) & 0x3FFF);
+            let h = u32::from(u16::from_le_bytes([b[28], b[29]]) & 0x3FFF);
+            return (w > 0 && h > 0).then_some((w, h));
+        }
+    }
+    // JPEG: scan SOF0..SOF3 / SOF5..SOF7 / SOF9..SOF11 / SOF13..SOF15 segments
+    if b.len() >= 4 && b[0] == 0xFF && b[1] == 0xD8 {
+        let mut i = 2usize;
+        while i + 4 <= b.len() {
+            while i < b.len() && b[i] != 0xFF {
+                i += 1;
+            }
+            while i < b.len() && b[i] == 0xFF {
+                i += 1;
+            }
+            if i >= b.len() {
+                break;
+            }
+            let marker = b[i];
+            i += 1;
+            if marker == 0xD9 || marker == 0xDA {
+                break;
+            }
+            if matches!(marker, 0x01 | 0xD0..=0xD8) {
+                continue;
+            }
+            if i + 2 > b.len() {
+                break;
+            }
+            let seg_len = usize::from(u16::from_be_bytes([b[i], b[i + 1]]));
+            if seg_len < 2 || i + seg_len > b.len() {
+                break;
+            }
+            if matches!(
+                marker,
+                0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF
+            ) && seg_len >= 7
+            {
+                let h = u32::from(u16::from_be_bytes([b[i + 3], b[i + 4]]));
+                let w = u32::from(u16::from_be_bytes([b[i + 5], b[i + 6]]));
+                return (w > 0 && h > 0).then_some((w, h));
+            }
+            i += seg_len;
+        }
+    }
+    None
+}
+
 fn read_text_preview(path: &Path) -> Option<String> {
-    use std::io::Read;
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() {
         return None;
@@ -70,4 +174,28 @@ fn read_text_preview(path: &Path) -> Option<String> {
     let text = String::from_utf8(buf).ok()?;
     let preview: String = text.lines().take(240).collect::<Vec<_>>().join("\n");
     Some(preview)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_png_bmp_gif_and_jpeg_headers_zero_copy() {
+        let mut png = vec![0u8; 24];
+        png[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        png[12..16].copy_from_slice(b"IHDR");
+        png[16..20].copy_from_slice(&1920u32.to_be_bytes());
+        png[20..24].copy_from_slice(&1080u32.to_be_bytes());
+        assert_eq!(parse_image_dimensions(&png), Some((1920, 1080)));
+
+        let gif = b"GIF89a\x40\x01\xF0\x00";
+        assert_eq!(parse_image_dimensions(gif), Some((320, 240)));
+
+        let jpeg: &[u8] = &[
+            0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x04, 0x38, 0x07, 0x80, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0,
+        ];
+        assert_eq!(parse_image_dimensions(jpeg), Some((1920, 1080)));
+    }
 }

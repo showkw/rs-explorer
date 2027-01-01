@@ -76,6 +76,8 @@ pub mod fluent_icons {
     pub const USB_DRIVE: &str = "\u{E88E}";
     pub const NETWORK_DRIVE: &str = "\u{E8CE}";
     pub const CLOUD: &str = "\u{E753}";
+    pub const CHECK_SOLID: &str = "\u{EC61}";
+    pub const HISTORY: &str = "\u{E81C}";
     pub const GLOBE: &str = "\u{E774}";
 }
 

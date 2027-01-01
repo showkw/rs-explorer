@@ -246,5 +246,8 @@
   "set_restore_tabs_title": "起動時に前回のタブを復元する",
   "set_restore_tabs_desc": "rs-explorer を開いたときに前回開いていたフォルダー タブを自動復元します。",
   "set_expand_tree_title": "開いているフォルダーまで展開",
-  "set_expand_tree_desc": "移動時にナビゲーション ウィンドウの親フォルダーを自動展開します（Windows 設定を読み取り専用で継承）。"
+  "set_expand_tree_desc": "移動時にナビゲーション ウィンドウの親フォルダーを自動展開します（Windows 設定を読み取り専用で継承）。",
+  "search_history_label": "最近の検索",
+  "search_history_clear": "クリア",
+  "details_dimensions": "解像度"
 }

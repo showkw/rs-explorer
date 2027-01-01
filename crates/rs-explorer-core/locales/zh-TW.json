@@ -246,5 +246,8 @@
   "set_restore_tabs_title": "啟動時還原上次開啟的索引標籤",
   "set_restore_tabs_desc": "重新開啟 rs-explorer 時自動還原上次關閉前的全部資料夾索引標籤。",
   "set_expand_tree_title": "瀏覽窗格展開到目前資料夾",
-  "set_expand_tree_desc": "瀏覽任意資料夾時自動在左側樹狀目錄展開父層路徑（唯讀繼承 Windows 偏好）。"
+  "set_expand_tree_desc": "瀏覽任意資料夾時自動在左側樹狀目錄展開父層路徑（唯讀繼承 Windows 偏好）。",
+  "search_history_label": "最近搜尋",
+  "search_history_clear": "清除記錄",
+  "details_dimensions": "解析度"
 }

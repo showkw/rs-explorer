@@ -20,6 +20,43 @@ impl FileKind {
     }
 }
 
+/// Windows Cloud Files / OneDrive sync status decoded directly from `dwFileAttributes`
+/// (zero extra COM or disk I/O).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CloudSyncState {
+    #[default]
+    None,
+    /// Online-only placeholder (`FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`).
+    CloudOnly,
+    /// Locally hydrated file (`FILE_ATTRIBUTE_UNPINNED` without recall flag).
+    LocallyAvailable,
+    /// Always kept on this device (`FILE_ATTRIBUTE_PINNED`).
+    AlwaysPinned,
+}
+
+/// Decode OneDrive / Windows Cloud Files status directly from Win32 `dwFileAttributes`.
+#[inline]
+#[must_use]
+pub const fn parse_cloud_sync_state(raw_attr: u32) -> CloudSyncState {
+    const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x0004_0000;
+    const FILE_ATTRIBUTE_PINNED: u32 = 0x0008_0000;
+    const FILE_ATTRIBUTE_UNPINNED: u32 = 0x0010_0000;
+    const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+
+    if (raw_attr & FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS) != 0
+        || ((raw_attr & FILE_ATTRIBUTE_RECALL_ON_OPEN) != 0
+            && (raw_attr & FILE_ATTRIBUTE_UNPINNED) != 0)
+    {
+        CloudSyncState::CloudOnly
+    } else if (raw_attr & FILE_ATTRIBUTE_PINNED) != 0 {
+        CloudSyncState::AlwaysPinned
+    } else if (raw_attr & FILE_ATTRIBUTE_UNPINNED) != 0 {
+        CloudSyncState::LocallyAvailable
+    } else {
+        CloudSyncState::None
+    }
+}
+
 /// Bitflag-like Windows file attribute summary.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EntryAttributes {
@@ -27,6 +64,7 @@ pub struct EntryAttributes {
     pub system: bool,
     pub readonly: bool,
     pub reparse_point: bool,
+    pub cloud_state: CloudSyncState,
 }
 
 /// Single entry inside a directory listing.
@@ -109,6 +147,14 @@ impl FileEntry {
     #[inline]
     pub fn is_dir(&self) -> bool {
         self.kind.is_dir()
+    }
+
+    /// Windows marks folders carrying a custom `desktop.ini` (`IconResource` / localized name)
+    /// with `FILE_ATTRIBUTE_READONLY` or `FILE_ATTRIBUTE_SYSTEM` so normal folders pay zero I/O.
+    #[inline]
+    #[must_use]
+    pub fn has_custom_folder_icon(&self) -> bool {
+        self.is_dir() && (self.attributes.readonly || self.attributes.system)
     }
 
     /// Stem portion highlighted by Windows Explorer on inline F2 rename.

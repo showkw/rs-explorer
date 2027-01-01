@@ -14,8 +14,9 @@
 - [x] 只读原样枚举 Windows 真实「最近使用的文件」（`shell:::{22877a6d-37a1-461a-91b0-dbda5aaebc99}`），在「主文件夹」按最近访问排序呈现
 - [x] 只读检测用户本地 OneDrive 目录与已安装 WSL Linux 发行版（`HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss`，零进程拉起直连 `\\wsl.localhost\<Distro>`）
 - [x] 读取并保留每个目录的 `desktop.ini` 自定义显示名称（`LocalizedResourceName` / `SHGFI_DISPLAYNAME`，如 `C:\Users` -> `用户`）与驱动器卷标显示（`本地磁盘 (C:)`）
-- [ ] 读取并保留目录 `desktop.ini` 自定义文件夹图标（`IconResource`）与每目录独立视图/排序/列宽记录（`ShellBags` / `BagMRU`）
-- [ ] 同步读取 Windows 原生「收藏夹」系统数据源、映射网络驱动器、库（Libraries）与 OneDrive 云端同步状态徽标
+- [x] 读取并保留目录 `desktop.ini` 自定义文件夹图标（零额外普通目录 I/O，基于 `READONLY`/`SYSTEM` 标记异步加载原生路径图标）与每目录独立视图/排序/分组记忆（本地有界 128 目录持久化，绝不篡改系统 ShellBags）
+- [x] 零开销解码 Windows Cloud Files / OneDrive 云端同步状态徽标（直接从 `FindFirstFileExW` 属性位识别仅云端 `☁` / 本地可用 `✓` / 始终保留 `●✓`，0 额外系统调用）
+- [ ] 同步读取 Windows 原生「收藏夹」系统数据源、库（Libraries）与系统原生 ShellBags 导入
 
 ## 一、窗口、标题栏与多标签页 (Window, Titlebar & Tabs)
 - [x] 原生 Windows 11 DWM 材质（`MicaAlt` / `Mica` / 纯色）、浅色/深色/跟随系统切换，以及零依赖嵌入原生多分辨率应用图标（`.ico` 资源 + `WM_SETICON` 任务栏/窗口图标）
@@ -86,12 +87,13 @@
 - [x] 普通目录、主文件夹与「此电脑」全覆盖实时筛选（支持中文拼音首字母与快捷清除/深度搜索按钮）
 - [x] 四层自动级联搜索引擎（零 UAC、零外部依赖）：NTFS `$MFT` + USN 增量（覆盖子目录） / 可选 Everything IPC / 内置纯 Rust 单区扁平内存池 + 3-Gram 倒排索引（热搜 `< 1 ms`，原子落盘快照 ~10 MB，LRU ≤2 盘） / 2–4 线程低优先级零分配优先扫描（冷搜首条 `4 ms` 直推并同步建索引与友好实时提示）
 - [x] Everything + Flow Launcher 高阶查询面板（`Ctrl+Shift+F` / `Ctrl+K`）：范围切换（当前目录/当前磁盘/全部磁盘）、一键类型/大小/时间筛选标签、完整语法（`ext:rs;md`、`!排除`、`a|b`、`"精确短语"`、`*`/`?`、`size:1mb..50mb`、`dm:today|thisweek|thismonth|thisyear`、`file:`/`folder:`、`path:`、`case:`、`regex:`）、Flow 模糊首字母相关性打分、结果行内联父目录路径与 `Ctrl+Enter` 直达所在目录
-- [ ] NTFS USN Journal 常驻可选提权助手服务与搜索历史下拉
+- [x] 深度搜索历史快捷记录条（持久化最近 12 条去重查询，一键回填重搜与清除）
+- [ ] NTFS USN Journal 常驻可选提权助手服务
 
 ## 九、预览窗格、详细信息窗格与状态栏 (Preview, Details Pane & Status Bar)
 - [x] 底部原生风格状态栏：项目计数、多选数量与总字节数、右下角「详细信息 / 大图标」原生视图快速切换按钮
-- [x] 右侧「预览窗格 (Preview Pane, `Alt+P`)」：支持左边缘拖拽调宽持久化、后台异步原生缩略图预览（`IShellItemImageFactory` 支持 PNG/JPG/WEBP/BMP/GIF/HEIC/视频/PDF）、Markdown 富文本渲染（标题/表格/代码块/列表/加粗/行内代码）与纯文本代码预览
-- [x] 右侧「详细信息窗格 (Details Pane, `Alt+Shift+P`)」（顶部缩略图预览、文件类型、大小、时间、路径、属性摘要）
+- [x] 右侧「预览窗格 (Preview Pane, `Alt+P`)」：支持左边缘拖拽调宽持久化、后台异步原生缩略图预览（`IShellItemImageFactory` 支持 PNG/JPG/WEBP/BMP/GIF/HEIC/视频/PDF）、零依赖图片头真实像素分辨率读取（PNG/JPEG/GIF/BMP/WebP）、Markdown 富文本渲染（标题/表格/代码块/列表/加粗/行内代码）与带行号的等宽纯文本/代码预览
+- [x] 右侧「详细信息窗格 (Details Pane, `Alt+Shift+P`)」（顶部缩略图预览、真实图片分辨率、文件类型、大小、时间、路径、属性摘要）
 - [x] 空格键 **Quick Look 快速预览浮层**（`Space` 瞬开，复用异步 `PreviewState` 零重复解码，支持图片/视频/PDF/Markdown/纯文本及上下键连续切图、`Esc`/`Space` 关闭）
 - [ ] 预览窗格增强（代码语法高亮/PDF 翻页/音视频播放）、详细信息窗格属性快捷编辑与 EXIF 信息
 

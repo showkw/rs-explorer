@@ -297,6 +297,9 @@ fn parse_locale_json(locale: UiLocale, raw: &str) -> UiStrings {
         set_restore_tabs_desc: take(&mut m, "set_restore_tabs_desc"),
         set_expand_tree_title: take(&mut m, "set_expand_tree_title"),
         set_expand_tree_desc: take(&mut m, "set_expand_tree_desc"),
+        search_history_label: take(&mut m, "search_history_label"),
+        search_history_clear: take(&mut m, "search_history_clear"),
+        details_dimensions: take(&mut m, "details_dimensions"),
     };
 
     assert!(

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crossbeam_channel::Receiver;
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
+use rs_explorer_core::entry::FileEntry;
 use rs_explorer_shell::{IconKey, IconPixels, IconReady, IconWorker};
 use smallvec::smallvec;
 
@@ -79,6 +80,28 @@ impl IconCache {
         self.type_names.retain(|k, _| !should_drop(k));
         self.pending.retain(|k| !should_drop(k));
         self.path_order.retain(|k| !should_drop(k));
+    }
+
+    /// Lookup small icon for a [`FileEntry`], honoring custom Windows `desktop.ini` folder icons
+    /// (`FILE_ATTRIBUTE_READONLY` / `SYSTEM`) and per-executable icons while staying O(1) for
+    /// ordinary folders and extensions.
+    pub fn entry_icon_for_entry(&mut self, entry: &FileEntry) -> Option<Arc<RenderImage>> {
+        if entry.has_custom_folder_icon()
+            && rs_explorer_core::archive_fs::split_zip_virtual_path(&entry.path).is_none()
+        {
+            return self.path_small_icon(&entry.path);
+        }
+        self.entry_icon_for_path(&entry.path, &entry.extension, entry.is_dir())
+    }
+
+    /// Lookup large icon for a [`FileEntry`], honoring custom `desktop.ini` folder icons.
+    pub fn entry_large_icon_for_entry(&mut self, entry: &FileEntry) -> Option<Arc<RenderImage>> {
+        if entry.has_custom_folder_icon()
+            && rs_explorer_core::archive_fs::split_zip_virtual_path(&entry.path).is_none()
+        {
+            return self.path_large_icon(&entry.path);
+        }
+        self.entry_large_icon_for_path(&entry.path, &entry.extension, entry.is_dir())
     }
 
     /// Lookup small icon for a filesystem entry, using per-file `PathSmall` extraction for

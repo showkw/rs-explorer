@@ -144,6 +144,7 @@ pub(crate) fn scan_single_dir(
                     system: is_system,
                     readonly: is_readonly,
                     reparse_point: is_reparse,
+                    cloud_state: crate::entry::parse_cloud_sync_state(find_data.dwFileAttributes),
                 };
 
                 if let Some(ref mut cap) = capture
@@ -295,6 +296,7 @@ pub(crate) fn index_single_dir(
                 system: (raw_attr & FILE_ATTRIBUTE_SYSTEM.0) != 0,
                 readonly: (raw_attr & FILE_ATTRIBUTE_READONLY.0) != 0,
                 reparse_point: is_reparse,
+                cloud_state: crate::entry::parse_cloud_sync_state(raw_attr),
             };
             let size = if is_dir {
                 None

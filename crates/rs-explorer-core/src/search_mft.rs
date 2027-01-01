@@ -453,6 +453,7 @@ fn attrs_from_win32(raw: u32) -> EntryAttributes {
         system: (raw & FILE_ATTRIBUTE_SYSTEM.0) != 0,
         readonly: (raw & FILE_ATTRIBUTE_READONLY.0) != 0,
         reparse_point: (raw & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0,
+        cloud_state: crate::entry::parse_cloud_sync_state(raw),
     }
 }
 

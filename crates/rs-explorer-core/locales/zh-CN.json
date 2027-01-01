@@ -246,5 +246,8 @@
   "set_restore_tabs_title": "启动时恢复上次打开的标签页",
   "set_restore_tabs_desc": "重新打开 rs-explorer 时自动恢复上次关闭前的全部文件夹标签页。",
   "set_expand_tree_title": "导航窗格展开到当前文件夹",
-  "set_expand_tree_desc": "导航至任意目录时自动在左侧树形菜单展开其父级路径（只读继承 Windows 偏好）。"
+  "set_expand_tree_desc": "导航至任意目录时自动在左侧树形菜单展开其父级路径（只读继承 Windows 偏好）。",
+  "search_history_label": "最近搜索",
+  "search_history_clear": "清除历史",
+  "details_dimensions": "分辨率"
 }

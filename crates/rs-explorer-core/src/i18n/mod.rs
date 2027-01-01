@@ -460,6 +460,9 @@ pub struct UiStrings {
     pub set_restore_tabs_desc: &'static str,
     pub set_expand_tree_title: &'static str,
     pub set_expand_tree_desc: &'static str,
+    pub search_history_label: &'static str,
+    pub search_history_clear: &'static str,
+    pub details_dimensions: &'static str,
 }
 
 #[cfg(test)]

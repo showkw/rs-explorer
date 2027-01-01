@@ -102,6 +102,7 @@ impl ExplorerApp {
                         }
                     }
                     TextFieldEvent::Submit(query) => {
+                        this.record_search_history(query);
                         this.start_deep_search(query, cx);
                         this.focus_list(window, cx);
                     }
@@ -286,6 +287,7 @@ impl ExplorerApp {
             tab.toggle_sort(col);
             self.config.sort_column = tab.sort_column;
             self.config.sort_direction = tab.sort_direction;
+            self.record_current_folder_view();
             self.persist_config();
             cx.notify();
         }
@@ -297,6 +299,7 @@ impl ExplorerApp {
             let col = tab.sort_column;
             tab.toggle_sort(col);
             self.config.sort_direction = tab.sort_direction;
+            self.record_current_folder_view();
             self.persist_config();
             cx.notify();
         }
@@ -305,6 +308,7 @@ impl ExplorerApp {
     pub fn set_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
         if self.config.view_mode != mode {
             self.config.view_mode = mode;
+            self.record_current_folder_view();
             self.persist_config();
             cx.notify();
         }
@@ -440,12 +444,7 @@ impl ExplorerApp {
         if is_dir {
             self.preview_state = PreviewState {
                 path: Some(path),
-                image_preview: None,
-                image_zoom: None,
-                text_snippet: None,
-                is_markdown: false,
-                is_binary: false,
-                loading: false,
+                ..PreviewState::default()
             };
             return;
         }
@@ -461,12 +460,8 @@ impl ExplorerApp {
 
         self.preview_state = PreviewState {
             path: Some(path.clone()),
-            image_preview: None,
-            image_zoom: None,
-            text_snippet: None,
-            is_markdown: false,
-            is_binary: false,
             loading: true,
+            ..PreviewState::default()
         };
 
         let bg_path = path.clone();
@@ -479,24 +474,30 @@ impl ExplorerApp {
                 if app.preview_state.path.as_ref() == Some(&path) {
                     app.preview_state.loading = false;
                     match result {
-                        PreviewPayload::Image(pixels) => {
+                        PreviewPayload::Image {
+                            pixels,
+                            source_dimensions,
+                        } => {
                             let w = pixels.width;
                             let h = pixels.height;
                             app.preview_state.image_preview =
                                 crate::icon_cache::pixels_to_render_image(pixels)
                                     .map(|img| (img, w, h));
+                            app.preview_state.source_dimensions = source_dimensions;
                             app.preview_state.text_snippet = None;
                             app.preview_state.is_markdown = false;
                             app.preview_state.is_binary = false;
                         }
                         PreviewPayload::Text { text, is_markdown } => {
                             app.preview_state.image_preview = None;
+                            app.preview_state.source_dimensions = None;
                             app.preview_state.text_snippet = Some(text);
                             app.preview_state.is_markdown = is_markdown;
                             app.preview_state.is_binary = false;
                         }
                         PreviewPayload::Unsupported => {
                             app.preview_state.image_preview = None;
+                            app.preview_state.source_dimensions = None;
                             app.preview_state.text_snippet = None;
                             app.preview_state.is_markdown = false;
                             app.preview_state.is_binary = true;

@@ -246,5 +246,8 @@
   "set_restore_tabs_title": "Restore open tabs on startup",
   "set_restore_tabs_desc": "Automatically reopen previously open folder tabs when launching rs-explorer.",
   "set_expand_tree_title": "Expand to open folder",
-  "set_expand_tree_desc": "Automatically expand ancestor directories in the navigation pane (inherited read-only from Windows)."
+  "set_expand_tree_desc": "Automatically expand ancestor directories in the navigation pane (inherited read-only from Windows).",
+  "search_history_label": "Recent",
+  "search_history_clear": "Clear",
+  "details_dimensions": "Dimensions"
 }

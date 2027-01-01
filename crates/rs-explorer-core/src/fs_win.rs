@@ -133,6 +133,7 @@ where
                 system: (raw_attr & FILE_ATTRIBUTE_SYSTEM.0) != 0,
                 readonly: (raw_attr & FILE_ATTRIBUTE_READONLY.0) != 0,
                 reparse_point: is_reparse,
+                cloud_state: crate::entry::parse_cloud_sync_state(raw_attr),
             };
 
             let mut path_os = std::ffi::OsString::with_capacity(base_prefix.len() + name.len());

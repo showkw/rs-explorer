@@ -394,6 +394,7 @@ impl InstantIndex {
             system,
             readonly: (e.flags & FLAG_READONLY) != 0,
             reparse_point: (e.flags & FLAG_REPARSE) != 0,
+            cloud_state: crate::entry::CloudSyncState::None,
         };
         let kind = match (is_dir, attrs.reparse_point) {
             (true, true) => FileKind::SymlinkDir,

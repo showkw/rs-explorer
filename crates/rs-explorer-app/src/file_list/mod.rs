@@ -272,11 +272,7 @@ pub fn render_file_list(
                                 else {
                                     continue;
                                 };
-                                let icon = this.icon_cache.entry_icon_for_path(
-                                    &entry.path,
-                                    &entry.extension,
-                                    entry.is_dir(),
-                                );
+                                let icon = this.icon_cache.entry_icon_for_entry(&entry);
                                 let type_label = this
                                     .icon_cache
                                     .entry_type_name_for_path(

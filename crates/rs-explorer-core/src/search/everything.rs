@@ -309,6 +309,7 @@ fn parse_query2_reply(
             system: (raw_attrs & 0x4) != 0,
             readonly: (raw_attrs & 0x1) != 0,
             reparse_point: (raw_attrs & 0x400) != 0,
+            cloud_state: crate::entry::parse_cloud_sync_state(raw_attrs),
         };
         let visible = (show_hidden || !attributes.hidden)
             && (show_super_hidden || !(attributes.hidden && attributes.system));

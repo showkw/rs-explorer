@@ -1,5 +1,6 @@
 mod address_parse;
 mod events;
+mod folder_prefs;
 mod input_ops;
 pub mod marquee_ops;
 mod menu_ops;
@@ -100,9 +101,13 @@ impl ExplorerApp {
                 0
             }
         };
+        let restore_dir = target.directory_path().map(PathBuf::from);
         self.workspace
             .active_tab_mut()
             .navigate_location(target, gen_id);
+        if let Some(dir) = restore_dir {
+            self.apply_folder_view_pref(&dir);
+        }
         self.sync_sidebar_expand_to_current();
         self.sync_watcher_and_title(window);
         cx.notify();
@@ -231,6 +236,9 @@ impl ExplorerApp {
             }
         };
         self.workspace.active_tab_mut().go_back_location(gen_id);
+        if let TabLocation::Directory(dir) = self.workspace.active_tab().location.clone() {
+            self.apply_folder_view_pref(&dir);
+        }
         self.search_input
             .update(cx, |f, cx| f.set_text("", None, cx));
         self.sync_sidebar_expand_to_current();
@@ -258,6 +266,9 @@ impl ExplorerApp {
             }
         };
         self.workspace.active_tab_mut().go_forward_location(gen_id);
+        if let TabLocation::Directory(dir) = self.workspace.active_tab().location.clone() {
+            self.apply_folder_view_pref(&dir);
+        }
         self.search_input
             .update(cx, |f, cx| f.set_text("", None, cx));
         self.sync_sidebar_expand_to_current();
@@ -364,6 +375,7 @@ impl ExplorerApp {
         tab.toggle_sort(col);
         self.config.sort_column = tab.sort_column;
         self.config.sort_direction = tab.sort_direction;
+        self.record_current_folder_view();
         self.persist_config();
         cx.notify();
     }

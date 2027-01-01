@@ -1,10 +1,21 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::CoreError;
 use crate::sort::{GroupBy, SortColumn, SortDirection};
+
+/// Remembered per-directory view, sort, and grouping preferences (ShellBags-style, local-only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderViewPref {
+    pub view_mode: ViewMode,
+    pub sort_column: SortColumn,
+    pub sort_direction: SortDirection,
+    #[serde(default)]
+    pub group_by: GroupBy,
+}
 
 /// File view layout mode matching Windows 11 File Explorer View menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -89,6 +100,10 @@ pub struct AppConfig {
     pub item_checkboxes: bool,
     pub right_pane: RightPaneMode,
     pub favorites: Vec<PathBuf>,
+    /// Bounded per-directory view/sort/group memory (max 128 normalized directory keys).
+    pub folder_views: HashMap<String, FolderViewPref>,
+    /// Recent deep search queries surfaced in the Search Query Studio (max 12 items).
+    pub search_history: Vec<String>,
 }
 
 impl Default for AppConfig {
@@ -128,7 +143,55 @@ impl Default for AppConfig {
             item_checkboxes: false,
             right_pane: RightPaneMode::None,
             favorites: Vec::new(),
+            folder_views: HashMap::new(),
+            search_history: Vec::new(),
         }
+    }
+}
+
+impl AppConfig {
+    /// Normalize a directory path into a case-insensitive key for per-folder view persistence.
+    #[must_use]
+    pub fn folder_view_key(dir: &Path) -> Option<String> {
+        if crate::archive_fs::split_zip_virtual_path(dir).is_some() {
+            return None;
+        }
+        let raw = dir.to_string_lossy();
+        let trimmed = raw.trim().trim_end_matches(['\\', '/']);
+        if trimmed.is_empty() {
+            return None;
+        }
+        Some(trimmed.to_ascii_lowercase())
+    }
+
+    #[must_use]
+    pub fn folder_view_for(&self, dir: &Path) -> Option<FolderViewPref> {
+        let key = Self::folder_view_key(dir)?;
+        self.folder_views.get(&key).copied()
+    }
+
+    pub fn record_folder_view(&mut self, dir: &Path, pref: FolderViewPref) {
+        let Some(key) = Self::folder_view_key(dir) else {
+            return;
+        };
+        if self.folder_views.len() >= 128
+            && !self.folder_views.contains_key(&key)
+            && let Some(evict) = self.folder_views.keys().next().cloned()
+        {
+            self.folder_views.remove(&evict);
+        }
+        self.folder_views.insert(key, pref);
+    }
+
+    pub fn push_search_history(&mut self, query: &str) {
+        let trimmed = query.trim();
+        if trimmed.is_empty() || trimmed.len() > 256 {
+            return;
+        }
+        self.search_history
+            .retain(|existing| !existing.eq_ignore_ascii_case(trimmed));
+        self.search_history.insert(0, trimmed.to_string());
+        self.search_history.truncate(12);
     }
 }
 
@@ -297,5 +360,27 @@ mod tests {
         let recovered = load_config_from(&path);
         assert!(recovered.show_hidden);
         assert_eq!(recovered.sidebar_width, 260.0);
+    }
+
+    #[test]
+    fn folder_view_memory_and_search_history_deduplicate_and_cap() {
+        let mut cfg = AppConfig::default();
+        let pref = FolderViewPref {
+            view_mode: ViewMode::LargeIcons,
+            sort_column: SortColumn::Modified,
+            sort_direction: SortDirection::Desc,
+            group_by: GroupBy::Modified,
+        };
+        cfg.record_folder_view(Path::new(r"D:\Photos\"), pref);
+        assert_eq!(cfg.folder_view_for(Path::new(r"d:\photos")), Some(pref));
+
+        for i in 0..16 {
+            cfg.push_search_history(&format!("query-{i}"));
+        }
+        assert_eq!(cfg.search_history.len(), 12);
+        assert_eq!(cfg.search_history[0], "query-15");
+        cfg.push_search_history("QUERY-10");
+        assert_eq!(cfg.search_history[0], "QUERY-10");
+        assert_eq!(cfg.search_history.len(), 12);
     }
 }

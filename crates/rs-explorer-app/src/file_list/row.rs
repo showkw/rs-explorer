@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use gpui::{
     Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
-    RenderImage, Styled, div, img, prelude::*, px,
+    RenderImage, Styled, div, img, prelude::*, px, rgba,
 };
-use rs_explorer_core::entry::{FileEntry, format_list_size, format_timestamp};
+use rs_explorer_core::entry::{CloudSyncState, FileEntry, format_list_size, format_timestamp};
 use rs_explorer_view::SelectionMode;
 
 use crate::explorer_view::ExplorerApp;
@@ -237,6 +237,31 @@ pub(super) fn render_row(
                                         .text_color(theme.text_primary)
                                         .whitespace_nowrap()
                                         .child(display_name),
+                                )
+                                .when(
+                                    entry.attributes.cloud_state != CloudSyncState::None,
+                                    |el| {
+                                        let (glyph, col) = match entry.attributes.cloud_state {
+                                            CloudSyncState::CloudOnly => {
+                                                (fluent_icons::CLOUD, rgba(0x0078_D4FF))
+                                            }
+                                            CloudSyncState::LocallyAvailable => {
+                                                (fluent_icons::CHECKMARK, rgba(0x107C_10FF))
+                                            }
+                                            CloudSyncState::AlwaysPinned => {
+                                                (fluent_icons::CHECK_SOLID, rgba(0x107C_10FF))
+                                            }
+                                            CloudSyncState::None => ("", rgba(0x0000_0000)),
+                                        };
+                                        el.child(
+                                            div()
+                                                .flex_none()
+                                                .font_family(theme.icon_font.clone())
+                                                .text_size(px(11.0))
+                                                .text_color(col)
+                                                .child(glyph),
+                                        )
+                                    },
                                 )
                                 .when_some(
                                     parent_hint.filter(|p| !p.is_empty()),

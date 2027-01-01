@@ -467,6 +467,7 @@ impl ExplorerApp {
         if self.config.group_by != group_by {
             self.config.group_by = group_by;
             self.collapsed_groups.clear();
+            self.record_current_folder_view();
             self.persist_config();
             cx.notify();
         }

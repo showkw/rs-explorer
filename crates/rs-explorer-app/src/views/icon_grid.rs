@@ -268,11 +268,9 @@ fn build_grid_card(
     };
 
     let icon = if use_large {
-        app.icon_cache
-            .entry_large_icon_for_path(&entry.path, &entry.extension, is_dir)
+        app.icon_cache.entry_large_icon_for_entry(&entry)
     } else {
-        app.icon_cache
-            .entry_icon_for_path(&entry.path, &entry.extension, is_dir)
+        app.icon_cache.entry_icon_for_entry(&entry)
     };
     let type_label = app
         .icon_cache

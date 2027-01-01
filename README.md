@@ -48,7 +48,7 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 <table>
 <tr>
 <td width="50%" valign="top"><b>永不卡死（UI 主线程零阻塞）</b><br>目录枚举（<code>FindFirstFileExW</code> + <code>FIND_FIRST_EX_LARGE_FETCH</code>）、目录监听（<code>ReadDirectoryChangesW</code>）、驱动器容量、系统图标提取、文本预览、配置落盘与 Windows COM/Shell 调用全部在后台线程完成；按标签原子代际号瞬时取消过期加载。</td>
-<td width="50%" valign="top"><b>1:1 还原 Windows 11 与原生痕迹只读继承</b><br>原样只读继承你的 Windows 资源管理器偏好（隐藏文件、受保护系统文件、扩展名显隐、紧凑视图、默认启动位置）、全部快速访问固定与常用目录、最近使用的文件、<code>desktop.ini</code> 本地化名称、OneDrive 与 Linux (WSL) 发行版，绝不覆盖或清空原生数据。</td>
+<td width="50%" valign="top"><b>1:1 还原 Windows 11 与原生痕迹只读继承</b><br>原样只读继承你的 Windows 资源管理器偏好（隐藏文件、受保护系统文件、扩展名显隐、紧凑视图、默认启动位置、自动展开树）、全部快速访问固定与常用目录、最近使用的文件、<code>desktop.ini</code> 本地化名称与自定义文件夹图标、零开销 OneDrive 云端同步状态徽标（<code>☁</code>/<code>✓</code>）、每目录独立视图/排序/分组记忆与 Linux (WSL) 发行版，绝不覆盖或清空原生数据。</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><b>全自绘双层 Windows 11 Fluent 右键菜单与 `.lnk` 直达</b><br>覆盖文件/目录、目录空白、「此电脑」（含映射/断开网络驱动器）与各磁盘右键菜单；一层菜单 0ms 瞬开并自动前置高频第三方扩展，「显示更多选项」在 GPUI 内完整渲染全部 Windows <code>IContextMenu</code> 扩展（BitLocker、7-Zip、Defender、Git、格式化等）与级联子菜单；点击文件夹 <code>.lnk</code> 快捷方式直接在应用内跳转，不再误拉起系统 <code>explorer.exe</code>。</td>

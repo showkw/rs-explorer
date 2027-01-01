@@ -18,6 +18,8 @@ use crate::views::md_preview::render_markdown_preview;
 pub struct PreviewState {
     pub path: Option<PathBuf>,
     pub image_preview: Option<(Arc<RenderImage>, u32, u32)>,
+    /// True source pixel dimensions parsed from image file headers (e.g. `3840 × 2160`).
+    pub source_dimensions: Option<(u32, u32)>,
     /// `None` = fit to pane width/height; `Some(z)` = explicit zoom multiplier (`0.25..=3.0`).
     pub image_zoom: Option<f32>,
     pub text_snippet: Option<String>,
@@ -360,7 +362,14 @@ pub fn render_side_pane(
                                 .gap_1p5()
                                 .child(meta_pill(ext_badge, theme))
                                 .child(meta_pill(size_text.clone(), theme))
-                                .child(meta_pill(format!("{iw} × {ih} px"), theme)),
+                                .child(meta_pill(
+                                    {
+                                        let (dw, dh) =
+                                            preview.source_dimensions.unwrap_or((iw, ih));
+                                        format!("{dw} × {dh} px")
+                                    },
+                                    theme,
+                                )),
                         ),
                 );
             }
@@ -389,17 +398,7 @@ pub fn render_side_pane(
                         .child(render_markdown_preview(text, theme))
                         .into_any_element()
                 } else {
-                    div()
-                        .p_2p5()
-                        .rounded(px(6.0))
-                        .bg(theme.content_bg)
-                        .border_1()
-                        .border_color(theme.border_subtle)
-                        .font_family("Consolas")
-                        .text_size(px(11.5))
-                        .text_color(theme.text_primary)
-                        .child(text.clone())
-                        .into_any_element()
+                    render_numbered_code_preview(text, theme).into_any_element()
                 }
             } else {
                 div()
@@ -416,6 +415,18 @@ pub fn render_side_pane(
             el.child(content_box)
         })
         .child(div().h(px(1.0)).w_full().bg(theme.border_subtle))
+        .when_some(
+            (preview_matches)
+                .then_some(preview.source_dimensions)
+                .flatten(),
+            |el, (dw, dh)| {
+                el.child(detail_field(
+                    s.details_dimensions,
+                    format!("{dw} × {dh} px"),
+                    theme,
+                ))
+            },
+        )
         .child(detail_field(s.col_size, size_text, theme))
         .child(detail_field(s.col_modified, modified_text, theme))
         .child(detail_field(s.details_attributes, attrs_text, theme))
@@ -518,6 +529,41 @@ fn meta_pill(text: String, theme: &ExplorerTheme) -> impl IntoElement {
         .text_size(px(10.5))
         .text_color(theme.text_secondary)
         .child(text)
+}
+
+fn render_numbered_code_preview(text: &str, theme: &ExplorerTheme) -> impl IntoElement + use<> {
+    let lines: Vec<String> = text.lines().take(200).map(str::to_string).collect();
+    div()
+        .p_2()
+        .rounded(px(6.0))
+        .bg(theme.content_bg)
+        .border_1()
+        .border_color(theme.border_subtle)
+        .font_family("Consolas")
+        .text_size(px(11.5))
+        .flex()
+        .flex_col()
+        .children(lines.into_iter().enumerate().map(|(ix, line)| {
+            div()
+                .flex()
+                .items_start()
+                .gap_2()
+                .child(
+                    div()
+                        .w(px(28.0))
+                        .flex_none()
+                        .text_right()
+                        .text_color(theme.text_muted)
+                        .child(format!("{}", ix + 1)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(theme.text_primary)
+                        .child(line),
+                )
+        }))
 }
 
 fn detail_field(label: &'static str, value: String, theme: &ExplorerTheme) -> impl IntoElement {

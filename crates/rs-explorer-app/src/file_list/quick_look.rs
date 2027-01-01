@@ -66,12 +66,10 @@ pub fn render_quick_look(
                     .max_h(px((modal_h - 120.0).max(200.0)))
                     .object_fit(ObjectFit::Contain),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.text_muted)
-                    .child(format!("{w} × {h}")),
-            )
+            .child(div().text_xs().text_color(theme.text_muted).child({
+                let (dw, dh) = app.preview_state.source_dimensions.unwrap_or((w, h));
+                format!("{dw} × {dh} px")
+            }))
             .into_any_element()
     } else if let Some(ref text) = app.preview_state.text_snippet {
         if app.preview_state.is_markdown {
