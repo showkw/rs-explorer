@@ -36,14 +36,18 @@
    - 本地开发仓维护 `.codegraph/` 索引（已在 `.gitignore` 中忽略，不入库）；检索调用链与跨文件符号前优先使用 `codegraph explore` / `codegraph sync`。
 8. **Clean-Room 知识产权红线**
    - 严禁直接复制、翻译或移植来自 **AGPL / GPL** 等不兼容许可证项目（例如 Argus、Arke 等）的源码。仅允许吸收公开架构思想与 Windows API 最佳实践，所有实现必须原创。
+9. **原样保留用户原生 Windows 配置、痕迹与系统语言自适应**
+   - 所有界面文案与文件夹内提示必须自动跟随 Windows 系统显示语言（`GetUserDefaultUILanguage` / `RS_EXPLORER_LANG`），严禁写死单一中文或英文文案。
+   - 必须原样继承、只读呈现并完整保留用户原本在 Windows 文件资源管理器中的全部配置（`HKCU\...\Explorer\Advanced`）、快速访问固定/常用目录、收藏夹、最近使用的文件、每目录视图记录（ShellBags）与 `desktop.ini` 自定义痕迹，严禁覆盖、清空或破坏系统原生用户数据。
 
 ## 3. Workspace 分层与依赖边界
 
 ```text
-crates/rs-explorer-core   → Win32 流式枚举 / 代际加载 / 监听 / 自然排序 / 拼音 / 原子配置 / 可替换皮肤 / NTFS MFT 双引擎搜索（零 UI 依赖）
-crates/rs-explorer-view   → 纯 Rust 无 UI 状态机：多标签 / 导航历史 / 面包屑 / 过滤排序 / 多选（零 GPUI 依赖）
-crates/rs-explorer-shell  → 专用 COM STA 线程：右键菜单 / 回收站 / 剪贴板 / 属性 / 打开 / Win32 真实文件图标提取（隔离阻塞调用）
+crates/rs-explorer-core   → Win32 流式枚举 / 代际加载 / 监听 / 自然排序 / 拼音 / 系统语言 i18n / 原生 Windows 配置与快速访问·最近文件只读继承 / 原子配置 / 可替换皮肤 / NTFS MFT 双引擎搜索（零 UI 依赖）
+crates/rs-explorer-view   → 纯 Rust 无 UI 状态机：多标签 / 主文件夹·此电脑虚拟位置 / 导航历史 / 面包屑 / 过滤排序 / 多选（零 GPUI 依赖）
+crates/rs-explorer-shell  → 专用 COM STA 线程：独立宿主窗原生右键菜单 / 异步 `IconWorker` 图标提取 / 回收站 / 剪贴板 / 属性 / 打开（彻底隔离阻塞调用）
 crates/rs-explorer-app    → 极薄 GPUI D3D11 + DirectComposition 前端渲染壳
+crates/rs-explorer-e2e    → 自动化全量 E2E 验证工程（覆盖全模块、COM STA 剪贴板/删除/图标与真实桌面进程窗口/内存/优雅退出）
 tools/bench-probe         → 量化性能探针（目录枚举吞吐、10 万条排序与过滤延迟基准）
 ```
 
@@ -73,6 +77,10 @@ cargo run -p rs-explorer-app
 
 # 快速优化构建（无 LTO，适合本地迭代验证）
 cargo build --profile quick -p rs-explorer-app
+
+# 全量自动化 E2E 验证（需先编译 quick/debug 版 rs-explorer 与 bench-probe）
+cargo build --profile quick -p rs-explorer-app -p bench-probe
+cargo e2e
 
 # 量化性能探针（性能优化 PR 必须附带前后对比数据）
 cargo run --release -p bench-probe -- --dir C:\Windows\System32

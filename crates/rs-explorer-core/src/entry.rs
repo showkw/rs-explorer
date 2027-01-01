@@ -1,4 +1,4 @@
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Datelike, Local, Timelike};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -33,6 +33,8 @@ pub struct EntryAttributes {
 #[derive(Debug, Clone)]
 pub struct FileEntry {
     pub name: String,
+    /// Optional OS-localized display name from `desktop.ini` / Shell (e.g. `Users` -> `用户`).
+    pub display_name: Option<String>,
     pub path: PathBuf,
     pub extension: String,
     pub kind: FileKind,
@@ -56,15 +58,36 @@ impl FileEntry {
         modified_unix_secs: Option<i64>,
         attributes: EntryAttributes,
     ) -> Self {
+        Self::new_with_display(name, None, path, kind, size, modified_unix_secs, attributes)
+    }
+
+    #[must_use]
+    pub fn new_with_display(
+        name: String,
+        display_name: Option<String>,
+        path: PathBuf,
+        kind: FileKind,
+        size: Option<u64>,
+        modified_unix_secs: Option<i64>,
+        attributes: EntryAttributes,
+    ) -> Self {
         let extension = if kind.is_dir() {
             String::new()
         } else {
             extract_extension(&name)
         };
-        let name_lower = name.to_lowercase();
-        let pinyin_initials = compute_pinyin_initials(&name);
+        let display_clean = display_name.filter(|d| !d.is_empty() && d != &name);
+        let name_lower = match &display_clean {
+            Some(disp) => format!("{} {}", name.to_lowercase(), disp.to_lowercase()),
+            None => name.to_lowercase(),
+        };
+        let pinyin_initials = match &display_clean {
+            Some(disp) => compute_pinyin_initials(disp),
+            None => compute_pinyin_initials(&name),
+        };
         Self {
             name,
+            display_name: display_clean,
             path,
             extension,
             kind,
@@ -74,6 +97,13 @@ impl FileEntry {
             name_lower,
             pinyin_initials,
         }
+    }
+
+    /// Label rendered in the Name column (localized Shell display name when present, else filename).
+    #[inline]
+    #[must_use]
+    pub fn display_label(&self) -> &str {
+        self.display_name.as_deref().unwrap_or(self.name.as_str())
     }
 
     #[inline]
@@ -93,18 +123,25 @@ impl FileEntry {
         }
     }
 
-    /// Human-readable file type column text matching Windows Explorer conventions.
+    /// Human-readable file type column text matching the active Windows display language.
     #[must_use]
     pub fn type_label(&self) -> String {
+        self.type_label_for(crate::i18n::system_locale())
+    }
+
+    /// Human-readable file type column text formatted for an explicit [`crate::i18n::UiLocale`].
+    #[must_use]
+    pub fn type_label_for(&self, locale: crate::i18n::UiLocale) -> String {
+        let s = crate::i18n::strings_for(locale);
         match self.kind {
-            FileKind::Directory => "文件夹".to_string(),
-            FileKind::SymlinkDir => "目录链接".to_string(),
-            FileKind::SymlinkFile => "符号链接".to_string(),
+            FileKind::Directory => s.type_folder.to_string(),
+            FileKind::SymlinkDir => s.type_symlink_dir.to_string(),
+            FileKind::SymlinkFile => s.type_symlink_file.to_string(),
             FileKind::File => {
                 if self.extension.is_empty() {
-                    "文件".to_string()
+                    s.type_file.to_string()
                 } else {
-                    format!("{} 文件", self.extension.to_uppercase())
+                    s.file_type_with_ext(&self.extension.to_uppercase())
                 }
             }
         }
@@ -155,24 +192,34 @@ pub enum DriveKind {
 
 impl DriveKind {
     #[must_use]
-    pub const fn default_label(self) -> &'static str {
-        match self {
-            Self::Fixed => "本地磁盘",
-            Self::Removable => "可移动磁盘",
-            Self::Network => "网络驱动器",
-            Self::CdRom => "光盘驱动器",
-            Self::RamDisk => "内存磁盘",
-            Self::Unknown => "磁盘",
-        }
+    pub fn default_label(self) -> &'static str {
+        self.localized_label(crate::i18n::system_locale())
+    }
+
+    #[must_use]
+    pub const fn localized_label(self, locale: crate::i18n::UiLocale) -> &'static str {
+        crate::i18n::strings_for(locale).drive_kind_label(self)
     }
 }
 
-/// Known user folder displayed under Quick Access in the sidebar.
+/// Known or user-pinned folder displayed under Quick Access in the sidebar and Home view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickAccessItem {
-    pub id: &'static str,
-    pub label: &'static str,
+    pub id: String,
+    pub label: String,
     pub path: PathBuf,
+    pub subtitle: String,
+    pub is_pinned: bool,
+}
+
+/// Recent file entry read verbatim (read-only) from Windows Recent history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecentFileItem {
+    pub name: String,
+    pub path: PathBuf,
+    pub extension: String,
+    pub location_label: String,
+    pub accessed_unix_secs: Option<i64>,
 }
 
 fn extract_extension(name: &str) -> String {
@@ -203,7 +250,24 @@ pub fn format_size(bytes: u64) -> String {
     }
 }
 
-/// Format Unix timestamp into Windows-friendly local date/time string.
+/// Format file size for the Details view Size column matching native Windows Explorer
+/// (always rounded up to whole KB with thousands separators, e.g. `0 KB`, `12 KB`, `1,024 KB`).
+#[must_use]
+pub fn format_list_size(bytes: u64) -> String {
+    let kb = if bytes == 0 { 0 } else { bytes.div_ceil(1024) };
+    let digits = kb.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3 + 3);
+    for (idx, ch) in digits.chars().rev().enumerate() {
+        if idx > 0 && idx % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    let grouped: String = out.chars().rev().collect();
+    format!("{grouped} KB")
+}
+
+/// Format Unix timestamp into Windows Explorer local date/time style (`2026/5/26 15:21`).
 #[must_use]
 pub fn format_timestamp(unix_secs: Option<i64>) -> String {
     let Some(secs) = unix_secs else {
@@ -213,7 +277,14 @@ pub fn format_timestamp(unix_secs: Option<i64>) -> String {
         return String::new();
     };
     let local: DateTime<Local> = utc.with_timezone(&Local);
-    local.format("%Y/%m/%d %H:%M").to_string()
+    format!(
+        "{}/{}/{} {}:{:02}",
+        local.year(),
+        local.month(),
+        local.day(),
+        local.hour(),
+        local.minute()
+    )
 }
 
 #[cfg(test)]
@@ -231,7 +302,15 @@ mod tests {
             EntryAttributes::default(),
         );
         assert!(dir.extension.is_empty());
-        assert_eq!(dir.type_label(), "文件夹");
+        assert_eq!(dir.type_label_for(crate::i18n::UiLocale::ZhCn), "文件夹");
+        assert_eq!(
+            dir.type_label_for(crate::i18n::UiLocale::EnUs),
+            "File folder"
+        );
+        assert_eq!(
+            dir.type_label(),
+            dir.type_label_for(crate::i18n::system_locale())
+        );
         assert_eq!(dir.rename_selection_end(), dir.name.len());
     }
 
@@ -268,5 +347,9 @@ mod tests {
         assert_eq!(format_size(512), "512 B");
         assert_eq!(format_size(2048), "2.0 KB");
         assert_eq!(format_size(5 * 1024 * 1024), "5.0 MB");
+        assert_eq!(format_list_size(0), "0 KB");
+        assert_eq!(format_list_size(1), "1 KB");
+        assert_eq!(format_list_size(112_230), "110 KB");
+        assert_eq!(format_list_size(1_048_576), "1,024 KB");
     }
 }

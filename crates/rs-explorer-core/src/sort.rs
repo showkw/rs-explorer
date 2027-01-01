@@ -128,15 +128,19 @@ pub fn compute_pinyin_initials(name: &str) -> String {
     out
 }
 
-/// Sort directory entries with Windows Explorer semantics: directories are always grouped
-/// ahead of files regardless of sort column or direction, and dotted folder names are never
-/// misclassified by file extension.
+/// Sort directory entries with Windows Explorer semantics:
+/// - `SortColumn::Modified` sorts strictly by modification timestamp across both files and folders
+///   (newest first on `Desc`, matching Windows 11 Downloads / Date Modified view).
+/// - `Name` / `Kind` / `Size` group directories ahead of files, with dotted folder names never
+///   misclassified by file extension.
 pub fn sort_entries(entries: &mut [FileEntry], column: SortColumn, direction: SortDirection) {
     entries.sort_unstable_by(|a, b| {
-        match (a.is_dir(), b.is_dir()) {
-            (true, false) => return Ordering::Less,
-            (false, true) => return Ordering::Greater,
-            _ => {}
+        if column != SortColumn::Modified {
+            match (a.is_dir(), b.is_dir()) {
+                (true, false) => return Ordering::Less,
+                (false, true) => return Ordering::Greater,
+                _ => {}
+            }
         }
 
         let primary = match column {
@@ -152,7 +156,11 @@ pub fn sort_entries(entries: &mut [FileEntry], column: SortColumn, direction: So
         };
 
         if ordered == Ordering::Equal {
-            natural_cmp(&a.name, &b.name)
+            match (a.is_dir(), b.is_dir()) {
+                (true, false) => Ordering::Less,
+                (false, true) => Ordering::Greater,
+                _ => natural_cmp(&a.name, &b.name),
+            }
         } else {
             ordered
         }
@@ -236,5 +244,11 @@ mod tests {
         assert!(list[1].is_dir());
         assert!(!list[2].is_dir());
         assert_eq!(list[0].name, "a.dir.with.dots");
+
+        // Sorting by Modified must order strictly by timestamp across files and folders.
+        sort_entries(&mut list, SortColumn::Modified, SortDirection::Desc);
+        assert_eq!(list[0].name, "b_dir"); // 300
+        assert_eq!(list[1].name, "z.txt"); // 200 (newer file beats older folder!)
+        assert_eq!(list[2].name, "a.dir.with.dots"); // 100
     }
 }

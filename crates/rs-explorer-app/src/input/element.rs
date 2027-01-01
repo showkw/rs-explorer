@@ -51,7 +51,8 @@ impl gpui::Element for TextFieldElement {
     ) -> Self::PrepaintState {
         let field = self.input.read(cx);
         let (content, placeholder) = (field.content.clone(), field.placeholder.clone());
-        let (selected, marked) = (field.selected_range.clone(), field.marked_range.clone());
+        let selected = field.clamp_range(field.selected_range.clone());
+        let marked = field.marked_range.clone().map(|r| field.clamp_range(r));
         let focused = field.focus_handle.is_focused(window);
         let (tc, pc, sc, cc) = (
             field.text_color,

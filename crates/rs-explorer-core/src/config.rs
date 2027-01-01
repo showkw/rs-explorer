@@ -20,11 +20,21 @@ pub enum ThemePreference {
 #[serde(default)]
 pub struct AppConfig {
     pub show_hidden: bool,
+    /// When `None`, automatically stays synced with the user's live Windows Explorer registry
+    /// preference (`HKCU\...\Explorer\Advanced\Hidden`); `Some(v)` records an explicit override.
+    pub show_hidden_override: Option<bool>,
+    pub hide_file_ext: bool,
+    pub compact_mode: bool,
+    /// When `None`, stays synced with live Windows Registry `UseCompactMode`.
+    pub compact_mode_override: Option<bool>,
+    pub launch_to_this_pc: bool,
     pub sort_column: SortColumn,
     pub sort_direction: SortDirection,
     pub window_width: f32,
     pub window_height: f32,
     pub sidebar_width: f32,
+    /// Details-view column widths `[Name, Date modified, Type, Size]` matching Win11 defaults.
+    pub col_widths: [f32; 4],
     pub last_path: Option<PathBuf>,
     pub theme: ThemePreference,
     pub skin_id: String,
@@ -34,11 +44,17 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             show_hidden: false,
+            show_hidden_override: None,
+            hide_file_ext: false,
+            compact_mode: false,
+            compact_mode_override: None,
+            launch_to_this_pc: false,
             sort_column: SortColumn::Name,
             sort_direction: SortDirection::Asc,
             window_width: 1220.0,
             window_height: 780.0,
-            sidebar_width: 230.0,
+            sidebar_width: 224.0,
+            col_widths: [280.0, 150.0, 132.0, 92.0],
             last_path: None,
             theme: ThemePreference::System,
             skin_id: crate::skin::DEFAULT_SKIN_ID.to_string(),
@@ -57,8 +73,29 @@ pub fn default_config_path() -> PathBuf {
     std::env::temp_dir().join("rs-explorer").join("config.json")
 }
 
-/// Load configuration from `path`, automatically falling back to `path.bak` if primary JSON
-/// was corrupted by an unexpected power loss or crash.
+/// Load configuration from `path` (or `.bak`) while faithfully synchronizing live native
+/// Windows Explorer settings (hidden files, extensions, compact mode, launch target) unless
+/// explicitly overridden by the user inside `rs-explorer`.
+#[must_use]
+pub fn load_or_inherit_config_from(path: &Path) -> AppConfig {
+    let prefs = crate::win_profile::read_windows_explorer_prefs();
+    let mut cfg = if let Some(c) = try_read_json(path) {
+        c
+    } else if let Some(c) = try_read_json(&backup_path(path)) {
+        log::warn!("主配置文件损坏或缺失，已从备份恢复");
+        c
+    } else {
+        AppConfig::default()
+    };
+
+    cfg.show_hidden = cfg.show_hidden_override.unwrap_or(prefs.show_hidden);
+    cfg.hide_file_ext = prefs.hide_file_ext;
+    cfg.compact_mode = cfg.compact_mode_override.unwrap_or(prefs.compact_mode);
+    cfg.launch_to_this_pc = prefs.launch_to_this_pc;
+    cfg
+}
+
+/// Load deterministic configuration from `path` (or `.bak`), falling back to `AppConfig::default()`.
 #[must_use]
 pub fn load_config_from(path: &Path) -> AppConfig {
     if let Some(cfg) = try_read_json(path) {

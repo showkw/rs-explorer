@@ -154,17 +154,29 @@ pub enum FileOpOutcome {
 }
 
 /// Delete paths to the Windows Recycle Bin (or permanently when `permanent == true`).
-#[cfg(windows)]
 pub fn delete_paths(
     hwnd_raw: isize,
     paths: &[PathBuf],
     permanent: bool,
 ) -> Result<FileOpOutcome, ShellError> {
+    delete_paths_with_ui(hwnd_raw, paths, permanent, true)
+}
+
+/// Low-level Win32 `SHFileOperationW(FO_DELETE)` wrapper allowing non-interactive E2E tests
+/// to verify real Win32 deletion without spawning modal confirmation dialogs or littering
+/// the user's Recycle Bin.
+#[cfg(windows)]
+pub fn delete_paths_with_ui(
+    hwnd_raw: isize,
+    paths: &[PathBuf],
+    permanent: bool,
+    interactive: bool,
+) -> Result<FileOpOutcome, ShellError> {
     use std::ffi::c_void;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Shell::{
-        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW,
-        SHFileOperationW,
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+        FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW,
     };
     use windows::core::PCWSTR;
 
@@ -174,9 +186,15 @@ pub fn delete_paths(
 
     let from_buf = build_double_nul_paths(paths);
     let flags = if permanent {
-        FOF_WANTNUKEWARNING
-    } else {
+        if interactive {
+            FOF_WANTNUKEWARNING
+        } else {
+            FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI
+        }
+    } else if interactive {
         FOF_ALLOWUNDO | FOF_NOCONFIRMATION
+    } else {
+        FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI
     };
 
     let mut op = SHFILEOPSTRUCTW {
@@ -202,10 +220,11 @@ pub fn delete_paths(
 }
 
 #[cfg(not(windows))]
-pub fn delete_paths(
+pub fn delete_paths_with_ui(
     _hwnd_raw: isize,
     paths: &[PathBuf],
     _permanent: bool,
+    _interactive: bool,
 ) -> Result<FileOpOutcome, ShellError> {
     for p in paths {
         if p.is_dir() {

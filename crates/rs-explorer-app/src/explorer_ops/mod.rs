@@ -1,33 +1,43 @@
 mod events;
+mod menu_ops;
 
 use std::path::PathBuf;
 
 use gpui::{Context, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use rs_explorer_core::config::ThemePreference;
+use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::sort::SortColumn;
 use rs_explorer_shell::{ClipboardMode, ShellRequest};
-use rs_explorer_view::SelectionMode;
+use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
 
 impl ExplorerApp {
     pub fn trigger_active_reload(&mut self) {
-        let tab_id = self.workspace.active_tab().id;
-        let path = self.workspace.active_tab().current_path.clone();
+        let tab = self.workspace.active_tab();
+        if tab.is_virtual() {
+            self.loader.request_sidebar_refresh();
+            return;
+        }
+        let tab_id = tab.id;
+        let path = tab.current_path.clone();
         self.search_engine.cancel_tab(tab_id);
         let gen_id = self.loader.request_load(tab_id, path);
         self.workspace.active_tab_mut().begin_refresh(gen_id);
     }
 
     pub fn sync_watcher_and_title(&mut self, window: &mut Window) {
-        let path = self.workspace.active_tab().current_path.clone();
-        if let Some(ref watcher) = self.watcher {
-            watcher.watch(path.clone());
-        }
-        let title = format!("{} - rs-explorer", self.workspace.active_tab().title());
+        let loc = self.workspace.active_tab().location.clone();
+        let title = format!("{} - rs-explorer", self.display_title_for_location(&loc));
         window.set_window_title(&title);
-        self.config.last_path = Some(path);
+
+        if let TabLocation::Directory(ref path) = loc {
+            if let Some(ref watcher) = self.watcher {
+                watcher.watch(path.clone());
+            }
+            self.config.last_path = Some(path.clone());
+        }
         self.persist_config();
     }
 
@@ -41,25 +51,45 @@ impl ExplorerApp {
         self.focus_handle.focus(window, cx);
     }
 
+    pub fn navigate_location(
+        &mut self,
+        target: TabLocation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dismiss_context_menu(cx);
+        self.editing_address = false;
+        self.renaming_path = None;
+        self.selected_home_item = None;
+        self.startup_fallback_gen = None;
+        self.toast_message = None;
+
+        let tab_id = self.workspace.active_tab().id;
+        self.search_engine.cancel_tab(tab_id);
+        self.search_input
+            .update(cx, |f, cx| f.set_text("", None, cx));
+
+        let gen_id = match target {
+            TabLocation::Directory(ref path) => self.loader.request_load(tab_id, path.clone()),
+            TabLocation::Home | TabLocation::ThisPc => {
+                self.loader.cancel_tab(tab_id);
+                0
+            }
+        };
+        self.workspace
+            .active_tab_mut()
+            .navigate_location(target, gen_id);
+        self.sync_watcher_and_title(window);
+        cx.notify();
+    }
+
     pub fn navigate_active_tab(
         &mut self,
         target: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.editing_address = false;
-        self.renaming_path = None;
-        self.startup_fallback_gen = None;
-        self.toast_message = None;
-        let tab_id = self.workspace.active_tab().id;
-        self.search_engine.cancel_tab(tab_id);
-        self.search_input
-            .update(cx, |f, cx| f.set_text("", None, cx));
-
-        let gen_id = self.loader.request_load(tab_id, target.clone());
-        self.workspace.active_tab_mut().navigate_to(target, gen_id);
-        self.sync_watcher_and_title(window);
-        cx.notify();
+        self.navigate_location(TabLocation::Directory(target), window, cx);
     }
 
     pub fn start_deep_search(&mut self, raw_query: &str, cx: &mut Context<Self>) {
@@ -73,10 +103,12 @@ impl ExplorerApp {
         self.loader.cancel_tab(tab_id);
         let search_gen = self
             .search_engine
-            .start_search(tab_id, root, trimmed, 5_000);
-        self.workspace
-            .active_tab_mut()
-            .begin_deep_search(trimmed.to_string(), search_gen);
+            .start_search(tab_id, root.clone(), trimmed, 5_000);
+        let tab = self.workspace.active_tab_mut();
+        if tab.is_virtual() {
+            tab.location = TabLocation::Directory(root);
+        }
+        tab.begin_deep_search(trimmed.to_string(), search_gen);
         cx.notify();
     }
 
@@ -94,47 +126,62 @@ impl ExplorerApp {
     }
 
     pub fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.workspace.active_tab().can_go_back() {
+        let Some(prev) = self.workspace.active_tab().peek_back().cloned() else {
             return;
-        }
+        };
+        self.dismiss_context_menu(cx);
+        self.selected_home_item = None;
         let tab_id = self.workspace.active_tab().id;
         self.search_engine.cancel_tab(tab_id);
-        if let Some(path) = self.workspace.active_tab().back_stack.last().cloned() {
-            let gen_id = self.loader.request_load(tab_id, path);
-            self.workspace.active_tab_mut().go_back(gen_id);
-            self.search_input
-                .update(cx, |f, cx| f.set_text("", None, cx));
-            self.sync_watcher_and_title(window);
-            cx.notify();
-        }
+        let gen_id = match prev {
+            TabLocation::Directory(ref path) => self.loader.request_load(tab_id, path.clone()),
+            TabLocation::Home | TabLocation::ThisPc => {
+                self.loader.cancel_tab(tab_id);
+                0
+            }
+        };
+        self.workspace.active_tab_mut().go_back_location(gen_id);
+        self.search_input
+            .update(cx, |f, cx| f.set_text("", None, cx));
+        self.sync_watcher_and_title(window);
+        cx.notify();
     }
 
     pub fn go_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.workspace.active_tab().can_go_forward() {
+        let Some(next) = self.workspace.active_tab().peek_forward().cloned() else {
             return;
-        }
+        };
+        self.dismiss_context_menu(cx);
+        self.selected_home_item = None;
         let tab_id = self.workspace.active_tab().id;
         self.search_engine.cancel_tab(tab_id);
-        if let Some(path) = self.workspace.active_tab().forward_stack.last().cloned() {
-            let gen_id = self.loader.request_load(tab_id, path);
-            self.workspace.active_tab_mut().go_forward(gen_id);
-            self.search_input
-                .update(cx, |f, cx| f.set_text("", None, cx));
-            self.sync_watcher_and_title(window);
-            cx.notify();
-        }
+        let gen_id = match next {
+            TabLocation::Directory(ref path) => self.loader.request_load(tab_id, path.clone()),
+            TabLocation::Home | TabLocation::ThisPc => {
+                self.loader.cancel_tab(tab_id);
+                0
+            }
+        };
+        self.workspace.active_tab_mut().go_forward_location(gen_id);
+        self.search_input
+            .update(cx, |f, cx| f.set_text("", None, cx));
+        self.sync_watcher_and_title(window);
+        cx.notify();
     }
 
     pub fn go_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(parent) =
-            rs_explorer_view::parent_directory(&self.workspace.active_tab().current_path)
-        {
-            self.navigate_active_tab(parent, window, cx);
+        if let Some(parent) = self.workspace.active_tab().location.parent_location() {
+            self.navigate_location(parent, window, cx);
         }
     }
 
     pub fn refresh_active_tab(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_context_menu(cx);
         self.toast_message = None;
+        if !self.workspace.active_tab().is_virtual() {
+            let dir = self.workspace.active_tab().current_path.clone();
+            self.icon_cache.invalidate_dir(&dir);
+        }
         self.loader.request_skins_reload(self.themes_dir.clone());
         if let Some(query) = self
             .workspace
@@ -151,7 +198,22 @@ impl ExplorerApp {
     }
 
     pub fn open_new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let dir = self.workspace.active_tab().current_path.clone();
+        self.dismiss_context_menu(cx);
+        let fallback = self.workspace.active_tab().current_path.clone();
+        self.workspace.open_tab_at(TabLocation::Home, fallback);
+        self.search_input
+            .update(cx, |f, cx| f.set_text("", None, cx));
+        self.sync_watcher_and_title(window);
+        cx.notify();
+    }
+
+    pub fn open_path_in_new_tab(
+        &mut self,
+        dir: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dismiss_context_menu(cx);
         let tab_id = self.workspace.open_tab(dir.clone());
         let gen_id = self.loader.request_load(tab_id, dir);
         self.workspace.active_tab_mut().begin_refresh(gen_id);
@@ -162,12 +224,14 @@ impl ExplorerApp {
     }
 
     pub fn switch_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_context_menu(cx);
         if self.workspace.switch_tab(index) {
             self.sync_active_tab_chrome(window, cx);
         }
     }
 
     pub fn cycle_tab(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_context_menu(cx);
         self.workspace.cycle_tab(delta);
         self.sync_active_tab_chrome(window, cx);
     }
@@ -185,6 +249,7 @@ impl ExplorerApp {
     }
 
     pub fn close_tab_at(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_context_menu(cx);
         if let Some(tab) = self.workspace.tabs().get(index) {
             let id = tab.id;
             self.loader.cancel_tab(id);
@@ -194,15 +259,7 @@ impl ExplorerApp {
             window.remove_window();
             return;
         }
-        let tab = self.workspace.active_tab();
-        let text = tab
-            .deep_search_query()
-            .map(str::to_string)
-            .unwrap_or_else(|| tab.filter_query.clone());
-        self.search_input
-            .update(cx, |f, cx| f.set_text(text, None, cx));
-        self.sync_watcher_and_title(window);
-        cx.notify();
+        self.sync_active_tab_chrome(window, cx);
     }
 
     pub fn toggle_sort(&mut self, col: SortColumn, cx: &mut Context<Self>) {
@@ -214,8 +271,20 @@ impl ExplorerApp {
         cx.notify();
     }
 
+    pub fn cycle_sort_column(&mut self, cx: &mut Context<Self>) {
+        let next = match self.workspace.active_tab().sort_column {
+            SortColumn::Name => SortColumn::Modified,
+            SortColumn::Modified => SortColumn::Kind,
+            SortColumn::Kind => SortColumn::Size,
+            SortColumn::Size => SortColumn::Name,
+        };
+        self.toggle_sort(next, cx);
+    }
+
     pub fn toggle_hidden(&mut self, cx: &mut Context<Self>) {
-        self.config.show_hidden = self.workspace.toggle_hidden();
+        let next = self.workspace.toggle_hidden();
+        self.config.show_hidden = next;
+        self.config.show_hidden_override = Some(next);
         self.persist_config();
         cx.notify();
     }
@@ -243,18 +312,17 @@ impl ExplorerApp {
             .unwrap_or(0);
         let next = &self.skins[(cur_idx + 1) % self.skins.len()];
         self.config.skin_id = next.id.clone();
-        self.toast_message = Some((format!("已切换皮肤: {}", next.name), false));
+        self.toast_message = Some((current_strings().skin_switched(&next.name), false));
         self.persist_config();
         cx.notify();
     }
 
     pub fn begin_address_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let current = self
-            .workspace
-            .active_tab()
-            .current_path
-            .to_string_lossy()
-            .into_owned();
+        self.dismiss_context_menu(cx);
+        let current = match &self.workspace.active_tab().location {
+            TabLocation::Directory(path) => path.to_string_lossy().into_owned(),
+            loc => loc.title(),
+        };
         self.editing_address = true;
         self.address_input.update(cx, |field, cx| {
             field.set_text(current, None, cx);
@@ -281,20 +349,49 @@ impl ExplorerApp {
     }
 
     pub fn create_new_folder(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
+        if self.workspace.active_tab().is_virtual() {
+            return;
+        }
         let dir = self.workspace.active_tab().current_path.clone();
         self.shell_worker.send(ShellRequest::CreateFolder {
             dir,
-            base_name: "新建文件夹".to_string(),
+            base_name: current_strings().cmd_new_folder.to_string(),
         });
     }
 
     pub fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = self
+        if self.workspace.active_tab().is_virtual() {
+            return;
+        }
+        let Some(path) = self
             .workspace
             .active_tab()
             .selected_entries()
             .into_iter()
             .next()
+            .map(|e| e.path.clone())
+        else {
+            return;
+        };
+        self.start_rename_path(path, window, cx);
+    }
+
+    /// Enter inline F2 rename explicitly for a captured snapshot `target` path.
+    pub fn start_rename_path(
+        &mut self,
+        target: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.workspace.active_tab().is_virtual() {
+            return;
+        }
+        let Some(entry) = self
+            .workspace
+            .active_tab()
+            .all_entries
+            .iter()
+            .find(|e| e.path == target)
             .cloned()
         else {
             return;
@@ -308,29 +405,30 @@ impl ExplorerApp {
         cx.notify();
     }
 
-    pub fn copy_selected(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
-        let paths = self.selected_path_vec();
+    pub fn clipboard_write_paths(&self, paths: Vec<PathBuf>, mode: ClipboardMode, window: &Window) {
         if !paths.is_empty() {
             self.shell_worker.send(ShellRequest::ClipboardWrite {
                 hwnd: extract_hwnd(window),
                 paths,
-                mode: ClipboardMode::Copy,
+                mode,
             });
         }
+    }
+
+    pub fn copy_selected(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+        let paths = self.selected_path_vec();
+        self.clipboard_write_paths(paths, ClipboardMode::Copy, window);
     }
 
     pub fn cut_selected(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
         let paths = self.selected_path_vec();
-        if !paths.is_empty() {
-            self.shell_worker.send(ShellRequest::ClipboardWrite {
-                hwnd: extract_hwnd(window),
-                paths,
-                mode: ClipboardMode::Cut,
-            });
-        }
+        self.clipboard_write_paths(paths, ClipboardMode::Cut, window);
     }
 
     pub fn paste_here(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+        if self.workspace.active_tab().is_virtual() {
+            return;
+        }
         let target_dir = self.workspace.active_tab().current_path.clone();
         self.shell_worker.send(ShellRequest::Paste {
             hwnd: extract_hwnd(window),
@@ -345,6 +443,11 @@ impl ExplorerApp {
         _cx: &mut Context<Self>,
     ) {
         let paths = self.selected_path_vec();
+        self.delete_paths(paths, permanent, window);
+    }
+
+    /// Delete an explicit snapshot list of paths (used by context menus so mutations never drift).
+    pub fn delete_paths(&mut self, paths: Vec<PathBuf>, permanent: bool, window: &Window) {
         if paths.is_empty() {
             return;
         }
@@ -362,56 +465,19 @@ impl ExplorerApp {
             .selected_path_vec()
             .into_iter()
             .next()
+            .or_else(|| self.selected_home_item.as_ref().map(|(p, _)| p.clone()))
             .unwrap_or_else(|| self.workspace.active_tab().current_path.clone());
+        self.show_properties_for(target, window);
+    }
+
+    pub fn show_properties_for(&self, path: PathBuf, window: &Window) {
         self.shell_worker.send(ShellRequest::ShowProperties {
             hwnd: extract_hwnd(window),
-            path: target,
+            path,
         });
     }
 
-    pub fn open_row_context_menu(
-        &mut self,
-        row_idx: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let row_path = self
-            .workspace
-            .active_tab()
-            .visible_entry(row_idx)
-            .map(|e| e.path.clone());
-        if let Some(p) = row_path
-            && !self.workspace.active_tab().is_selected(&p)
-        {
-            self.workspace
-                .active_tab_mut()
-                .select_row(row_idx, SelectionMode::Replace);
-            cx.notify();
-        }
-        let paths = self.selected_path_vec();
-        if !paths.is_empty() {
-            self.shell_worker.send(ShellRequest::ContextMenu {
-                hwnd: extract_hwnd(window),
-                paths,
-                screen_x: 0,
-                screen_y: 0,
-                refresh_dir: self.workspace.active_tab().current_path.clone(),
-            });
-        }
-    }
-
-    pub fn open_background_context_menu(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
-        let dir = self.workspace.active_tab().current_path.clone();
-        self.shell_worker.send(ShellRequest::ContextMenu {
-            hwnd: extract_hwnd(window),
-            paths: vec![dir.clone()],
-            screen_x: 0,
-            screen_y: 0,
-            refresh_dir: dir,
-        });
-    }
-
-    fn selected_path_vec(&self) -> Vec<PathBuf> {
+    pub(super) fn selected_path_vec(&self) -> Vec<PathBuf> {
         self.workspace
             .active_tab()
             .selected_entries()

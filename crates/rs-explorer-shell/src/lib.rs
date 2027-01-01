@@ -1,13 +1,17 @@
 pub mod context_menu;
 pub mod icon;
+pub mod native_menu;
 pub mod ops;
 pub mod worker;
 
 use thiserror::Error;
 
-pub use icon::{IconPixels, extract_drive_icon, extract_entry_icon};
+pub use icon::{
+    IconKey, IconPixels, IconReady, IconWorker, extract_drive_icon, extract_entry_icon,
+};
+pub use native_menu::NativeMenuItem;
 pub use ops::ClipboardMode;
-pub use worker::{ShellEvent, ShellRequest, ShellWorker};
+pub use worker::{ShellEvent, ShellRequest, ShellWorker, wait_for_in_flight_mutations};
 
 /// Errors emitted by Windows Shell integration operations.
 #[derive(Debug, Error)]

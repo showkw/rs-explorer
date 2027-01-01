@@ -5,7 +5,7 @@ use std::ops::Range;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, Pixels,
-    Point, Render, ShapedLine, SharedString, UTF16Selection, Window, div, point, prelude::*,
+    Point, Render, ShapedLine, SharedString, UTF16Selection, Window, div, point, prelude::*, px,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -80,6 +80,18 @@ impl TextField {
         self.cursor_color = cursor_color;
     }
 
+    pub fn set_placeholder(
+        &mut self,
+        placeholder: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        let next: SharedString = placeholder.into();
+        if self.placeholder != next {
+            self.placeholder = next;
+            cx.notify();
+        }
+    }
+
     pub fn set_text(
         &mut self,
         value: impl Into<String>,
@@ -91,7 +103,7 @@ impl TextField {
         self.content = s.into();
         self.marked_range = None;
         self.selected_range = match selection {
-            Some(r) => r.start.min(len)..r.end.min(len),
+            Some(r) => self.clamp_range(r),
             None => len..len,
         };
         cx.notify();
@@ -109,10 +121,23 @@ impl TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let len = self.content.len();
-        self.selected_range = range.start.min(len)..range.end.min(len);
+        self.selected_range = self.clamp_range(range);
         self.focus_handle.focus(window, cx);
         cx.notify();
+    }
+
+    pub(super) fn clamp_boundary(&self, offset: usize) -> usize {
+        let mut idx = offset.min(self.content.len());
+        while idx > 0 && !self.content.is_char_boundary(idx) {
+            idx -= 1;
+        }
+        idx
+    }
+
+    pub(super) fn clamp_range(&self, range: Range<usize>) -> Range<usize> {
+        let a = self.clamp_boundary(range.start);
+        let b = self.clamp_boundary(range.end);
+        if a <= b { a..b } else { b..a }
     }
 
     fn handle_key_down(
@@ -185,16 +210,19 @@ impl TextField {
                 cx.notify();
             }
             "c" if ctrl => {
-                if !self.selected_range.is_empty() {
+                let range = self.clamp_range(self.selected_range.clone());
+                if !range.is_empty() {
                     cx.write_to_clipboard(ClipboardItem::new_string(
-                        self.content[self.selected_range.clone()].to_string(),
+                        self.content[range].to_string(),
                     ));
                 }
             }
             "x" if ctrl => {
-                if !self.selected_range.is_empty() {
+                let range = self.clamp_range(self.selected_range.clone());
+                if !range.is_empty() {
+                    self.selected_range = range.clone();
                     cx.write_to_clipboard(ClipboardItem::new_string(
-                        self.content[self.selected_range.clone()].to_string(),
+                        self.content[range].to_string(),
                     ));
                     self.replace_text_in_range(None, "", window, cx);
                 }
@@ -264,12 +292,16 @@ impl TextField {
         cx: &mut Context<Self>,
     ) {
         self.focus_handle.focus(window, cx);
-        if event.click_count >= 2 {
+        if self.content.is_empty() {
+            // `last_layout` holds the shaped placeholder when empty; never index into it.
+            self.selected_range = 0..0;
+        } else if event.click_count >= 2 {
             self.selected_range = 0..self.content.len();
         } else if let Some(bounds) = self.last_bounds
             && let Some(layout) = self.last_layout.as_ref()
         {
-            let idx = layout.closest_index_for_x(event.position.x - bounds.left());
+            let raw = layout.closest_index_for_x(event.position.x - bounds.left());
+            let idx = self.clamp_boundary(raw);
             self.selected_range = idx..idx;
         }
         cx.notify();
@@ -285,7 +317,7 @@ impl EntityInputHandler for TextField {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<String> {
-        let range = self.range_from_utf16(&range_utf16);
+        let range = self.clamp_range(self.range_from_utf16(&range_utf16));
         actual_range.replace(self.range_to_utf16(&range));
         Some(self.content[range].to_string())
     }
@@ -296,8 +328,10 @@ impl EntityInputHandler for TextField {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
+        let safe = self.clamp_range(self.selected_range.clone());
+        self.selected_range = safe.clone();
         Some(UTF16Selection {
-            range: self.range_to_utf16(&self.selected_range),
+            range: self.range_to_utf16(&safe),
             reversed: false,
         })
     }
@@ -308,7 +342,7 @@ impl EntityInputHandler for TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.selected_range = self.range_from_utf16(&range_utf16);
+        self.selected_range = self.clamp_range(self.range_from_utf16(&range_utf16));
         window.notify_text_selection_changed(&self.focus_handle);
         cx.notify();
     }
@@ -342,11 +376,12 @@ impl EntityInputHandler for TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let range = range_utf16
+        let raw_range = range_utf16
             .as_ref()
             .map(|r| self.range_from_utf16(r))
             .or_else(|| self.marked_range.clone())
             .unwrap_or_else(|| self.selected_range.clone());
+        let range = self.clamp_range(raw_range);
         let updated = format!(
             "{}{}{}",
             &self.content[..range.start],
@@ -370,11 +405,12 @@ impl EntityInputHandler for TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let range = range_utf16
+        let raw_range = range_utf16
             .as_ref()
             .map(|r| self.range_from_utf16(r))
             .or_else(|| self.marked_range.clone())
             .unwrap_or_else(|| self.selected_range.clone());
+        let range = self.clamp_range(raw_range);
         let updated = format!(
             "{}{}{}",
             &self.content[..range.start],
@@ -388,7 +424,11 @@ impl EntityInputHandler for TextField {
         let added = new_text.encode_utf16().count();
         self.selected_range = new_selected_range_utf16.map_or_else(
             || (range.start + new_text.len())..(range.start + new_text.len()),
-            |sel| self.range_from_utf16(&(base + sel.start.min(added)..base + sel.end.min(added))),
+            |sel| {
+                let mapped = self
+                    .range_from_utf16(&(base + sel.start.min(added)..base + sel.end.min(added)));
+                self.clamp_range(mapped)
+            },
         );
         window.notify_text_input_changed(&self.focus_handle);
         cx.emit(TextFieldEvent::Changed(updated));
@@ -402,8 +442,14 @@ impl EntityInputHandler for TextField {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
+        if self.content.is_empty() {
+            return Some(Bounds::from_corners(
+                point(bounds.left(), bounds.top()),
+                point(bounds.left(), bounds.bottom()),
+            ));
+        }
         let layout = self.last_layout.as_ref()?;
-        let range = self.range_from_utf16(&range_utf16);
+        let range = self.clamp_range(self.range_from_utf16(&range_utf16));
         Some(Bounds::from_corners(
             point(
                 bounds.left() + layout.x_for_index(range.start),
@@ -434,9 +480,13 @@ impl EntityInputHandler for TextField {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
+        if self.content.is_empty() {
+            return Some(0);
+        }
         let local = self.last_bounds?.localize(&pt)?;
         let layout = self.last_layout.as_ref()?;
-        Some(self.offset_to_utf16(layout.closest_index_for_x(local.x)))
+        let idx = self.clamp_boundary(layout.closest_index_for_x(local.x));
+        Some(self.offset_to_utf16(idx))
     }
 }
 
@@ -450,6 +500,7 @@ impl Render for TextField {
             .h_full()
             .flex()
             .items_center()
+            .text_size(px(12.0))
             .overflow_hidden()
             .on_key_down(cx.listener(Self::handle_key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))

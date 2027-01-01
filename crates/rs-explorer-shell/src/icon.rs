@@ -1,4 +1,8 @@
-use std::path::Path;
+use crossbeam_channel::{Receiver, Sender, unbounded};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 
 /// Decoded 32-bit BGRA icon pixels suitable for direct GPUI `RenderImage` upload.
 #[derive(Debug, Clone)]
@@ -9,14 +13,139 @@ pub struct IconPixels {
     pub bgra: Vec<u8>,
 }
 
-/// Extract the authentic Windows Shell small icon for a file extension or folder without
-/// touching disk when `SHGFI_USEFILEATTRIBUTES` is used, ensuring zero-stall icon rendering.
+/// Cache key identifying a requested Windows Shell icon.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum IconKey {
+    FolderSmall,
+    FolderLarge,
+    ExtensionSmall(String),
+    PathSmall(PathBuf),
+    PathLarge(PathBuf),
+}
+
+/// Completed icon & OS-localized file type extraction delivered asynchronously to the UI thread.
+#[derive(Debug, Clone)]
+pub struct IconReady {
+    pub key: IconKey,
+    pub pixels: Option<IconPixels>,
+    pub type_name: Option<String>,
+}
+
+enum IconCmd {
+    Fetch(IconKey),
+    Shutdown,
+}
+
+/// Dedicated background COM STA worker extracting Windows Shell icons off the GPUI UI thread
+/// so `SHGetFileInfoW` / GDI calls never stall rendering frames.
+pub struct IconWorker {
+    req_tx: Sender<IconCmd>,
+    res_rx: Receiver<IconReady>,
+    shutdown: Arc<AtomicBool>,
+}
+
+impl IconWorker {
+    #[must_use]
+    pub fn spawn() -> Self {
+        let (req_tx, req_rx) = unbounded::<IconCmd>();
+        let (res_tx, res_rx) = unbounded::<IconReady>();
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let worker_shut = Arc::clone(&shutdown);
+        // Detached STA icon thread checks `shutdown` before every fetch so window close is instant.
+        let _ = thread::Builder::new()
+            .name("rs-explorer-icons-sta".to_string())
+            .spawn(move || run_icon_loop(req_rx, res_tx, worker_shut));
+        Self {
+            req_tx,
+            res_rx,
+            shutdown,
+        }
+    }
+
+    pub fn request(&self, key: IconKey) {
+        let _ = self.req_tx.send(IconCmd::Fetch(key));
+    }
+
+    #[must_use]
+    pub fn receiver(&self) -> &Receiver<IconReady> {
+        &self.res_rx
+    }
+}
+
+impl Drop for IconWorker {
+    fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::Release);
+        let _ = self.req_tx.send(IconCmd::Shutdown);
+    }
+}
+
+fn run_icon_loop(req_rx: Receiver<IconCmd>, res_tx: Sender<IconReady>, shutdown: Arc<AtomicBool>) {
+    #[cfg(windows)]
+    let _com = init_sta_com();
+
+    while let Ok(cmd) = req_rx.recv() {
+        if shutdown.load(Ordering::Acquire) {
+            break;
+        }
+        let IconCmd::Fetch(key) = cmd else {
+            break;
+        };
+        let (pixels, type_name) = match &key {
+            IconKey::FolderSmall => extract_entry_icon_and_type("", true, false),
+            IconKey::FolderLarge => extract_entry_icon_and_type("", true, true),
+            IconKey::ExtensionSmall(ext) => extract_entry_icon_and_type(ext, false, false),
+            IconKey::PathSmall(path) => extract_path_icon_and_type(path, false),
+            IconKey::PathLarge(path) => extract_path_icon_and_type(path, true),
+        };
+        let _ = res_tx.send(IconReady {
+            key,
+            pixels,
+            type_name,
+        });
+    }
+}
+
 #[cfg(windows)]
+struct StaGuard(bool);
+#[cfg(windows)]
+impl Drop for StaGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: Matches `CoInitializeEx` on this worker thread.
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        }
+    }
+}
+
+#[cfg(windows)]
+fn init_sta_com() -> StaGuard {
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+    // SAFETY: Initialize single-threaded COM apartment once for `SHGetFileInfoW`.
+    StaGuard(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
+}
+
+/// Extract the authentic Windows Shell small icon for a file extension or folder.
 #[must_use]
 pub fn extract_entry_icon(extension: &str, is_dir: bool) -> Option<IconPixels> {
+    extract_entry_icon_and_type(extension, is_dir, false).0
+}
+
+/// Extract the real Windows Shell small icon for a specific drive root or known folder path.
+#[must_use]
+pub fn extract_drive_icon(path: &Path) -> Option<IconPixels> {
+    extract_path_icon_and_type(path, false).0
+}
+
+#[cfg(windows)]
+fn extract_entry_icon_and_type(
+    extension: &str,
+    is_dir: bool,
+    large: bool,
+) -> (Option<IconPixels>, Option<String>) {
     use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL};
     use windows::Win32::UI::Shell::{
-        SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
+        SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SMALLICON, SHGFI_TYPENAME,
+        SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW,
     };
     use windows::core::PCWSTR;
 
@@ -33,62 +162,101 @@ pub fn extract_entry_icon(extension: &str, is_dir: bool) -> Option<IconPixels> {
     } else {
         FILE_ATTRIBUTE_NORMAL
     };
+    let size_flag = if large {
+        SHGFI_LARGEICON
+    } else {
+        SHGFI_SMALLICON
+    };
     let mut info = SHFILEINFOW::default();
 
-    // SAFETY: `name_w` is NUL-terminated UTF-16 and `info` receives an owned `HICON`.
+    // SAFETY: `name_w` is NUL-terminated UTF-16 and `info` receives an owned `HICON` + type name.
     let rc = unsafe {
         SHGetFileInfoW(
             PCWSTR(name_w.as_ptr()),
             attrs,
             Some(&mut info),
             std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES,
+            SHGFI_ICON | SHGFI_TYPENAME | size_flag | SHGFI_USEFILEATTRIBUTES,
         )
     };
-    if rc == 0 || info.hIcon.is_invalid() {
-        return None;
+    if rc == 0 {
+        return (None, None);
     }
-
-    hicon_to_bgra(info.hIcon)
+    let end = info
+        .szTypeName
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(info.szTypeName.len());
+    let type_name = {
+        let s = String::from_utf16_lossy(&info.szTypeName[..end]);
+        (!s.is_empty()).then_some(s)
+    };
+    let pixels = if info.hIcon.is_invalid() {
+        None
+    } else {
+        hicon_to_bgra(info.hIcon)
+    };
+    (pixels, type_name)
 }
 
-/// Extract the real Windows icon for a specific drive root or known folder path (e.g. `C:\`).
 #[cfg(windows)]
-#[must_use]
-pub fn extract_drive_icon(path: &Path) -> Option<IconPixels> {
+fn extract_path_icon_and_type(path: &Path, large: bool) -> (Option<IconPixels>, Option<String>) {
     use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
-    use windows::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGetFileInfoW};
+    use windows::Win32::UI::Shell::{
+        SHFILEINFOW, SHGFI_ADDOVERLAYS, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SMALLICON,
+        SHGFI_TYPENAME, SHGetFileInfoW,
+    };
     use windows::core::PCWSTR;
 
     let path_w = crate::ops::to_utf16_nul(path);
+    let size_flag = if large {
+        SHGFI_LARGEICON
+    } else {
+        SHGFI_SMALLICON
+    };
     let mut info = SHFILEINFOW::default();
-    // SAFETY: `path_w` is NUL-terminated UTF-16 and `info` receives an owned `HICON`.
+    // SAFETY: `path_w` is NUL-terminated UTF-16 and `info` receives an owned `HICON` + type name.
     let rc = unsafe {
         SHGetFileInfoW(
             PCWSTR(path_w.as_ptr()),
             FILE_FLAGS_AND_ATTRIBUTES(0),
             Some(&mut info),
             std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_SMALLICON,
+            SHGFI_ICON | SHGFI_TYPENAME | SHGFI_ADDOVERLAYS | size_flag,
         )
     };
-    if rc == 0 || info.hIcon.is_invalid() {
-        return None;
+    if rc == 0 {
+        return (None, None);
     }
-
-    hicon_to_bgra(info.hIcon)
+    let end = info
+        .szTypeName
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(info.szTypeName.len());
+    let type_name = {
+        let s = String::from_utf16_lossy(&info.szTypeName[..end]);
+        (!s.is_empty()).then_some(s)
+    };
+    let pixels = if info.hIcon.is_invalid() {
+        None
+    } else {
+        hicon_to_bgra(info.hIcon)
+    };
+    (pixels, type_name)
 }
 
 #[cfg(not(windows))]
-#[must_use]
-pub fn extract_entry_icon(_extension: &str, _is_dir: bool) -> Option<IconPixels> {
-    None
+fn extract_entry_icon_and_type(
+    _extension: &str,
+    _is_dir: bool,
+    _large: bool,
+) -> (Option<IconPixels>, Option<String>) {
+    (None, None)
 }
 
 #[cfg(not(windows))]
-#[must_use]
-pub fn extract_drive_icon(_path: &Path) -> Option<IconPixels> {
-    None
+fn extract_path_icon_and_type(_path: &Path, _large: bool) -> (Option<IconPixels>, Option<String>) {
+    (None, None)
 }
 
 #[cfg(windows)]
@@ -146,7 +314,6 @@ fn hicon_to_bgra(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Optio
 
     let width = bmp.bmWidth as u32;
     let height = bmp.bmHeight as u32;
-
     // SAFETY: Creates a memory DC compatible with screen; deleted before returning.
     let hdc = unsafe { CreateCompatibleDC(None) };
     if hdc.is_invalid() {
@@ -157,7 +324,6 @@ fn hicon_to_bgra(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Optio
         bmiHeader: BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
             biWidth: width as i32,
-            // Negative height requests top-down BGRA scanlines directly.
             biHeight: -(height as i32),
             biPlanes: 1,
             biBitCount: 32,
@@ -168,7 +334,7 @@ fn hicon_to_bgra(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Optio
     };
 
     let mut bgra = vec![0u8; (width * height * 4) as usize];
-    // SAFETY: `bgra` holds `width * height * 4` bytes matching `bi` top-down 32-bit BGRA format.
+    // SAFETY: `bgra` holds `width * height * 4` bytes matching top-down 32-bit BGRA format.
     let lines = unsafe {
         GetDIBits(
             hdc,
@@ -181,7 +347,6 @@ fn hicon_to_bgra(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Optio
         )
     };
 
-    // If legacy icon has all-zero alpha bytes, reconstruct alpha from `hbmMask`.
     let any_alpha = bgra.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
     if lines > 0 && !any_alpha && !icon_info.hbmMask.is_invalid() {
         let mut mask = vec![0u8; (width * height * 4) as usize];
@@ -211,7 +376,6 @@ fn hicon_to_bgra(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Optio
 
     // SAFETY: Frees temporary memory DC.
     let _ = unsafe { DeleteDC(hdc) };
-
     if lines == 0 {
         return None;
     }

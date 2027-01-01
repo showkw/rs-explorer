@@ -37,6 +37,7 @@ Windows 原生资源管理器长期受限于历史 COM/Shell 耦合与 WinUI 叠
 | `crates/rs-explorer-view` | 零 GPUI 依赖纯状态机（多标签、导航历史、面包屑、过滤排序、多选），毫秒级单元测试 |
 | `crates/rs-explorer-shell` | 专用 COM STA 线程：原生 `IContextMenu` 右键菜单、系统剪贴板（`CF_HDROP`）、真实回收站/永久删除、属性弹窗、终端启动、Win32 真实图标提取 |
 | `crates/rs-explorer-app` | 极薄 GPUI D3D11 + DirectComposition 原生 Windows 桌面端 |
+| `crates/rs-explorer-e2e` | 自动化全量 E2E 验证工程（覆盖大目录/长路径/监听/排序搜索/COM STA 剪贴板删除图标/配置皮肤及真实桌面窗口与内存/优雅退出） |
 | `tools/bench-probe` | 量化性能探针（真实目录流式枚举吞吐与 10 万条排序/筛选延迟基准） |
 
 ## 快速开始
@@ -64,6 +65,10 @@ cargo t
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+
+# 运行全量自动化 E2E 真实测试套件
+cargo build --profile quick -p rs-explorer-app -p bench-probe
+cargo e2e
 
 # 运行量化性能探针
 cargo probe -- --dir C:\Windows\System32 --synthetic 100000

@@ -11,6 +11,7 @@ mod statusbar;
 mod theme;
 mod titlebar;
 mod toolbar;
+mod views;
 
 use std::path::PathBuf;
 
@@ -19,7 +20,7 @@ use gpui::{
     prelude::*, px, size,
 };
 use gpui_platform::application;
-use rs_explorer_core::config::{default_config_path, load_config_from};
+use rs_explorer_core::config::{default_config_path, load_or_inherit_config_from};
 use rs_explorer_core::skin::{BackdropKind, default_themes_dir, load_all_skins};
 
 use crate::actions::bind_keys;
@@ -30,7 +31,7 @@ fn main() {
 
     let initial_path = std::env::args_os().nth(1).map(PathBuf::from);
     let config_path = default_config_path();
-    let config = load_config_from(&config_path);
+    let config = load_or_inherit_config_from(&config_path);
     let themes_dir = default_themes_dir();
     let skins = load_all_skins(&themes_dir);
     let backdrop = skins
@@ -79,4 +80,7 @@ fn main() {
         })
         .detach_and_log_err(cx);
     });
+
+    // Window is already closed; wait cleanly only if an active file mutation is still mid-flight.
+    rs_explorer_shell::wait_for_in_flight_mutations(std::time::Duration::from_secs(30));
 }

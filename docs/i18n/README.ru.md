@@ -37,6 +37,7 @@
 | `crates/rs-explorer-view` | Чистая машина состояний без GPUI (вкладки, история, путь, сортировка/фильтрация, множественное выделение) с быстрыми модульными тестами |
 | `crates/rs-explorer-shell` | Выделенный поток COM STA: системное меню `IContextMenu`, буфер обмена `CF_HDROP`, Корзина/удаление, Свойства, запуск терминала, извлечение значков Win32 |
 | `crates/rs-explorer-app` | Тонкий десктопный клиент Windows на GPUI D3D11 + DirectComposition |
+| `crates/rs-explorer-e2e` | Полный автоматический E2E-набор (FS, поиск, COM STA буфер обмена/удаление/значки, запуск реального окна, память и `WM_CLOSE`) |
 | `tools/bench-probe` | Инструмент замера пропускной способности чтения каталогов и задержки сортировки/фильтрации 100 тыс. элементов |
 
 ## Быстрый старт
@@ -49,6 +50,8 @@ cargo t
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo build --profile quick -p rs-explorer-app -p bench-probe
+cargo e2e
 cargo probe -- --dir C:\Windows\System32 --synthetic 100000
 cargo build --release -p rs-explorer-app
 ```

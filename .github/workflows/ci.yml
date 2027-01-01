@@ -95,9 +95,11 @@ jobs:
           key: full-desktop
       - name: Run Clippy (deny warnings)
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Run full workspace tests
-        run: cargo test --workspace
-      - name: Build desktop binary (quick profile)
-        run: cargo quick-app
+      - name: Run full workspace unit tests
+        run: cargo test --workspace --exclude rs-explorer-e2e
+      - name: Build desktop binary & bench-probe (quick profile)
+        run: cargo build --profile quick -p rs-explorer-app -p bench-probe
+      - name: Run full E2E verification suite
+        run: cargo e2e
       - name: Smoke run bench-probe
         run: cargo probe -- --synthetic 25000

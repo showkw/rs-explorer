@@ -37,6 +37,7 @@
 | `crates/rs-explorer-view` | GPUI 非依存の純粋な状態マシン（マルチタブ、履歴、パンくず、ソート／フィルタ、複数選択）と高速単体テスト |
 | `crates/rs-explorer-shell` | 専用 COM STA スレッドによるネイティブ `IContextMenu`、`CF_HDROP` クリップボード連携、ごみ箱／完全削除、プロパティ、ターミナル起動、Win32 アイコン抽出 |
 | `crates/rs-explorer-app` | 軽量な GPUI D3D11 + DirectComposition Windows デスクトップクライアント |
+| `crates/rs-explorer-e2e` | 全機能自動 E2E テストスイート（FS・検索・COM STA クリップボード／削除／アイコン・実ウィンドウ起動／メモリ／正常終了検証） |
 | `tools/bench-probe` | 実ディレクトリ列挙スループットと 10 万件ソート／フィルタ遅延の定量ベンチマーク |
 
 ## クイックスタート
@@ -49,6 +50,8 @@ cargo t
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo build --profile quick -p rs-explorer-app -p bench-probe
+cargo e2e
 cargo probe -- --dir C:\Windows\System32 --synthetic 100000
 cargo build --release -p rs-explorer-app
 ```

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use rs_explorer_core::sort::{SortColumn, SortDirection};
 
+use crate::location::TabLocation;
 use crate::tab::TabState;
 
 /// Aggregated status bar readout for the currently active tab.
@@ -33,7 +34,31 @@ impl ExplorerWorkspace {
         sort_column: SortColumn,
         sort_direction: SortDirection,
     ) -> Self {
-        let first = TabState::new(1, initial_path, show_hidden, sort_column, sort_direction);
+        Self::new_at(
+            TabLocation::Directory(initial_path.clone()),
+            initial_path,
+            show_hidden,
+            sort_column,
+            sort_direction,
+        )
+    }
+
+    #[must_use]
+    pub fn new_at(
+        location: TabLocation,
+        fallback_dir: PathBuf,
+        show_hidden: bool,
+        sort_column: SortColumn,
+        sort_direction: SortDirection,
+    ) -> Self {
+        let first = TabState::new_at(
+            1,
+            location,
+            fallback_dir,
+            show_hidden,
+            sort_column,
+            sort_direction,
+        );
         Self {
             tabs: vec![first],
             active_index: 0,
@@ -69,11 +94,17 @@ impl ExplorerWorkspace {
 
     /// Open a new tab rooted at `path`, activate it, and return its unique tab id.
     pub fn open_tab(&mut self, path: PathBuf) -> u64 {
+        self.open_tab_at(TabLocation::Directory(path.clone()), path)
+    }
+
+    /// Open a new tab at a virtual or physical [`TabLocation`], activate it, and return its id.
+    pub fn open_tab_at(&mut self, location: TabLocation, fallback_dir: PathBuf) -> u64 {
         let id = self.next_tab_id;
         self.next_tab_id += 1;
-        let tab = TabState::new(
+        let tab = TabState::new_at(
             id,
-            path,
+            location,
+            fallback_dir,
             self.show_hidden,
             self.default_sort_column,
             self.default_sort_direction,

@@ -2,11 +2,12 @@ use gpui::{
     Context, InteractiveElement, IntoElement, MouseButton, ParentElement,
     StatefulInteractiveElement, Styled, Window, WindowControlArea, div, img, prelude::*, px,
 };
+use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
 
-/// Faithful Windows 11 23H2 integrated tab bar with Segoe Fluent Icons caption controls.
+/// Faithful Windows 11 23H2 integrated tab bar with real drive/folder icons and Fluent chrome.
 pub fn render_titlebar(
     app: &mut ExplorerApp,
     theme: &ExplorerTheme,
@@ -15,10 +16,35 @@ pub fn render_titlebar(
 ) -> impl IntoElement + use<> {
     let active_idx = app.workspace.active_index();
     let is_maximized = window.is_maximized();
-    let tab_count = app.workspace.tabs().len();
-    let folder_icon = app.icon_cache.icon_for_entry("", true);
+    let folder_icon = app.icon_cache.entry_icon("", true);
     let icon_font = theme.icon_font.clone();
     let tab_radius = px(theme.tab_radius);
+
+    let tab_meta: Vec<_> = app
+        .workspace
+        .tabs()
+        .iter()
+        .map(|tab| {
+            let title = app.display_title_for_location(&tab.location);
+            let is_special = matches!(
+                &tab.location,
+                TabLocation::Directory(path)
+                    if app.drives.iter().any(|d| d.root_path == *path)
+                        || app.quick_access.iter().any(|q| q.path == *path)
+            );
+            (tab.id, tab.location.clone(), title, is_special)
+        })
+        .collect();
+    let tab_views: Vec<_> = tab_meta
+        .into_iter()
+        .map(|(id, loc, title, is_special)| {
+            let special_icon = match &loc {
+                TabLocation::Directory(path) if is_special => app.icon_cache.path_small_icon(path),
+                _ => None,
+            };
+            (id, loc, title, special_icon)
+        })
+        .collect();
 
     div()
         .h(px(38.0))
@@ -36,56 +62,27 @@ pub fn render_titlebar(
                 .h_full()
                 .pt_1p5()
                 .overflow_hidden()
-                .children(app.workspace.tabs().iter().enumerate().map(|(ix, tab)| {
-                    let active = ix == active_idx;
-                    let title = tab.title();
-                    let icon_opt = folder_icon.clone();
-                    let icon_f = icon_font.clone();
+                .children(tab_views.into_iter().enumerate().map(
+                    |(ix, (tab_id, loc, title, drive_icon))| {
+                        let active = ix == active_idx;
+                        let icon_opt = drive_icon.or_else(|| folder_icon.clone());
+                        let icon_f = icon_font.clone();
 
-                    div()
-                        .id(("tab", tab.id as usize))
-                        .h(px(32.0))
-                        .min_w(px(140.0))
-                        .max_w(px(230.0))
-                        .px_2p5()
-                        .rounded_t(tab_radius)
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .cursor_pointer()
-                        .bg(if active {
-                            theme.tab_active_bg
-                        } else {
-                            ExplorerTheme::transparent()
-                        })
-                        .when(!active, |el| el.hover(|s| s.bg(theme.tab_hover_bg)))
-                        .when(active, |el| {
-                            el.border_t_1()
-                                .border_l_1()
-                                .border_r_1()
-                                .border_color(theme.border_subtle)
-                        })
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, window, cx| {
-                                this.switch_tab(ix, window, cx);
-                            }),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Middle,
-                            cx.listener(move |this, _, window, cx| {
-                                this.close_tab_at(ix, window, cx);
-                            }),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .overflow_hidden()
-                                .child(if let Some(icon) = icon_opt {
+                        let tab_icon = match loc {
+                            TabLocation::Home => div()
+                                .font_family(icon_f.clone())
+                                .text_size(px(13.0))
+                                .text_color(theme.accent)
+                                .child(fluent_icons::HOME)
+                                .into_any_element(),
+                            TabLocation::ThisPc => div()
+                                .font_family(icon_f.clone())
+                                .text_size(px(13.0))
+                                .text_color(theme.accent)
+                                .child(fluent_icons::THIS_PC)
+                                .into_any_element(),
+                            TabLocation::Directory(_) => {
+                                if let Some(icon) = icon_opt {
                                     img(icon)
                                         .w(px(15.0))
                                         .h(px(15.0))
@@ -98,25 +95,71 @@ pub fn render_titlebar(
                                         .text_color(theme.folder_tint)
                                         .child(fluent_icons::FOLDER)
                                         .into_any_element()
-                                })
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_xs()
-                                        .text_color(if active {
-                                            theme.text_primary
-                                        } else {
-                                            theme.text_secondary
-                                        })
-                                        .child(title),
-                                ),
-                        )
-                        .when(tab_count > 1, |el| {
-                            el.child(
+                                }
+                            }
+                        };
+
+                        div()
+                            .id(("tab", tab_id as usize))
+                            .h(px(32.0))
+                            .min_w(px(164.0))
+                            .max_w(px(236.0))
+                            .px_2p5()
+                            .rounded_t(tab_radius)
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .cursor_pointer()
+                            .bg(if active {
+                                theme.tab_active_bg
+                            } else {
+                                ExplorerTheme::transparent()
+                            })
+                            .when(!active, |el| el.hover(|s| s.bg(theme.tab_hover_bg)))
+                            .when(active, |el| {
+                                el.border_t_1()
+                                    .border_l_1()
+                                    .border_r_1()
+                                    .border_color(theme.border_subtle)
+                            })
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, window, cx| {
+                                    this.switch_tab(ix, window, cx);
+                                }),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Middle,
+                                cx.listener(move |this, _, window, cx| {
+                                    this.close_tab_at(ix, window, cx);
+                                }),
+                            )
+                            .child(
                                 div()
-                                    .id(("tab-close", tab.id as usize))
+                                    .flex_1()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .overflow_hidden()
+                                    .child(tab_icon)
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_xs()
+                                            .text_color(if active {
+                                                theme.text_primary
+                                            } else {
+                                                theme.text_secondary
+                                            })
+                                            .child(title),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id(("tab-close", tab_id as usize))
                                     .w(px(20.0))
                                     .h(px(20.0))
                                     .rounded(px(4.0))
@@ -138,8 +181,8 @@ pub fn render_titlebar(
                                     )
                                     .child(fluent_icons::CLOSE),
                             )
-                        })
-                }))
+                    },
+                ))
                 .child(
                     div()
                         .id("new-tab-btn")

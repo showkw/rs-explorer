@@ -10,8 +10,15 @@ pub mod fluent_icons {
     pub const REFRESH: &str = "\u{E72C}";
     pub const SEARCH: &str = "\u{E721}";
     pub const CHEVRON_RIGHT: &str = "\u{E76C}";
+    pub const CHEVRON_DOWN: &str = "\u{E70D}";
     pub const ADD: &str = "\u{E710}";
     pub const CLOSE: &str = "\u{E711}";
+    pub const MORE: &str = "\u{E712}";
+    pub const PIN: &str = "\u{E718}";
+    pub const LINK_COPY: &str = "\u{E71B}";
+    pub const SORT: &str = "\u{E8CB}";
+    pub const OPEN_NEW_TAB: &str = "\u{E8A7}";
+    pub const FOLDER_OPEN: &str = "\u{E838}";
     pub const CHROME_MIN: &str = "\u{E921}";
     pub const CHROME_MAX: &str = "\u{E922}";
     pub const CHROME_RESTORE: &str = "\u{E923}";
@@ -43,7 +50,9 @@ pub mod fluent_icons {
 /// Resolved runtime GPU color & metric tokens materialized from a [`ThemeSkin`].
 #[derive(Debug, Clone)]
 pub struct ExplorerTheme {
+    pub skin_id: String,
     pub skin_name: String,
+    pub is_dark: bool,
     pub ui_font: SharedString,
     pub icon_font: SharedString,
     pub row_height: f32,
@@ -55,6 +64,7 @@ pub struct ExplorerTheme {
     pub commandbar_bg: Hsla,
     pub sidebar_bg: Hsla,
     pub content_bg: Hsla,
+    pub surface_bg: Hsla,
     pub tab_active_bg: Hsla,
     pub tab_hover_bg: Hsla,
     pub input_bg: Hsla,
@@ -91,7 +101,9 @@ impl ExplorerTheme {
         let c = |hex: &str, fallback: u32| -> Hsla { rgba(parse_hex_rgba(hex, fallback)).into() };
 
         Self {
+            skin_id: skin.id.clone(),
             skin_name: skin.name.clone(),
+            is_dark,
             ui_font: skin.metrics.ui_font.clone().into(),
             icon_font: skin.metrics.icon_font.clone().into(),
             row_height: skin.metrics.row_height.clamp(24.0, 44.0),
@@ -103,6 +115,7 @@ impl ExplorerTheme {
             commandbar_bg: c(&p.commandbar_bg, 0x2020_20F0),
             sidebar_bg: c(&p.sidebar_bg, 0x1E1E_1ED0),
             content_bg: c(&p.content_bg, 0x1919_19F8),
+            surface_bg: c(&p.surface_bg, 0x2B2B_2BF8),
             tab_active_bg: c(&p.tab_active_bg, 0x2626_26FF),
             tab_hover_bg: c(&p.tab_hover_bg, 0xFFFF_FF12),
             input_bg: c(&p.input_bg, 0x2E2E_2EFF),

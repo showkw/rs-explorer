@@ -1,10 +1,12 @@
 use std::sync::Arc;
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
-    RenderImage, StatefulInteractiveElement, Styled, div, img, prelude::*, px, uniform_list,
+    Context, CursorStyle, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement, RenderImage, StatefulInteractiveElement, Styled, div, img, prelude::*, px,
+    uniform_list,
 };
-use rs_explorer_core::entry::{FileEntry, format_size, format_timestamp};
+use rs_explorer_core::entry::{FileEntry, format_list_size, format_timestamp};
+use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::sort::{SortColumn, SortDirection};
 use rs_explorer_view::SelectionMode;
 
@@ -18,6 +20,7 @@ pub fn render_file_list(
     theme: &ExplorerTheme,
     cx: &mut Context<ExplorerApp>,
 ) -> impl IntoElement + use<> {
+    let s = current_strings();
     let tab = app.workspace.active_tab();
     let item_count = tab.visible_len();
     let sort_col = tab.sort_column;
@@ -25,6 +28,7 @@ pub fn render_file_list(
     let error_message = tab.error_message.clone();
     let is_loading = tab.is_loading;
     let has_filter = !tab.filter_query.trim().is_empty() || tab.is_deep_search();
+    let col_widths = app.config.col_widths;
     let theme_copy = theme.clone();
 
     div()
@@ -38,54 +42,55 @@ pub fn render_file_list(
             div()
                 .h(px(32.0))
                 .w_full()
-                .px_3()
+                .pl(px(24.0))
+                .pr(px(16.0))
                 .flex()
                 .items_center()
                 .border_b_1()
                 .border_color(theme.border_subtle)
-                .text_xs()
+                .text_size(px(12.0))
                 .text_color(theme.text_secondary)
                 .child(sort_header(
                     "col-name",
-                    "名称",
+                    0,
+                    s.col_name,
                     SortColumn::Name,
                     sort_col,
                     sort_dir,
-                    None,
-                    true,
+                    col_widths[0],
                     theme,
                     cx,
                 ))
                 .child(sort_header(
                     "col-modified",
-                    "修改日期",
+                    1,
+                    s.col_modified,
                     SortColumn::Modified,
                     sort_col,
                     sort_dir,
-                    Some(150.0),
-                    false,
+                    col_widths[1],
                     theme,
                     cx,
                 ))
                 .child(sort_header(
                     "col-kind",
-                    "类型",
+                    2,
+                    s.col_type,
                     SortColumn::Kind,
                     sort_col,
                     sort_dir,
-                    Some(130.0),
-                    false,
+                    col_widths[2],
                     theme,
                     cx,
                 ))
                 .child(sort_header(
                     "col-size",
-                    "大小",
+                    3,
+                    s.col_size,
                     SortColumn::Size,
                     sort_col,
                     sort_dir,
-                    Some(104.0),
-                    false,
+                    col_widths[3],
                     theme,
                     cx,
                 )),
@@ -103,17 +108,17 @@ pub fn render_file_list(
                     div()
                         .text_sm()
                         .text_color(theme.danger)
-                        .child("无法打开此目录"),
+                        .child(s.cannot_open_folder),
                 )
                 .child(div().text_xs().text_color(theme.text_secondary).child(err))
                 .into_any_element()
         } else if item_count == 0 {
             let empty_text = if is_loading {
-                "正在高速加载..."
+                s.loading_folder
             } else if has_filter {
-                "没有匹配条件的项目（按 Enter 可深度搜索全部子目录）"
+                s.no_matching_items
             } else {
-                "此文件夹为空"
+                s.empty_folder
             };
             div()
                 .flex_1()
@@ -123,9 +128,16 @@ pub fn render_file_list(
                 .text_sm()
                 .text_color(theme.text_muted)
                 .on_mouse_down(
-                    MouseButton::Right,
+                    MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
-                        this.open_background_context_menu(window, cx);
+                        this.dismiss_context_menu(cx);
+                        this.focus_list(window, cx);
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        this.open_background_context_menu(event.position, window, cx);
                     }),
                 )
                 .child(empty_text)
@@ -138,13 +150,14 @@ pub fn render_file_list(
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
+                        this.dismiss_context_menu(cx);
                         this.focus_list(window, cx);
                     }),
                 )
                 .on_mouse_down(
                     MouseButton::Right,
-                    cx.listener(|this, _, window, cx| {
-                        this.open_background_context_menu(window, cx);
+                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        this.open_background_context_menu(event.position, window, cx);
                     }),
                 )
                 .child(
@@ -159,21 +172,34 @@ pub fn render_file_list(
                                 else {
                                     continue;
                                 };
-                                let icon = this
+                                let icon = this.icon_cache.entry_icon_for_path(
+                                    &entry.path,
+                                    &entry.extension,
+                                    entry.is_dir(),
+                                );
+                                let type_label = this
                                     .icon_cache
-                                    .icon_for_entry(&entry.extension, entry.is_dir());
+                                    .entry_type_name_for_path(
+                                        &entry.path,
+                                        &entry.extension,
+                                        entry.is_dir(),
+                                    )
+                                    .map_or_else(|| entry.type_label(), str::to_string);
                                 let selected = this.workspace.active_tab().is_selected(&entry.path);
                                 let focused =
                                     this.workspace.active_tab().focused_index == Some(row_idx);
                                 let renaming = this.renaming_path.as_ref() == Some(&entry.path);
+                                let menu_open = this.context_menu.is_some();
                                 rows.push(render_row(
                                     this,
                                     row_idx,
                                     &entry,
                                     icon,
+                                    type_label,
                                     selected,
                                     focused,
                                     renaming,
+                                    menu_open,
                                     &theme_copy,
                                     cx,
                                 ));
@@ -192,12 +218,12 @@ pub fn render_file_list(
 #[allow(clippy::too_many_arguments)]
 fn sort_header(
     id: &'static str,
+    col_idx: usize,
     label: &'static str,
     column: SortColumn,
     active_col: SortColumn,
     active_dir: SortDirection,
-    fixed_width: Option<f32>,
-    flex_grow: bool,
+    width: f32,
     theme: &ExplorerTheme,
     cx: &mut Context<ExplorerApp>,
 ) -> impl IntoElement + use<> {
@@ -211,20 +237,53 @@ fn sort_header(
     };
 
     div()
-        .id(id)
+        .w(px(width))
+        .flex_none()
         .h_full()
-        .px_2()
         .flex()
         .items_center()
-        .cursor_pointer()
-        .hover(|s| s.bg(theme.row_hover_bg).text_color(theme.text_primary))
-        .when(flex_grow, |el| el.flex_1().min_w(px(180.0)))
-        .when_some(fixed_width, |el, w| el.w(px(w)).flex_none())
-        .when(column == SortColumn::Size, |el| el.justify_end())
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.toggle_sort(column, cx);
-        }))
-        .child(format!("{label}{arrow}"))
+        .child(
+            div()
+                .id(id)
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .px_2()
+                .flex()
+                .items_center()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.row_hover_bg).text_color(theme.text_primary))
+                .when(column == SortColumn::Size, |el| el.justify_end())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_sort(column, cx);
+                }))
+                .child(format!("{label}{arrow}")),
+        )
+        .child(
+            div()
+                .id(("col-resize", col_idx))
+                .w(px(6.0))
+                .h_full()
+                .flex_none()
+                .cursor(CursorStyle::ResizeLeftRight)
+                .flex()
+                .items_center()
+                .justify_center()
+                .hover(|s| s.bg(theme.row_hover_bg))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        let start_x: f32 = event.position.x.into();
+                        let start_w = this.config.col_widths[col_idx];
+                        this.resizing_col = Some((col_idx, start_x, start_w));
+                        cx.notify();
+                    }),
+                )
+                .child(div().w(px(1.0)).h(px(16.0)).bg(theme.border_subtle)),
+        )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -233,35 +292,53 @@ fn render_row(
     row_idx: usize,
     entry: &FileEntry,
     icon: Option<Arc<RenderImage>>,
+    kind_text: String,
     selected: bool,
     focused: bool,
     renaming: bool,
+    menu_open: bool,
     theme: &ExplorerTheme,
     cx: &mut Context<ExplorerApp>,
 ) -> impl IntoElement + use<> {
     let is_dir = entry.is_dir();
-    let hidden_opacity = if entry.attributes.hidden { 0.58 } else { 1.0 };
-    let size_text = entry.size.map(format_size).unwrap_or_default();
+    let hidden_opacity = if entry.attributes.hidden { 0.56 } else { 1.0 };
+    let row_height = if app.config.compact_mode {
+        (theme.row_height - 4.0).max(24.0)
+    } else {
+        theme.row_height
+    };
+    let hide_never_show_ext =
+        !is_dir && matches!(entry.extension.as_str(), "lnk" | "url" | "pif" | "scf");
+    let display_name = if !is_dir && (app.config.hide_file_ext || hide_never_show_ext) {
+        entry.name[..entry.rename_selection_end()].to_string()
+    } else {
+        entry.display_label().to_string()
+    };
+    let size_text = entry.size.map(format_list_size).unwrap_or_default();
     let modified_text = format_timestamp(entry.modified_unix_secs);
-    let kind_text = entry.type_label();
     let entry_path = entry.path.clone();
 
     div()
         .id(("row", row_idx))
-        .h(px(theme.row_height))
+        .h(px(row_height))
         .w_full()
-        .px_2()
+        .pl(px(24.0))
+        .pr(px(16.0))
         .flex()
         .items_center()
         .opacity(hidden_opacity)
         .rounded(px(4.0))
         .bg(if selected {
-            theme.row_selected_bg
+            if menu_open {
+                theme.row_hover_bg
+            } else {
+                theme.row_selected_bg
+            }
         } else {
             ExplorerTheme::transparent()
         })
         .border_1()
-        .border_color(if focused {
+        .border_color(if focused && !menu_open {
             theme.accent_soft
         } else {
             ExplorerTheme::transparent()
@@ -277,6 +354,7 @@ fn render_row(
             MouseButton::Left,
             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
+                this.dismiss_context_menu(cx);
                 this.focus_list(window, cx);
                 let mode = if event.modifiers.shift {
                     SelectionMode::Range
@@ -294,29 +372,16 @@ fn render_row(
         )
         .on_mouse_down(
             MouseButton::Right,
-            cx.listener(move |this, _event: &MouseDownEvent, window, cx| {
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
-                this.open_row_context_menu(row_idx, window, cx);
+                this.open_row_context_menu(row_idx, event.position, window, cx);
             }),
         )
-        // Windows 11 left selection indicator pill
+        // Column 1: Real Windows system icon + Localized Name (or inline rename input)
         .child(
             div()
-                .w(px(3.0))
-                .h(px(16.0))
-                .mr_1p5()
-                .rounded(px(2.0))
-                .bg(if selected {
-                    theme.accent
-                } else {
-                    ExplorerTheme::transparent()
-                }),
-        )
-        // Column 1: Real Windows system icon + Name (or inline rename input)
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(180.0))
+                .w(px(app.config.col_widths[0]))
+                .flex_none()
                 .pr_2()
                 .flex()
                 .items_center()
@@ -366,42 +431,44 @@ fn render_row(
                         .flex_1()
                         .overflow_hidden()
                         .whitespace_nowrap()
-                        .text_sm()
+                        .text_size(px(12.0))
                         .text_color(theme.text_primary)
-                        .child(entry.name.clone())
+                        .child(display_name)
                         .into_any_element()
                 }),
         )
         .child(
             div()
-                .w(px(150.0))
+                .w(px(app.config.col_widths[1]))
                 .flex_none()
                 .px_2()
+                .overflow_hidden()
                 .whitespace_nowrap()
-                .text_xs()
+                .text_size(px(12.0))
                 .text_color(theme.text_secondary)
                 .child(modified_text),
         )
         .child(
             div()
-                .w(px(130.0))
+                .w(px(app.config.col_widths[2]))
                 .flex_none()
                 .px_2()
                 .overflow_hidden()
                 .whitespace_nowrap()
-                .text_xs()
+                .text_size(px(12.0))
                 .text_color(theme.text_secondary)
                 .child(kind_text),
         )
         .child(
             div()
-                .w(px(104.0))
+                .w(px(app.config.col_widths[3]))
                 .flex_none()
                 .px_2()
                 .flex()
                 .justify_end()
+                .overflow_hidden()
                 .whitespace_nowrap()
-                .text_xs()
+                .text_size(px(12.0))
                 .text_color(theme.text_secondary)
                 .child(size_text),
         )

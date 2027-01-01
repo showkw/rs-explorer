@@ -37,6 +37,7 @@ Windows 內建檔案總管長期受限於歷史 COM/Shell 耦合與 WinUI 疊加
 | `crates/rs-explorer-view` | 零 GPUI 依賴純狀態機（多分頁、歷史導覽、麵包屑、排序篩選、多選），毫秒級單元測試 |
 | `crates/rs-explorer-shell` | 專用 COM STA 執行緒：原生 `IContextMenu` 右鍵選單、`CF_HDROP` 系統剪貼簿互通、資源回收筒／永久刪除、內容視窗、終端機啟動與真實圖示擷取 |
 | `crates/rs-explorer-app` | 極薄 GPUI D3D11 + DirectComposition 原生 Windows 桌面端 |
+| `crates/rs-explorer-e2e` | 自動化全量 E2E 驗證工程（涵蓋全模組、COM STA 剪貼簿／刪除／圖示與真實桌面視窗啟動、記憶體與優雅關閉） |
 | `tools/bench-probe` | 量化效能探針（真實目錄列舉吞吐與 10 萬項目排序／篩選延遲基準） |
 
 ## 快速開始
@@ -49,6 +50,8 @@ cargo t
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo build --profile quick -p rs-explorer-app -p bench-probe
+cargo e2e
 cargo probe -- --dir C:\Windows\System32 --synthetic 100000
 cargo build --release -p rs-explorer-app
 ```

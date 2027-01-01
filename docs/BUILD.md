@@ -33,8 +33,13 @@ $env:RUSTC_WRAPPER = "sccache"
 $env:RUSTFLAGS = "-C link-arg=-fuse-ld=lld"
 ```
 
-## 4. Measuring Performance (`bench-probe`)
+## 4. Full E2E Suite & Performance Probe
 
 ```powershell
+# Build optimized local binaries and run the complete real E2E test suite
+cargo build --profile quick -p rs-explorer-app -p bench-probe
+cargo e2e
+
+# Quantitative benchmark probe
 cargo probe -- --dir C:\Windows\System32 --synthetic 100000
 ```

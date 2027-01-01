@@ -37,6 +37,7 @@
 | `crates/rs-explorer-view` | GPUI 비의존 순수 상태 머신(다중 탭, 탐색 기록, 브레드크럼, 정렬/필터, 다중 선택) 및 밀리초 단위 테스트 |
 | `crates/rs-explorer-shell` | 전용 COM STA 스레드: 네이티브 `IContextMenu`, `CF_HDROP` 클립보드 연동, 휴지통/영구 삭제, 속성 창, 터미널 실행, Win32 아이콘 추출 |
 | `crates/rs-explorer-app` | 초경량 GPUI D3D11 + DirectComposition Windows 데스크톱 클라이언트 |
+| `crates/rs-explorer-e2e` | 전 기능 자동 E2E 검증 스위트(FS·검색·COM STA 클립보드/삭제/아이콘·실제 `rs-explorer.exe` 창/메모리/정상 종료 검증) |
 | `tools/bench-probe` | 실제 디렉터리 열거 처리량 및 10만 항목 정렬/필터 지연 측정 벤치마크 도구 |
 
 ## 빠른 시작
@@ -49,6 +50,8 @@ cargo t
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo build --profile quick -p rs-explorer-app -p bench-probe
+cargo e2e
 cargo probe -- --dir C:\Windows\System32 --synthetic 100000
 cargo build --release -p rs-explorer-app
 ```

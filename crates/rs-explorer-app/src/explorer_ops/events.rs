@@ -1,169 +1,246 @@
-use crossbeam_channel::Select;
+use crossbeam_channel::{Select, TryRecvError};
 use gpui::Context;
+use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::loader::LoadEvent;
 use rs_explorer_core::search::SearchEvent;
 use rs_explorer_shell::ShellEvent;
+use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
+use crate::views::convert_native_menu_items;
+
+#[derive(Debug, Clone, Copy)]
+struct LiveChannels {
+    load: bool,
+    search: bool,
+    shell: bool,
+    icon: bool,
+    watch: bool,
+}
+
+impl LiveChannels {
+    fn any(self) -> bool {
+        self.load || self.search || self.shell || self.icon || self.watch
+    }
+}
 
 impl ExplorerApp {
-    /// Zero-polling event bridge: sleeps at 0% CPU until any worker channel becomes ready.
+    /// Zero-polling event bridge: sleeps at 0% CPU until any live worker channel becomes ready,
+    /// and cleanly drops disconnected channels so `Select::ready` can never spin at 100% CPU.
     pub fn spawn_event_bridge(&self, cx: &mut Context<Self>) {
         let load_rx = self.loader.receiver().clone();
         let search_rx = self.search_engine.receiver().clone();
         let shell_rx = self.shell_worker.receiver().clone();
+        let icon_rx = self.icon_cache.receiver().clone();
         let watch_rx = self.watcher.as_ref().map(|w| w.receiver().clone());
 
+        let mut live = LiveChannels {
+            load: true,
+            search: true,
+            shell: true,
+            icon: true,
+            watch: watch_rx.is_some(),
+        };
+
         cx.spawn(async move |this, cx| {
-            loop {
-                let (l, sr, sh, w) = (
+            while live.any() {
+                let (l, sr, sh, ic, w) = (
                     load_rx.clone(),
                     search_rx.clone(),
                     shell_rx.clone(),
+                    icon_rx.clone(),
                     watch_rx.clone(),
                 );
+                let mask = live;
                 cx.background_executor()
                     .spawn(async move {
                         let mut sel = Select::new();
-                        sel.recv(&l);
-                        sel.recv(&sr);
-                        sel.recv(&sh);
-                        if let Some(ref wrx) = w {
+                        if mask.load {
+                            sel.recv(&l);
+                        }
+                        if mask.search {
+                            sel.recv(&sr);
+                        }
+                        if mask.shell {
+                            sel.recv(&sh);
+                        }
+                        if mask.icon {
+                            sel.recv(&ic);
+                        }
+                        if mask.watch
+                            && let Some(ref wrx) = w
+                        {
                             sel.recv(wrx);
                         }
                         let _ = sel.ready();
                     })
                     .await;
 
-                if !this
-                    .update(cx, |app, cx| app.drain_background_events(cx))
-                    .unwrap_or(false)
-                {
-                    break;
+                match this.update(cx, |app, cx| app.drain_background_events(live, cx)) {
+                    Ok(next_live) => live = next_live,
+                    Err(_) => break,
                 }
             }
         })
         .detach();
     }
 
-    pub fn drain_background_events(&mut self, cx: &mut Context<Self>) -> bool {
+    fn drain_background_events(
+        &mut self,
+        mut live: LiveChannels,
+        cx: &mut Context<Self>,
+    ) -> LiveChannels {
         let mut dirty = false;
 
-        while let Ok(evt) = self.loader.receiver().try_recv() {
-            dirty = true;
-            match evt {
-                LoadEvent::Started { .. } => {}
-                LoadEvent::Batch {
-                    tab_id,
-                    generation,
-                    entries,
-                } => {
-                    if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
-                        tab.accept_batch(generation, false, entries);
+        if live.load {
+            loop {
+                match self.loader.receiver().try_recv() {
+                    Ok(evt) => {
+                        dirty = true;
+                        self.handle_load_event(evt);
                     }
-                }
-                LoadEvent::Finished {
-                    tab_id,
-                    generation,
-                    elapsed_ms,
-                    ..
-                } => {
-                    if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
-                        tab.finish_load(generation, false, elapsed_ms, false);
-                    }
-                }
-                LoadEvent::Failed {
-                    tab_id,
-                    generation,
-                    message,
-                    ..
-                } => {
-                    if self.startup_fallback_gen == Some(generation) {
-                        self.startup_fallback_gen = None;
-                        let fallback = rs_explorer_core::fs_win::default_start_directory();
-                        let next_gen = self.loader.request_load(tab_id, fallback.clone());
-                        if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
-                            tab.current_path = fallback.clone();
-                            tab.begin_refresh(next_gen);
-                        }
-                        if let Some(ref watcher) = self.watcher {
-                            watcher.watch(fallback);
-                        }
-                        self.toast_message = Some((
-                            "上次打开的目录暂时不可访问，已自动回退到主目录".to_string(),
-                            true,
-                        ));
-                    } else if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
-                        tab.fail_load(generation, false, message);
-                    }
-                }
-                LoadEvent::DrivesUpdated(drives) => self.drives = drives,
-                LoadEvent::QuickAccessUpdated(items) => self.quick_access = items,
-                LoadEvent::SkinsUpdated(skins) => self.skins = skins,
-            }
-        }
-
-        while let Ok(evt) = self.search_engine.receiver().try_recv() {
-            dirty = true;
-            match evt {
-                SearchEvent::Batch {
-                    tab_id,
-                    generation,
-                    entries,
-                } => {
-                    if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
-                        tab.accept_batch(generation, true, entries);
-                    }
-                }
-                SearchEvent::Finished {
-                    tab_id,
-                    generation,
-                    elapsed_ms,
-                    used_mft,
-                    ..
-                } => {
-                    if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
-                        tab.finish_load(generation, true, elapsed_ms, used_mft);
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        live.load = false;
+                        break;
                     }
                 }
             }
         }
 
-        while let Ok(evt) = self.shell_worker.receiver().try_recv() {
-            dirty = true;
-            match evt {
-                ShellEvent::Info {
-                    message,
-                    refresh_dir,
-                    ..
-                } => {
-                    self.toast_message = Some((message, false));
-                    if let Some(dir) = refresh_dir {
-                        if let Some(query) = self
-                            .workspace
-                            .active_tab()
-                            .deep_search_query()
-                            .map(str::to_string)
-                        {
-                            // Re-run active deep search so deleted/renamed hits never linger.
-                            self.start_deep_search(&query, cx);
-                        } else if self.workspace.active_tab().current_path == dir {
-                            self.trigger_active_reload();
+        if live.search {
+            loop {
+                match self.search_engine.receiver().try_recv() {
+                    Ok(evt) => {
+                        dirty = true;
+                        match evt {
+                            SearchEvent::Batch {
+                                tab_id,
+                                generation,
+                                entries,
+                            } => {
+                                if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
+                                    tab.accept_batch(generation, true, entries);
+                                }
+                            }
+                            SearchEvent::Finished {
+                                tab_id,
+                                generation,
+                                elapsed_ms,
+                                used_mft,
+                                ..
+                            } => {
+                                if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
+                                    tab.finish_load(generation, true, elapsed_ms, used_mft);
+                                }
+                            }
                         }
                     }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        live.search = false;
+                        break;
+                    }
                 }
-                ShellEvent::Error { message } => {
-                    self.toast_message = Some((message, true));
+            }
+        }
+
+        if live.shell {
+            loop {
+                match self.shell_worker.receiver().try_recv() {
+                    Ok(evt) => {
+                        dirty = true;
+                        match evt {
+                            ShellEvent::Info {
+                                message,
+                                refresh_dir,
+                                ..
+                            } => {
+                                self.toast_message = Some((message, false));
+                                if let Some(dir) = refresh_dir {
+                                    if let Some(query) = self
+                                        .workspace
+                                        .active_tab()
+                                        .deep_search_query()
+                                        .map(str::to_string)
+                                    {
+                                        self.start_deep_search(&query, cx);
+                                    } else if !self.workspace.active_tab().is_virtual()
+                                        && self.workspace.active_tab().current_path == dir
+                                    {
+                                        self.trigger_active_reload();
+                                    }
+                                }
+                            }
+                            ShellEvent::ContextMenuReady { session_id, items } => {
+                                if let Some(ref mut menu) = self.context_menu
+                                    && menu.session_id == session_id
+                                {
+                                    menu.native_items = Some(convert_native_menu_items(items));
+                                    menu.native_error = None;
+                                }
+                            }
+                            ShellEvent::ContextMenuFailed {
+                                session_id,
+                                message,
+                            } => {
+                                if let Some(ref mut menu) = self.context_menu
+                                    && menu.session_id == session_id
+                                {
+                                    menu.native_items = Some(Vec::new());
+                                    menu.native_error = Some(message);
+                                }
+                            }
+                            ShellEvent::Error { message } => {
+                                self.toast_message = Some((message, true));
+                            }
+                        }
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        live.shell = false;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if live.icon {
+            loop {
+                match self.icon_cache.receiver().try_recv() {
+                    Ok(ready) => {
+                        dirty = true;
+                        self.icon_cache.insert_ready(ready);
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        live.icon = false;
+                        break;
+                    }
                 }
             }
         }
 
         let mut watch_needs_reload = false;
-        if let Some(ref watcher) = self.watcher {
-            while let Ok(change) = watcher.receiver().try_recv() {
-                let tab = self.workspace.active_tab();
-                if !tab.is_deep_search() && change.directory == tab.current_path {
-                    watch_needs_reload = true;
+        if live.watch
+            && let Some(ref watcher) = self.watcher
+        {
+            loop {
+                match watcher.receiver().try_recv() {
+                    Ok(change) => {
+                        let tab = self.workspace.active_tab();
+                        if !tab.is_virtual()
+                            && !tab.is_deep_search()
+                            && change.directory == tab.current_path
+                        {
+                            watch_needs_reload = true;
+                        }
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        live.watch = false;
+                        break;
+                    }
                 }
             }
         }
@@ -175,6 +252,65 @@ impl ExplorerApp {
         if dirty {
             cx.notify();
         }
-        true
+        live
+    }
+
+    fn handle_load_event(&mut self, evt: LoadEvent) {
+        match evt {
+            LoadEvent::Started { .. } => {}
+            LoadEvent::Batch {
+                tab_id,
+                generation,
+                entries,
+            } => {
+                if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
+                    tab.accept_batch(generation, false, entries);
+                }
+            }
+            LoadEvent::Finished {
+                tab_id,
+                generation,
+                elapsed_ms,
+                ..
+            } => {
+                if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
+                    tab.finish_load(generation, false, elapsed_ms, false);
+                }
+            }
+            LoadEvent::Failed {
+                tab_id,
+                generation,
+                message,
+                ..
+            } => {
+                if self.startup_fallback_gen == Some(generation) {
+                    self.startup_fallback_gen = None;
+                    let fallback = rs_explorer_core::fs_win::default_start_directory();
+                    let next_gen = self.loader.request_load(tab_id, fallback.clone());
+                    if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
+                        tab.location = TabLocation::Directory(fallback.clone());
+                        tab.current_path = fallback.clone();
+                        tab.begin_refresh(next_gen);
+                    }
+                    if let Some(ref watcher) = self.watcher {
+                        watcher.watch(fallback.clone());
+                    }
+                    self.config.last_path = Some(fallback);
+                    self.persist_config();
+                    self.pending_title_sync = true;
+                    self.toast_message =
+                        Some((current_strings().fallback_home_toast.to_string(), true));
+                } else if let Some(tab) = self.workspace.tab_by_id_mut(tab_id) {
+                    tab.fail_load(generation, false, message);
+                }
+            }
+            LoadEvent::DrivesUpdated(drives) => {
+                self.drives = drives;
+                self.pending_title_sync = true;
+            }
+            LoadEvent::QuickAccessUpdated(items) => self.quick_access = items,
+            LoadEvent::RecentFilesUpdated(files) => self.recent_files = files,
+            LoadEvent::SkinsUpdated(skins) => self.skins = skins,
+        }
     }
 }

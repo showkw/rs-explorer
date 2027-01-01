@@ -14,14 +14,15 @@
 ┌────────────────────────────┐  ┌──────────────────────────┐
 │     rs-explorer-view       │  │    rs-explorer-shell     │
 │  纯 Rust 无 UI 状态机：      │  │  专用 COM STA 后台线程：   │
-│  多标签 / 导航栈 / 面包屑    │  │  原生右键 / 回收站 / 剪贴板 │
-│  排序 / 筛选 / 选中模型      │  │  属性弹窗 / 默认打开       │
+│  多标签 / 主文件夹·此电脑    │  │  原生右键解析 / 异步图标    │
+│  导航栈 / 面包屑 / 排序多选  │  │  回收站 / 剪贴板 / 属性    │
 └───────────────┬────────────┘  └──────────────────────────┘
                 │
                 ▼
 ┌──────────────────────────────────────────────────────────┐
 │                    rs-explorer-core                      │
 │  FindFirstFileExW(LARGE_FETCH) 流式枚举 / 代际取消加载器    │
+│  系统语言 i18n / 原生 Windows 配置与快速访问·最近文件继承   │
 │  ReadDirectoryChangesW 监听 / 自然排序 / 拼音索引 / 原子配置  │
 └──────────────────────────────────────────────────────────┘
 ```
@@ -47,7 +48,9 @@
 
 ## 3. 渲染、可替换皮肤与性能基线
 
-- **虚拟化列表与真实系统图标**：文件列表统一采用 GPUI `uniform_list`，仅实例化并绘制视口内可见行；系统图标经 `SHGetFileInfoW(SHGFI_USEFILEATTRIBUTES)` 按扩展名缓存为 BGRA `RenderImage`，零磁盘 I/O。
+- **虚拟化列表与 100% 异步系统图标/文件类型管线**：文件列表采用 GPUI `uniform_list`；所有系统图标与本地化文件类型描述（`SHGFI_ICON | SHGFI_TYPENAME`）统一由独立 COM STA 线程 `IconWorker` 异步提取并缓存为 BGRA `RenderImage`，UI 主线程零 Win32 阻塞调用。
+- **全自绘双层 Windows 11 右键菜单**：第一层 Fluent 菜单 0ms 瞬开，后台 STA 线程同步预解析 Windows `IContextMenu` 第三方扩展、级联子菜单（含 `WM_INITMENUPOPUP` 懒加载）与真实菜单图标；点击「显示更多选项」后全部在自有 GPUI 皮肤化窗口内自绘并支持级联展开，点击命令再由 STA 线程调用 `IContextMenu::InvokeCommand`。
+- **原样继承用户原生 Windows 配置与使用痕迹 + 系统语言自适应**：通过只读查询 `HKCU\...\Explorer\Advanced`、Windows Shell `Quick Access`（含 `System.Home.IsPinned` 区分固定与常用）、`Recent` 最近文件与 `desktop.ini` 本地化目录名，零破坏复原用户原有使用习惯；所有界面与文件夹提示按 `GetUserDefaultUILanguage`（可由 `RS_EXPLORER_LANG` 覆盖）自动匹配 7 种语言。
 - **可替换 JSON 皮肤引擎**：默认 `windows11-native` 皮肤严格遵循 Windows 11 23H2 Fluent 视觉规范（`MicaAltBackdrop` + `Segoe Fluent Icons`），支持自动热加载 `%APPDATA%\rs-explorer\themes\*.json` 外部皮肤并随系统实时切换浅色/深色模式。
 - **零侵入窗口材质**：仅使用 GPUI / Windows 11 原生 DWM 材质接口，不劫持屏幕捕获管线（避免破坏远程桌面与录屏工具）。
 - **Everything 风格双引擎搜索**：优先采用 NTFS `$MFT` (`FSCTL_QUERY_USN_JOURNAL` + `FSCTL_ENUM_USN_DATA`) 紧凑平坦 `(frn, parent_frn)` 内存索引按需重建路径，并基于 `(journal_id, next_usn)` 通过 `FSCTL_READ_USN_JOURNAL` 自动增量同步创建/删除/重命名；无提权或非 NTFS 卷自动无缝降级为 `FindFirstFileExW(LARGE_FETCH)` 代际取消流式搜索，支持空格多关键词、`ext:` 与中文拼音首字母。

@@ -37,6 +37,7 @@ Details zu Modul- und Qualitätsregeln finden sich in [ARCHITECTURE.md](../../AR
 | `crates/rs-explorer-view` | GPUI-freie Zustandsmaschine (Tabs, Verlauf, Breadcrumbs, Sortierung/Filter, Mehrfachauswahl) mit Millisekunden-Unit-Tests |
 | `crates/rs-explorer-shell` | Dedizierter COM-STA-Thread: natives `IContextMenu`, `CF_HDROP`-Zwischenablage, Papierkorb/Löschen, Eigenschaften, Terminal-Start, Win32-Icon-Extraktion |
 | `crates/rs-explorer-app` | Schlanke GPUI-D3D11 + DirectComposition Windows-Desktop-App |
+| `crates/rs-explorer-e2e` | Vollständige automatisierte E2E-Testsuite (FS, Suche, COM-STA-Zwischenablage/Löschen/Icons, echter Fensterstart/Speicher/`WM_CLOSE`) |
 | `tools/bench-probe` | Quantitative Benchmark-Sonde für echte Verzeichnis-Enumeration und 100k-Sortier-/Filter-Latenz |
 
 ## Schnellstart
@@ -49,6 +50,8 @@ cargo t
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo build --profile quick -p rs-explorer-app -p bench-probe
+cargo e2e
 cargo probe -- --dir C:\Windows\System32 --synthetic 100000
 cargo build --release -p rs-explorer-app
 ```

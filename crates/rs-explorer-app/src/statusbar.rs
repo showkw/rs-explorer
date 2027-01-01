@@ -1,62 +1,75 @@
-use gpui::{Context, IntoElement, ParentElement, Styled, div, prelude::*, px};
+use gpui::{
+    Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
+    div, prelude::*, px,
+};
 use rs_explorer_core::entry::format_size;
-use rs_explorer_view::TabContentMode;
+use rs_explorer_core::i18n::current_strings;
+use rs_explorer_view::{TabContentMode, TabLocation};
 
 use crate::explorer_view::ExplorerApp;
-use crate::theme::ExplorerTheme;
+use crate::theme::{ExplorerTheme, fluent_icons};
 
-/// Bottom Windows 11-style status bar showing item count, selection bytes, search engine, and timing.
+/// Bottom Windows 11-style status bar localized to the active Windows UI language.
 pub fn render_statusbar(
     app: &ExplorerApp,
     theme: &ExplorerTheme,
-    _cx: &mut Context<ExplorerApp>,
+    cx: &mut Context<ExplorerApp>,
 ) -> impl IntoElement + use<> {
+    let s = current_strings();
     let tab = app.workspace.active_tab();
     let summary = app.workspace.status_summary();
-    let count_text = format!("{} 个项目", summary.total_items);
-    let selection_text = if summary.selected_count > 0 {
-        if summary.selected_bytes > 0 {
-            format!(
-                "已选择 {} 个项目  {}",
-                summary.selected_count,
-                format_size(summary.selected_bytes)
-            )
-        } else {
-            format!("已选择 {} 个项目", summary.selected_count)
+    let compact = app.config.compact_mode;
+    let icon_font = theme.icon_font.clone();
+
+    let total_count = match tab.location {
+        TabLocation::Home => {
+            app.quick_access.iter().filter(|q| q.id != "home").count()
+                + app.recent_files.len()
+                + app.drives.len()
         }
+        TabLocation::ThisPc => app.drives.len(),
+        TabLocation::Directory(_) => summary.total_items,
+    };
+    let count_text = s.items_count(total_count);
+
+    let selection_text = if !tab.is_virtual() && summary.selected_count > 0 {
+        let sz = (summary.selected_bytes > 0).then(|| format_size(summary.selected_bytes));
+        s.selected_items(summary.selected_count, sz.as_deref())
     } else {
         String::new()
     };
 
-    let perf_text = match &tab.content_mode {
-        TabContentMode::DeepSearch { used_mft, .. } => {
-            if summary.is_loading {
-                "正在深度搜索...".to_string()
-            } else {
-                let engine = if *used_mft {
-                    "NTFS $MFT 索引"
+    let status_hint = if tab.is_virtual() {
+        String::new()
+    } else {
+        match &tab.content_mode {
+            TabContentMode::DeepSearch { used_mft, .. } => {
+                if summary.is_loading {
+                    s.status_searching_deep.to_string()
                 } else {
-                    "流式递归搜索"
-                };
-                match summary.elapsed_ms {
-                    Some(ms) => format!("{engine} · {ms} ms (Esc 返回)"),
-                    None => format!("{engine} (Esc 返回)"),
+                    let engine = if *used_mft {
+                        s.status_engine_mft
+                    } else {
+                        s.status_engine_stream
+                    };
+                    match summary.elapsed_ms {
+                        Some(ms) => format!("{engine} · {ms} ms ({})", s.status_esc_return),
+                        None => format!("{engine} ({})", s.status_esc_return),
+                    }
                 }
             }
-        }
-        TabContentMode::Directory => {
-            if summary.is_loading {
-                "正在流式加载...".to_string()
-            } else if let Some(ms) = summary.elapsed_ms {
-                format!("{ms} ms")
-            } else {
-                String::new()
+            TabContentMode::Directory => {
+                if summary.is_loading {
+                    s.status_loading.to_string()
+                } else {
+                    String::new()
+                }
             }
         }
     };
 
     div()
-        .h(px(28.0))
+        .h(px(26.0))
         .w_full()
         .px_3()
         .flex()
@@ -87,9 +100,71 @@ pub fn render_statusbar(
             div()
                 .flex()
                 .items_center()
-                .gap_3()
-                .when(!perf_text.is_empty(), |el| {
-                    el.child(div().text_color(theme.text_muted).child(perf_text))
-                }),
+                .gap_2()
+                .when(!status_hint.is_empty(), |el| {
+                    el.child(div().text_color(theme.text_muted).child(status_hint))
+                })
+                .child(
+                    div()
+                        .id("status-view-details")
+                        .w(px(22.0))
+                        .h(px(20.0))
+                        .rounded(px(3.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .font_family(icon_font.clone())
+                        .text_size(px(11.0))
+                        .bg(if !compact {
+                            theme.row_selected_bg
+                        } else {
+                            ExplorerTheme::transparent()
+                        })
+                        .border_1()
+                        .border_color(if !compact {
+                            theme.accent_soft
+                        } else {
+                            ExplorerTheme::transparent()
+                        })
+                        .hover(|st| st.bg(theme.row_hover_bg))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.config.compact_mode {
+                                this.toggle_compact_mode(cx);
+                            }
+                        }))
+                        .child(fluent_icons::SORT),
+                )
+                .child(
+                    div()
+                        .id("status-view-compact")
+                        .w(px(22.0))
+                        .h(px(20.0))
+                        .rounded(px(3.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .font_family(icon_font)
+                        .text_size(px(11.0))
+                        .bg(if compact {
+                            theme.row_selected_bg
+                        } else {
+                            ExplorerTheme::transparent()
+                        })
+                        .border_1()
+                        .border_color(if compact {
+                            theme.accent_soft
+                        } else {
+                            ExplorerTheme::transparent()
+                        })
+                        .hover(|st| st.bg(theme.row_hover_bg))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if !this.config.compact_mode {
+                                this.toggle_compact_mode(cx);
+                            }
+                        }))
+                        .child(fluent_icons::EYE),
+                ),
         )
 }

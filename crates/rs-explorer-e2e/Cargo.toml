@@ -1,0 +1,22 @@
+[package]
+name = "rs-explorer-e2e"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+windows-core.workspace = true
+
+[dev-dependencies]
+rs-explorer-core.workspace = true
+rs-explorer-shell.workspace = true
+rs-explorer-view.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

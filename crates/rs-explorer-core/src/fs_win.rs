@@ -14,28 +14,29 @@ const RESERVED_NAMES: &[&str] = &[
 
 /// Validate a proposed Windows file or directory name before touching the filesystem.
 pub fn validate_entry_name(name: &str) -> Result<(), CoreError> {
+    let s = crate::i18n::current_strings();
     if name.is_empty() {
-        return Err(CoreError::InvalidName("名称不能为空".to_string()));
+        return Err(CoreError::InvalidName(s.err_name_empty.to_string()));
     }
     if name == "." || name == ".." {
-        return Err(CoreError::InvalidName("名称不能为 '.' 或 '..'".to_string()));
+        return Err(CoreError::InvalidName(s.err_name_dots.to_string()));
     }
     if name.ends_with('.') || name.ends_with(' ') {
-        return Err(CoreError::InvalidName(
-            "名称不能以空格或句点结尾".to_string(),
-        ));
+        return Err(CoreError::InvalidName(s.err_name_trailing.to_string()));
     }
     for ch in name.chars() {
         if ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
             return Err(CoreError::InvalidName(format!(
-                "名称包含 Windows 非法字符 '{ch}'"
+                "{} '{ch}'",
+                s.err_name_illegal_char
             )));
         }
     }
     let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
     if RESERVED_NAMES.contains(&stem.as_str()) {
         return Err(CoreError::InvalidName(format!(
-            "'{name}' 是 Windows 保留设备名"
+            "'{name}' {}",
+            s.err_name_reserved
         )));
     }
     Ok(())
@@ -130,8 +131,19 @@ where
             };
 
             let entry_path = dir.join(&name);
-            batch.push(FileEntry::new(
-                name, entry_path, kind, size, modified, attributes,
+            let display_name = if is_dir && (attributes.readonly || attributes.system) {
+                resolve_localized_folder_name(&entry_path)
+            } else {
+                None
+            };
+            batch.push(FileEntry::new_with_display(
+                name,
+                display_name,
+                entry_path,
+                kind,
+                size,
+                modified,
+                attributes,
             ));
             total += 1;
 
@@ -339,14 +351,15 @@ pub fn list_known_folders() -> Vec<QuickAccessItem> {
         SHGetKnownFolderPath,
     };
 
+    let s = crate::i18n::current_strings();
     let specs = [
-        ("desktop", "桌面", &FOLDERID_Desktop),
-        ("downloads", "下载", &FOLDERID_Downloads),
-        ("documents", "文档", &FOLDERID_Documents),
-        ("pictures", "图片", &FOLDERID_Pictures),
-        ("music", "音乐", &FOLDERID_Music),
-        ("videos", "视频", &FOLDERID_Videos),
-        ("home", "主目录", &FOLDERID_Profile),
+        ("desktop", s.folder_desktop, &FOLDERID_Desktop),
+        ("downloads", s.folder_downloads, &FOLDERID_Downloads),
+        ("documents", s.folder_documents, &FOLDERID_Documents),
+        ("pictures", s.folder_pictures, &FOLDERID_Pictures),
+        ("music", s.folder_music, &FOLDERID_Music),
+        ("videos", s.folder_videos, &FOLDERID_Videos),
+        ("home", s.folder_profile, &FOLDERID_Profile),
     ];
 
     let mut out = Vec::with_capacity(specs.len());
@@ -360,7 +373,13 @@ pub fn list_known_folders() -> Vec<QuickAccessItem> {
             if let Ok(path_str) = converted {
                 let path = PathBuf::from(path_str);
                 if path.exists() {
-                    out.push(QuickAccessItem { id, label, path });
+                    out.push(QuickAccessItem {
+                        id: id.to_string(),
+                        label: label.to_string(),
+                        path,
+                        subtitle: s.local_storage.to_string(),
+                        is_pinned: true,
+                    });
                 }
             }
         }
@@ -384,6 +403,37 @@ pub fn default_start_directory() -> PathBuf {
         }
     }
     PathBuf::from(r"C:\")
+}
+
+#[cfg(windows)]
+fn resolve_localized_folder_name(path: &Path) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
+    use windows::Win32::UI::Shell::{SHFILEINFOW, SHGFI_DISPLAYNAME, SHGetFileInfoW};
+    use windows::core::PCWSTR;
+
+    // Only directories containing a `desktop.ini` carry localized Shell display names
+    // (e.g. `C:\Users` -> `用户`), avoiding unnecessary Shell lookups on ordinary readonly dirs.
+    if !path.join("desktop.ini").is_file() {
+        return None;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut info = SHFILEINFOW::default();
+    // SAFETY: `wide` is NUL-terminated UTF-16 and `info` is stack-allocated.
+    let rc = unsafe {
+        SHGetFileInfoW(
+            PCWSTR(wide.as_ptr()),
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            Some(&mut info),
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_DISPLAYNAME,
+        )
+    };
+    if rc == 0 {
+        return None;
+    }
+    let display = utf16_nul_to_string(&info.szDisplayName);
+    (!display.is_empty()).then_some(display)
 }
 
 #[cfg(windows)]

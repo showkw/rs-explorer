@@ -1,12 +1,14 @@
 pub mod config;
 pub mod entry;
 pub mod fs_win;
+pub mod i18n;
 pub mod loader;
 pub mod search;
 pub mod search_mft;
 pub mod skin;
 pub mod sort;
 pub mod watcher;
+pub mod win_profile;
 
 use std::path::PathBuf;
 use thiserror::Error;

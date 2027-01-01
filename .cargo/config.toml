@@ -5,6 +5,7 @@
 [alias]
 # Sub-2-second inner-loop unit tests (skips linking GPUI desktop binary).
 t = "test -p rs-explorer-core -p rs-explorer-view -p rs-explorer-shell -p bench-probe"
+e2e = "test -p rs-explorer-e2e -- --nocapture --test-threads=1"
 check-fast = "check -p rs-explorer-core -p rs-explorer-view -p rs-explorer-shell -p bench-probe"
 lint = "clippy --workspace --all-targets -- -D warnings"
 quick-app = "build --profile quick -p rs-explorer-app"

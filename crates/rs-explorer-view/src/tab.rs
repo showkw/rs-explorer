@@ -5,6 +5,7 @@ use rs_explorer_core::entry::FileEntry;
 use rs_explorer_core::sort::{SortColumn, SortDirection, entry_matches_query, sort_entries};
 
 use crate::breadcrumb::parent_directory;
+use crate::location::TabLocation;
 
 /// Selection gesture modifier mirroring standard Windows Explorer list behavior.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,9 +27,10 @@ pub enum TabContentMode {
 #[derive(Debug, Clone)]
 pub struct TabState {
     pub id: u64,
+    pub location: TabLocation,
     pub current_path: PathBuf,
-    pub back_stack: Vec<PathBuf>,
-    pub forward_stack: Vec<PathBuf>,
+    pub back_stack: Vec<TabLocation>,
+    pub forward_stack: Vec<TabLocation>,
     pub all_entries: Vec<FileEntry>,
     pub visible_indices: Vec<usize>,
     pub selected_paths: HashSet<PathBuf>,
@@ -54,9 +56,32 @@ impl TabState {
         sort_column: SortColumn,
         sort_direction: SortDirection,
     ) -> Self {
+        Self::new_at(
+            id,
+            TabLocation::Directory(initial_path.clone()),
+            initial_path,
+            show_hidden,
+            sort_column,
+            sort_direction,
+        )
+    }
+
+    #[must_use]
+    pub fn new_at(
+        id: u64,
+        location: TabLocation,
+        fallback_dir: PathBuf,
+        show_hidden: bool,
+        sort_column: SortColumn,
+        sort_direction: SortDirection,
+    ) -> Self {
+        let current_path = location
+            .directory_path()
+            .map_or(fallback_dir, Path::to_path_buf);
         Self {
             id,
-            current_path: initial_path,
+            location,
+            current_path,
             back_stack: Vec::new(),
             forward_stack: Vec::new(),
             all_entries: Vec::new(),
@@ -77,6 +102,21 @@ impl TabState {
     }
 
     #[must_use]
+    pub const fn is_virtual(&self) -> bool {
+        self.location.is_virtual()
+    }
+
+    #[must_use]
+    pub fn peek_back(&self) -> Option<&TabLocation> {
+        self.back_stack.last()
+    }
+
+    #[must_use]
+    pub fn peek_forward(&self) -> Option<&TabLocation> {
+        self.forward_stack.last()
+    }
+
+    #[must_use]
     pub fn is_deep_search(&self) -> bool {
         matches!(self.content_mode, TabContentMode::DeepSearch { .. })
     }
@@ -89,51 +129,79 @@ impl TabState {
         }
     }
 
-    /// Concise tab title matching Windows File Explorer (folder name or drive letter).
+    /// Concise tab title matching Windows File Explorer (Home / This PC / folder name / drive).
     #[must_use]
     pub fn title(&self) -> String {
-        if let Some(name) = self.current_path.file_name() {
-            let s = name.to_string_lossy();
-            if !s.is_empty() {
-                return s.into_owned();
-            }
-        }
-        self.current_path.to_string_lossy().into_owned()
+        self.location.title()
     }
 
-    /// Navigate to a new directory, pushing the previous path onto back history.
-    pub fn navigate_to(&mut self, target: PathBuf, generation: u64) {
-        if self.current_path != target {
-            self.back_stack.push(self.current_path.clone());
+    /// Navigate to a virtual or physical location, pushing the previous location onto back history.
+    pub fn navigate_location(&mut self, target: TabLocation, generation: u64) {
+        if self.location != target {
+            self.back_stack.push(self.location.clone());
             self.forward_stack.clear();
-            self.current_path = target;
+            self.apply_location(target);
         }
         self.content_mode = TabContentMode::Directory;
-        self.reset_for_load(generation, true);
+        self.reset_for_location(generation, true);
     }
 
-    pub fn go_back(&mut self, next_generation: u64) -> Option<PathBuf> {
+    /// Navigate to a new directory, pushing the previous location onto back history.
+    pub fn navigate_to(&mut self, target: PathBuf, generation: u64) {
+        self.navigate_location(TabLocation::Directory(target), generation);
+    }
+
+    pub fn go_back_location(&mut self, next_generation: u64) -> Option<TabLocation> {
         let prev = self.back_stack.pop()?;
-        self.forward_stack.push(self.current_path.clone());
-        self.current_path = prev.clone();
+        self.forward_stack.push(self.location.clone());
+        self.apply_location(prev.clone());
         self.content_mode = TabContentMode::Directory;
-        self.reset_for_load(next_generation, true);
+        self.reset_for_location(next_generation, true);
         Some(prev)
     }
 
-    pub fn go_forward(&mut self, next_generation: u64) -> Option<PathBuf> {
+    pub fn go_forward_location(&mut self, next_generation: u64) -> Option<TabLocation> {
         let next = self.forward_stack.pop()?;
-        self.back_stack.push(self.current_path.clone());
-        self.current_path = next.clone();
+        self.back_stack.push(self.location.clone());
+        self.apply_location(next.clone());
         self.content_mode = TabContentMode::Directory;
-        self.reset_for_load(next_generation, true);
+        self.reset_for_location(next_generation, true);
         Some(next)
+    }
+
+    pub fn go_back(&mut self, next_generation: u64) -> Option<PathBuf> {
+        match self.go_back_location(next_generation)? {
+            TabLocation::Directory(path) => Some(path),
+            TabLocation::Home | TabLocation::ThisPc => None,
+        }
+    }
+
+    pub fn go_forward(&mut self, next_generation: u64) -> Option<PathBuf> {
+        match self.go_forward_location(next_generation)? {
+            TabLocation::Directory(path) => Some(path),
+            TabLocation::Home | TabLocation::ThisPc => None,
+        }
     }
 
     pub fn go_up(&mut self, next_generation: u64) -> Option<PathBuf> {
         let parent = parent_directory(&self.current_path)?;
         self.navigate_to(parent.clone(), next_generation);
         Some(parent)
+    }
+
+    fn apply_location(&mut self, loc: TabLocation) {
+        if let TabLocation::Directory(ref path) = loc {
+            self.current_path = path.clone();
+        }
+        self.location = loc;
+    }
+
+    fn reset_for_location(&mut self, generation: u64, clear_filter: bool) {
+        self.reset_for_load(generation, clear_filter);
+        if self.location.is_virtual() {
+            self.is_loading = false;
+            self.last_elapsed_ms = None;
+        }
     }
 
     /// Reload the current folder while keeping the active filter query intact.
@@ -218,7 +286,10 @@ impl TabState {
             self.sort_direction = self.sort_direction.toggled();
         } else {
             self.sort_column = column;
-            self.sort_direction = SortDirection::Asc;
+            self.sort_direction = match column {
+                SortColumn::Modified | SortColumn::Size => SortDirection::Desc,
+                SortColumn::Name | SortColumn::Kind => SortDirection::Asc,
+            };
         }
         self.rebuild_view(true);
     }
@@ -423,125 +494,10 @@ impl TabState {
 
     #[must_use]
     pub fn can_go_up(&self) -> bool {
-        parent_directory(&self.current_path).is_some()
+        self.location.parent_location().is_some()
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use rs_explorer_core::entry::{EntryAttributes, FileKind};
-
-    fn make_entry(name: &str, is_dir: bool, hidden: bool, size: u64) -> FileEntry {
-        FileEntry::new(
-            name.to_string(),
-            PathBuf::from(format!(r"C:\test\{name}")),
-            if is_dir {
-                FileKind::Directory
-            } else {
-                FileKind::File
-            },
-            if is_dir { None } else { Some(size) },
-            Some(1_700_000_000),
-            EntryAttributes {
-                hidden,
-                ..Default::default()
-            },
-        )
-    }
-
-    #[test]
-    fn mode_and_generation_isolation_prevent_cross_engine_contamination() {
-        let mut tab = TabState::new(
-            1,
-            PathBuf::from(r"C:\"),
-            false,
-            SortColumn::Name,
-            SortDirection::Asc,
-        );
-        tab.begin_deep_search("rs".to_string(), 1);
-        // Directory batch carrying the same numeric generation must be rejected in deep search mode.
-        assert!(!tab.accept_batch(1, false, vec![make_entry("dir_leak.txt", false, false, 10)]));
-        assert_eq!(tab.visible_len(), 0);
-        assert!(tab.accept_batch(1, true, vec![make_entry("hit.rs", false, false, 20)]));
-        assert_eq!(tab.visible_len(), 1);
-    }
-
-    #[test]
-    fn resorting_preserves_focused_and_anchor_entry_by_path() {
-        let mut tab = TabState::new(
-            1,
-            PathBuf::from(r"C:\test"),
-            false,
-            SortColumn::Name,
-            SortDirection::Asc,
-        );
-        tab.begin_refresh(1);
-        tab.accept_batch(
-            1,
-            false,
-            vec![
-                make_entry("alpha.txt", false, false, 10),
-                make_entry("zeta.txt", false, false, 20),
-            ],
-        );
-        tab.finish_load(1, false, 1, false);
-        tab.select_row(0, SelectionMode::Replace);
-        assert_eq!(
-            tab.focused_entry().map(|e| e.name.as_str()),
-            Some("alpha.txt")
-        );
-
-        tab.toggle_sort(SortColumn::Name); // Switch to Desc: zeta.txt is now row 0, alpha.txt is row 1
-        assert_eq!(tab.focused_index, Some(1));
-        assert_eq!(tab.anchor_index, Some(1));
-        assert_eq!(
-            tab.focused_entry().map(|e| e.name.as_str()),
-            Some("alpha.txt")
-        );
-    }
-
-    #[test]
-    fn range_selection_and_pinyin_jump_work_as_expected() {
-        let mut tab = TabState::new(
-            1,
-            PathBuf::from(r"C:\test"),
-            false,
-            SortColumn::Name,
-            SortDirection::Asc,
-        );
-        tab.begin_refresh(1);
-        tab.accept_batch(
-            1,
-            false,
-            vec![
-                make_entry("文档", true, false, 0),
-                make_entry("alpha.txt", false, false, 10),
-                make_entry(".secret", false, true, 5),
-                make_entry("beta.txt", false, false, 20),
-            ],
-        );
-        tab.finish_load(1, false, 2, false);
-        assert_eq!(tab.visible_len(), 3);
-        assert_eq!(tab.jump_to_prefix("w"), Some(0));
-        tab.select_row(0, SelectionMode::Replace);
-        tab.select_row(2, SelectionMode::Range);
-        assert_eq!(tab.selected_entries().len(), 3);
-    }
-
-    #[test]
-    fn history_navigation_tracks_back_forward_and_up() {
-        let mut tab = TabState::new(
-            1,
-            PathBuf::from(r"C:\"),
-            false,
-            SortColumn::Name,
-            SortDirection::Asc,
-        );
-        tab.navigate_to(PathBuf::from(r"C:\Users"), 1);
-        tab.navigate_to(PathBuf::from(r"C:\Users\showkw"), 2);
-        assert_eq!(tab.go_back(3), Some(PathBuf::from(r"C:\Users")));
-        assert_eq!(tab.go_forward(4), Some(PathBuf::from(r"C:\Users\showkw")));
-        assert_eq!(tab.go_up(5), Some(PathBuf::from(r"C:\Users")));
-    }
-}
+#[path = "tab_tests.rs"]
+mod tests;

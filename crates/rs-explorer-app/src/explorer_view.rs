@@ -3,18 +3,19 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, NavigationDirection, ParentElement, Render, ScrollStrategy, Styled,
-    Subscription, UniformListScrollHandle, Window, div, prelude::*,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, ParentElement, Render,
+    ScrollStrategy, Styled, Subscription, UniformListScrollHandle, Window, div, prelude::*,
 };
 use rs_explorer_core::config::AppConfig;
-use rs_explorer_core::entry::{DriveInfo, QuickAccessItem};
+use rs_explorer_core::entry::{DriveInfo, QuickAccessItem, RecentFileItem};
 use rs_explorer_core::fs_win::default_start_directory;
+use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::loader::DirectoryLoader;
 use rs_explorer_core::search::SearchEngine;
 use rs_explorer_core::skin::{ThemeSkin, windows11_native_skin};
 use rs_explorer_core::watcher::DirectoryWatcher;
 use rs_explorer_shell::{ShellRequest, ShellWorker};
-use rs_explorer_view::{ExplorerWorkspace, normalize_user_input};
+use rs_explorer_view::{ExplorerWorkspace, TabLocation, normalize_user_input};
 
 use crate::actions::{
     CancelInlineEdit, CloseTab, CopySelected, CutSelected, DeleteSelected, FocusAddressBar,
@@ -30,6 +31,10 @@ use crate::statusbar::render_statusbar;
 use crate::theme::ExplorerTheme;
 use crate::titlebar::render_titlebar;
 use crate::toolbar::render_toolbar;
+use crate::views::{
+    ContextMenuState, render_context_menu, render_home_view, render_overflow_menu,
+    render_this_pc_view,
+};
 
 /// Root GPUI view uniting the headless workspace state machine with non-blocking workers.
 pub struct ExplorerApp {
@@ -44,6 +49,7 @@ pub struct ExplorerApp {
     pub shell_worker: ShellWorker,
     pub icon_cache: IconCache,
     pub quick_access: Vec<QuickAccessItem>,
+    pub recent_files: Vec<RecentFileItem>,
     pub drives: Vec<DriveInfo>,
     pub focus_handle: FocusHandle,
     pub list_scroll_handle: UniformListScrollHandle,
@@ -52,8 +58,15 @@ pub struct ExplorerApp {
     pub rename_input: Entity<TextField>,
     pub editing_address: bool,
     pub renaming_path: Option<PathBuf>,
+    pub context_menu: Option<ContextMenuState>,
+    pub overflow_menu_open: bool,
+    pub next_menu_session_id: u64,
+    pub resizing_col: Option<(usize, f32, f32)>,
+    pub selected_home_item: Option<(PathBuf, bool)>,
     pub startup_fallback_gen: Option<u64>,
+    pub pending_title_sync: bool,
     pub toast_message: Option<(String, bool)>,
+    last_input_sync: Option<(String, bool, String)>,
     jump_buffer: String,
     jump_last_at: Instant,
     _subscriptions: Vec<Subscription>,
@@ -76,16 +89,28 @@ impl ExplorerApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        // Never synchronously call `is_dir()` on potentially offline UNC / network paths on the
-        // UI thread; let the background loader verify and asynchronously fall back if unreachable.
+        let s = current_strings();
+        // Never synchronously probe paths on the UI thread; open Home by default like Windows 11
+        // File Explorer, or open a CLI path directly with async fallback if unreachable.
         let fallback_dir = default_start_directory();
-        let start_dir = initial_arg
-            .or_else(|| config.last_path.clone())
-            .unwrap_or_else(|| fallback_dir.clone());
-        let allow_startup_fallback = start_dir != fallback_dir;
+        let (initial_location, allow_startup_fallback) = match initial_arg {
+            Some(path) => {
+                let allow = path != fallback_dir;
+                (TabLocation::Directory(path), allow)
+            }
+            None => {
+                let default_loc = if config.launch_to_this_pc {
+                    TabLocation::ThisPc
+                } else {
+                    TabLocation::Home
+                };
+                (default_loc, false)
+            }
+        };
 
-        let mut workspace = ExplorerWorkspace::new(
-            start_dir.clone(),
+        let mut workspace = ExplorerWorkspace::new_at(
+            initial_location.clone(),
+            fallback_dir,
             config.show_hidden,
             config.sort_column,
             config.sort_direction,
@@ -97,21 +122,27 @@ impl ExplorerApp {
         let shell_worker = ShellWorker::spawn();
 
         let initial_tab_id = workspace.active_tab().id;
-        let gen_id = loader.request_load(initial_tab_id, start_dir);
-        workspace.active_tab_mut().begin_refresh(gen_id);
+        let startup_fallback_gen = if let TabLocation::Directory(ref start_dir) = initial_location {
+            let gen_id = loader.request_load(initial_tab_id, start_dir.clone());
+            workspace.active_tab_mut().begin_refresh(gen_id);
+            allow_startup_fallback.then_some(gen_id)
+        } else {
+            None
+        };
         loader.request_sidebar_refresh();
         loader.request_skins_reload(themes_dir.clone());
 
         let active_skin = skins
             .iter()
-            .find(|s| s.id == config.skin_id)
+            .find(|sk| sk.id == config.skin_id)
             .cloned()
             .unwrap_or_else(windows11_native_skin);
         let theme = ExplorerTheme::from_skin(&active_skin, config.theme, window.appearance());
+        let initial_title = workspace.active_tab().title();
 
         let address_input = cx.new(|cx| {
             TextField::new(
-                "输入路径或环境变量（如 %USERPROFILE%）",
+                s.address_placeholder,
                 theme.text_primary,
                 theme.text_muted,
                 theme.row_selected_bg,
@@ -121,7 +152,7 @@ impl ExplorerApp {
         });
         let search_input = cx.new(|cx| {
             TextField::new(
-                "筛选当前目录 · 按 Enter 深度搜索 (支持拼音 / ext:rs)",
+                s.search_placeholder_in(&initial_title),
                 theme.text_primary,
                 theme.text_muted,
                 theme.row_selected_bg,
@@ -131,7 +162,7 @@ impl ExplorerApp {
         });
         let rename_input = cx.new(|cx| {
             TextField::new(
-                "输入新名称",
+                s.rename_placeholder,
                 theme.text_primary,
                 theme.text_muted,
                 theme.row_selected_bg,
@@ -160,6 +191,7 @@ impl ExplorerApp {
             shell_worker,
             icon_cache: IconCache::new(),
             quick_access: Vec::new(),
+            recent_files: Vec::new(),
             drives: Vec::new(),
             focus_handle: cx.focus_handle(),
             list_scroll_handle: UniformListScrollHandle::new(),
@@ -168,8 +200,15 @@ impl ExplorerApp {
             rename_input,
             editing_address: false,
             renaming_path: None,
-            startup_fallback_gen: allow_startup_fallback.then_some(gen_id),
+            context_menu: None,
+            overflow_menu_open: false,
+            next_menu_session_id: 1,
+            resizing_col: None,
+            selected_home_item: None,
+            startup_fallback_gen,
+            pending_title_sync: false,
             toast_message: None,
+            last_input_sync: Some((theme.skin_id, theme.is_dark, initial_title)),
             jump_buffer: String::new(),
             jump_last_at: Instant::now(),
             _subscriptions: subscriptions,
@@ -195,9 +234,17 @@ impl ExplorerApp {
                 |this, _, event: &TextFieldEvent, window, cx| match event {
                     TextFieldEvent::Submit(raw) => {
                         this.editing_address = false;
-                        let cur = this.workspace.active_tab().current_path.clone();
-                        let target = normalize_user_input(raw, &cur);
-                        this.navigate_active_tab(target, window, cx);
+                        let trimmed = raw.trim();
+                        let s = current_strings();
+                        if trimmed.eq_ignore_ascii_case("home") || trimmed == s.home {
+                            this.navigate_location(TabLocation::Home, window, cx);
+                        } else if trimmed.eq_ignore_ascii_case("this pc") || trimmed == s.this_pc {
+                            this.navigate_location(TabLocation::ThisPc, window, cx);
+                        } else {
+                            let cur = this.workspace.active_tab().current_path.clone();
+                            let target = normalize_user_input(raw, &cur);
+                            this.navigate_active_tab(target, window, cx);
+                        }
                         this.focus_list(window, cx);
                     }
                     TextFieldEvent::Cancel => {
@@ -213,7 +260,11 @@ impl ExplorerApp {
                 window,
                 |this, _, event: &TextFieldEvent, window, cx| match event {
                     TextFieldEvent::Changed(query) => {
-                        let is_deep = this.workspace.active_tab().is_deep_search();
+                        let tab = this.workspace.active_tab();
+                        if tab.is_virtual() {
+                            return;
+                        }
+                        let is_deep = tab.is_deep_search();
                         if query.trim().is_empty() && is_deep {
                             this.exit_deep_search(cx);
                         } else if !is_deep {
@@ -275,6 +326,9 @@ impl ExplorerApp {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.context_menu.is_some() || self.workspace.active_tab().is_virtual() {
+            return;
+        }
         let ks = &event.keystroke;
         if ks.modifiers.control || ks.modifiers.alt || ks.modifiers.platform {
             return;
@@ -303,6 +357,9 @@ impl ExplorerApp {
     }
 
     fn move_selection(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
+        if self.workspace.active_tab().is_virtual() {
+            return;
+        }
         if let Some(row) = self.workspace.active_tab_mut().move_focus(delta, extend) {
             self.list_scroll_handle
                 .scroll_to_item(row, ScrollStrategy::Nearest);
@@ -313,29 +370,58 @@ impl ExplorerApp {
 
 impl Render for ExplorerApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let active_loc = self.workspace.active_tab().location.clone();
+        let active_title = self.display_title_for_location(&active_loc);
+        if self.pending_title_sync {
+            self.pending_title_sync = false;
+            let title = format!("{active_title} - rs-explorer");
+            window.set_window_title(&title);
+        }
+
         let theme =
             ExplorerTheme::from_skin(self.active_skin(), self.config.theme, window.appearance());
 
-        for field in [&self.address_input, &self.search_input, &self.rename_input] {
-            field.update(cx, |f, _| {
-                f.update_colors(
-                    theme.text_primary,
-                    theme.text_muted,
-                    theme.row_selected_bg,
-                    theme.accent,
-                );
-            });
+        // Only update TextField colors & localized search placeholder when theme or tab changes.
+        let sync_key = (theme.skin_id.clone(), theme.is_dark, active_title.clone());
+        if self.last_input_sync.as_ref() != Some(&sync_key) {
+            let s = current_strings();
+            for field in [&self.address_input, &self.search_input, &self.rename_input] {
+                field.update(cx, |f, _| {
+                    f.update_colors(
+                        theme.text_primary,
+                        theme.text_muted,
+                        theme.row_selected_bg,
+                        theme.accent,
+                    );
+                });
+            }
+            let placeholder = s.search_placeholder_in(&active_title);
+            self.search_input
+                .update(cx, |f, cx| f.set_placeholder(placeholder, cx));
+            self.last_input_sync = Some(sync_key);
         }
 
         let titlebar = render_titlebar(self, &theme, window, cx);
         let toolbar = render_toolbar(self, &theme, cx);
         let sidebar = render_sidebar(self, &theme, cx);
-        let file_list = render_file_list(self, &theme, cx);
+        let main_pane = match self.workspace.active_tab().location {
+            TabLocation::Home => render_home_view(self, &theme, cx).into_any_element(),
+            TabLocation::ThisPc => render_this_pc_view(self, &theme, cx).into_any_element(),
+            TabLocation::Directory(_) => render_file_list(self, &theme, cx).into_any_element(),
+        };
         let statusbar = render_statusbar(self, &theme, cx);
+        let overflow_overlay = self
+            .overflow_menu_open
+            .then(|| render_overflow_menu(self, &theme, cx));
+        let context_overlay = self
+            .context_menu
+            .clone()
+            .map(|menu| render_context_menu(&menu, &theme, window, cx));
 
         div()
             .key_context("Explorer")
             .track_focus(&self.focus_handle)
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -343,6 +429,40 @@ impl Render for ExplorerApp {
             .bg(theme.window_bg)
             .text_color(theme.text_primary)
             .on_key_down(cx.listener(Self::handle_list_key_down))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if let Some((idx, start_x, start_w)) = this.resizing_col {
+                    if event.pressed_button != Some(MouseButton::Left) {
+                        this.resizing_col = None;
+                        this.persist_config();
+                    } else if idx < this.config.col_widths.len() {
+                        let cur_x: f32 = event.position.x.into();
+                        let vp_w: f32 = window.viewport_size().width.into();
+                        let sidebar_w = this.config.sidebar_width.clamp(180.0, 340.0);
+                        let avail = (vp_w - sidebar_w - 48.0).max(420.0);
+                        let others: f32 = this
+                            .config
+                            .col_widths
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, &w)| (i != idx).then_some(w))
+                            .sum();
+                        let min_w = if idx == 0 { 120.0 } else { 64.0 };
+                        let max_w = (avail - others).max(min_w).min(720.0);
+                        this.config.col_widths[idx] =
+                            (start_w + (cur_x - start_x)).clamp(min_w, max_w);
+                    }
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    if this.resizing_col.take().is_some() {
+                        this.persist_config();
+                        cx.notify();
+                    }
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),
                 cx.listener(|this, _: &MouseDownEvent, window, cx| this.go_back(window, cx)),
@@ -372,10 +492,12 @@ impl Render for ExplorerApp {
                 this.begin_address_edit(window, cx);
             }))
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
+                this.dismiss_context_menu(cx);
                 this.search_input
                     .update(cx, |f, cx| f.focus_and_select_all(window, cx));
             }))
             .on_action(cx.listener(|this, _: &CancelInlineEdit, window, cx| {
+                this.dismiss_context_menu(cx);
                 this.editing_address = false;
                 this.renaming_path = None;
                 if this.workspace.active_tab().is_deep_search() {
@@ -386,16 +508,41 @@ impl Render for ExplorerApp {
                 this.focus_list(window, cx);
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.move_selection(-1, false, cx)))
-            .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.move_selection(1, false, cx)))
-            .on_action(cx.listener(|this, _: &SelectUp, _, cx| this.move_selection(-1, true, cx)))
-            .on_action(cx.listener(|this, _: &SelectDown, _, cx| this.move_selection(1, true, cx)))
+            .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                if this.context_menu.is_none() {
+                    this.move_selection(-1, false, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                if this.context_menu.is_none() {
+                    this.move_selection(1, false, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
+                if this.context_menu.is_none() {
+                    this.move_selection(-1, true, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SelectDown, _, cx| {
+                if this.context_menu.is_none() {
+                    this.move_selection(1, true, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
-                this.workspace.active_tab_mut().select_all();
-                cx.notify();
+                if this.context_menu.is_none() {
+                    this.workspace.active_tab_mut().select_all();
+                    cx.notify();
+                }
             }))
             .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {
-                if let Some(entry) = this.workspace.active_tab().focused_entry().cloned() {
+                if this.context_menu.is_some() {
+                    return;
+                }
+                if this.workspace.active_tab().is_virtual() {
+                    if let Some((path, is_dir)) = this.selected_home_item.clone() {
+                        this.open_entry_path(path, is_dir, window, cx);
+                    }
+                } else if let Some(entry) = this.workspace.active_tab().focused_entry().cloned() {
                     let is_dir = entry.is_dir();
                     this.open_entry_path(entry.path, is_dir, window, cx);
                 }
@@ -438,8 +585,10 @@ impl Render for ExplorerApp {
                     .flex()
                     .overflow_hidden()
                     .child(sidebar)
-                    .child(file_list),
+                    .child(main_pane),
             )
             .child(statusbar)
+            .when_some(overflow_overlay, |el, ov| el.child(ov))
+            .when_some(context_overlay, |el, menu| el.child(menu))
     }
 }

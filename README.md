@@ -37,6 +37,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) and [AGENTS.md](AGENTS.md) for strict dep
 | `crates/rs-explorer-view` | Pure headless state machine (multi-tab, history, breadcrumbs, sorting/filtering, multi-select) with millisecond unit tests |
 | `crates/rs-explorer-shell` | Dedicated COM STA thread for native `IContextMenu`, `CF_HDROP` clipboard Copy/Cut/Paste, Recycle Bin / delete, Properties dialog, terminal launch, and Win32 icon extraction |
 | `crates/rs-explorer-app` | Thin GPUI D3D11 + DirectComposition native Windows desktop shell |
+| `crates/rs-explorer-e2e` | Full automated end-to-end test suite covering all subsystems, real COM STA clipboard/delete/icons, and live `rs-explorer.exe` window/memory/`WM_CLOSE` verification |
 | `tools/bench-probe` | Quantitative benchmark probe for real directory enumeration and 100k-entry sort/filter latency |
 
 ## Quick Start
@@ -64,6 +65,10 @@ cargo t
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+
+# Run full automated E2E suite (real filesystem, COM STA Shell, skins, live GUI window)
+cargo build --profile quick -p rs-explorer-app -p bench-probe
+cargo e2e
 
 # Run performance probe (real directory + 100k synthetic sort/filter)
 cargo probe -- --dir C:\Windows\System32 --synthetic 100000
