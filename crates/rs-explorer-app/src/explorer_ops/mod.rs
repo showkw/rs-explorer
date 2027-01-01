@@ -66,6 +66,7 @@ impl ExplorerApp {
         cx: &mut Context<Self>,
     ) {
         self.dismiss_context_menu(cx);
+        self.quick_look_open = false;
         self.editing_address = false;
         self.renaming_path = None;
         self.selected_home_item = None;

@@ -37,6 +37,7 @@ actions!(
         RedoAction,
         OpenTerminal,
         OpenSettings,
+        ToggleQuickLook,
     ]
 );
 
@@ -96,5 +97,6 @@ pub fn bind_keys(cx: &mut App) {
             Some("Explorer && !TextField"),
         ),
         KeyBinding::new("alt-enter", ShowProperties, Some("Explorer && !TextField")),
+        KeyBinding::new("space", ToggleQuickLook, Some("Explorer && !TextField")),
     ]);
 }

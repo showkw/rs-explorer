@@ -23,11 +23,11 @@
 
 | Metrik | rs-explorer | Standard-Windows-Explorer |
 | --- | --- | --- |
-| Streaming-Load `C:\Windows\System32` (4.730 Einträge) | **11,55 ms** (Median aus 3 Läufen) | Spürbares Stocken & verzögerte Spalten |
-| Natürliche Sortierung / Filter bei 100.000 Einträgen | **200,4 ms** / **36,0 ms** | Mehrssekündige Hänger |
+| Streaming-Load `C:\Windows\System32` (4.726 Einträge) | **9,80 ms** (Median aus 3 Läufen) | Spürbares Stocken & verzögerte Spalten |
+| Natürliche Sortierung / Filter bei 100.000 Einträgen | **156,8 ms** / **19,5 ms** | Mehrssekündige Hänger |
 | UI-Hauptthread-Blockierung (I/O, COM, SMB/USB) | **0 ms** (vollständig asynchron + Generation-Token) | COM/Shell-Kopplung blockiert das Fenster |
 | Leerlauf-CPU / Desktop-RAM (E2E Working Set) | **0 %** / **ca. 62,6 MB** | Mehrere Prozesse + WinUI-Overhead |
-| `C:\` Vollsuche ohne Admin/Everything | Erster Treffer **4,00 ms** / 3-Gram-Index **0,48 ms** (10,99 MB) | Langsamer Indexdienst / Rekursion |
+| `C:\` Vollsuche ohne Admin/Everything | Erster Treffer **4,00 ms** / 3-Gram-Index **0,35 ms** (10,99 MB) | Langsamer Indexdienst / Rekursion |
 
 ## ✨ Kernfunktionen
 

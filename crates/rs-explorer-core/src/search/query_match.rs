@@ -1,10 +1,42 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{Datelike, Local, NaiveDate, TimeZone};
-use memchr::memmem;
+use memchr::{memchr, memmem};
 
 use crate::search::query::{CompiledTerm, DateFilter, SizeFilter};
 use crate::sort::compute_pinyin_initials;
+
+/// Zero-setup SIMD substring search: uses `memchr` anchor for short needles (1–4 bytes) to avoid
+/// per-call Two-Way `memmem::Finder` setup in 100k-entry filter loops.
+#[inline]
+fn fast_find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    let nlen = needle.len();
+    if nlen == 0 {
+        return Some(0);
+    }
+    if nlen > hay.len() {
+        return None;
+    }
+    if nlen == 1 {
+        return memchr(needle[0], hay);
+    }
+    if nlen <= 4 {
+        let first = needle[0];
+        let rest = &needle[1..];
+        let limit = hay.len() - nlen + 1;
+        let mut pos = 0usize;
+        while pos < limit {
+            let rel = memchr(first, &hay[pos..limit])?;
+            let idx = pos + rel;
+            if &hay[idx + 1..idx + nlen] == rest {
+                return Some(idx);
+            }
+            pos = idx + 1;
+        }
+        return None;
+    }
+    memmem::find(hay, needle)
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn match_term_score(
@@ -45,7 +77,7 @@ pub(crate) fn match_term_score(
     if hay.starts_with(needle) {
         return Some(750);
     }
-    if let Some(pos) = memmem::find(hay.as_bytes(), needle.as_bytes()) {
+    if let Some(pos) = fast_find_bytes(hay.as_bytes(), needle.as_bytes()) {
         let boundary = pos == 0
             || matches!(
                 hay.as_bytes().get(pos.saturating_sub(1)),
@@ -68,7 +100,7 @@ pub(crate) fn match_term_score(
         if py.starts_with(&term.lower) {
             return Some(480);
         }
-        if memmem::find(py.as_bytes(), term.lower.as_bytes()).is_some() {
+        if fast_find_bytes(py.as_bytes(), term.lower.as_bytes()).is_some() {
             return Some(320);
         }
     }
@@ -88,6 +120,8 @@ fn fuzzy_subsequence_score(needle: &str, orig: &str, lower: &str) -> Option<u32>
     if nb.len() > lb.len() || nb.is_empty() {
         return None;
     }
+    // SIMD early rejection: skip entire filename in 1 instruction if first char is absent.
+    let start_i = memchr(nb[0], &lb[..lb.len() - nb.len() + 1])?;
 
     let mut ni = 0usize;
     let mut score = 0u32;
@@ -96,7 +130,7 @@ fn fuzzy_subsequence_score(needle: &str, orig: &str, lower: &str) -> Option<u32>
     let mut last_pos = 0usize;
     let mut boundary_hits = 0usize;
 
-    for (i, &ch) in lb.iter().enumerate() {
+    for (i, &ch) in lb.iter().enumerate().skip(start_i) {
         if ch == nb[ni] {
             if ni == 0 {
                 first_pos = i;

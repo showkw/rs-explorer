@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::CoreError;
-use crate::sort::{SortColumn, SortDirection};
+use crate::sort::{GroupBy, SortColumn, SortDirection};
 
 /// File view layout mode matching Windows 11 File Explorer View menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -64,6 +64,7 @@ pub struct AppConfig {
     pub language: Option<String>,
     pub sort_column: SortColumn,
     pub sort_direction: SortDirection,
+    pub group_by: GroupBy,
     pub window_width: f32,
     pub window_height: f32,
     pub sidebar_width: f32,
@@ -96,6 +97,7 @@ impl Default for AppConfig {
             language: None,
             sort_column: SortColumn::Name,
             sort_direction: SortDirection::Asc,
+            group_by: GroupBy::None,
             window_width: 1220.0,
             window_height: 780.0,
             sidebar_width: 224.0,

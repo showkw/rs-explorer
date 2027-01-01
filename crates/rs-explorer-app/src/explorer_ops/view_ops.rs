@@ -7,6 +7,7 @@ use rs_explorer_core::fs_win::default_start_directory;
 use rs_explorer_core::i18n::{UiLocale, current_strings, set_runtime_locale, system_locale};
 use rs_explorer_core::search::preferred_index_dir;
 use rs_explorer_core::skin::ThemeSkin;
+use rs_explorer_core::sort::GroupBy;
 use rs_explorer_core::win_profile::read_windows_explorer_prefs;
 use rs_explorer_shell::ShellRequest;
 use rs_explorer_view::TabLocation;
@@ -357,6 +358,40 @@ impl ExplorerApp {
         );
         cx.write_to_clipboard(ClipboardItem::new_string(report));
         self.toast_message = Some((s.about_diag_copied.to_string(), false));
+        cx.notify();
+    }
+
+    /// Toggle `Space` Quick Look preview overlay on the focused file/folder.
+    pub fn toggle_quick_look(&mut self, cx: &mut Context<Self>) {
+        if self.workspace.active_tab().is_virtual() {
+            return;
+        }
+        if self.quick_look_open {
+            self.quick_look_open = false;
+            cx.notify();
+            return;
+        }
+        if self.workspace.active_tab().focused_entry().is_some() {
+            self.dismiss_context_menu(cx);
+            self.quick_look_open = true;
+            self.refresh_preview_for_selection(cx);
+            cx.notify();
+        }
+    }
+
+    pub fn set_group_by(&mut self, group_by: GroupBy, cx: &mut Context<Self>) {
+        if self.config.group_by != group_by {
+            self.config.group_by = group_by;
+            self.collapsed_groups.clear();
+            self.persist_config();
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_group_collapsed(&mut self, key: String, cx: &mut Context<Self>) {
+        if !self.collapsed_groups.remove(&key) {
+            self.collapsed_groups.insert(key);
+        }
         cx.notify();
     }
 

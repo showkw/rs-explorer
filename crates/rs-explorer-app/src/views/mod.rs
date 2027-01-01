@@ -14,6 +14,7 @@ pub use breadcrumbs::render_breadcrumbs;
 pub use context_menu::{ContextMenuState, ContextMenuTarget, render_context_menu};
 pub use home::{HomeSubTab, render_home_view};
 pub use icon_grid::render_icon_grid;
+pub use md_preview::render_markdown_preview;
 pub use menu_geom::convert_native_menu_items;
 pub use popovers::{ActivePopover, render_active_popover};
 pub use side_pane::{PreviewState, render_side_pane};

@@ -25,10 +25,10 @@ use crate::actions::{
     OpenContainingFolder, OpenSelected, OpenSettings, OpenTerminal, PasteFiles,
     PermanentDeleteSelected, PrevTab, RedoAction, Refresh, SelectAll, SelectDown, SelectUp,
     ShowProperties, StartRename, ToggleDetailsPane, ToggleHidden, TogglePreviewPane,
-    ToggleSearchPanel, UndoAction,
+    ToggleQuickLook, ToggleSearchPanel, UndoAction,
 };
 use crate::explorer_ops::undo_ops::UndoEntry;
-use crate::file_list::render_file_list;
+use crate::file_list::{render_file_list, render_quick_look};
 use crate::icon_cache::IconCache;
 use crate::input::TextField;
 use crate::search_ui::render_search_panel;
@@ -90,6 +90,8 @@ pub struct ExplorerApp {
     pub redo_stack: Vec<UndoEntry>,
     pub undo_in_flight: bool,
     pub cut_paths: HashSet<PathBuf>,
+    pub collapsed_groups: HashSet<String>,
+    pub quick_look_open: bool,
     pub context_menu: Option<ContextMenuState>,
     pub active_popover: Option<ActivePopover>,
     pub home_tab: HomeSubTab,
@@ -279,6 +281,8 @@ impl ExplorerApp {
             redo_stack: Vec::new(),
             undo_in_flight: false,
             cut_paths: HashSet::new(),
+            collapsed_groups: HashSet::new(),
+            quick_look_open: false,
             context_menu: None,
             active_popover: None,
             home_tab: HomeSubTab::Recent,
@@ -377,6 +381,8 @@ impl Render for ExplorerApp {
             .context_menu
             .clone()
             .map(|menu| render_context_menu(&menu, &theme, window, cx));
+        let quick_look_overlay = (self.quick_look_open && !is_settings)
+            .then(|| render_quick_look(self, &theme, window, cx));
 
         div()
             .key_context("Explorer")
@@ -456,6 +462,7 @@ impl Render for ExplorerApp {
             }))
             .on_action(cx.listener(|this, _: &CancelInlineEdit, window, cx| {
                 this.dismiss_context_menu(cx);
+                this.quick_look_open = false;
                 this.editing_address = false;
                 this.renaming_path = None;
                 if this.workspace.active_tab().is_deep_search() {
@@ -544,6 +551,9 @@ impl Render for ExplorerApp {
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.toggle_settings_tab(window, cx);
             }))
+            .on_action(cx.listener(|this, _: &ToggleQuickLook, _, cx| {
+                this.toggle_quick_look(cx);
+            }))
             .child(titlebar)
             .child(toolbar)
             .when(
@@ -564,5 +574,6 @@ impl Render for ExplorerApp {
             .child(statusbar)
             .when_some(popover_overlay, |el, ov| el.child(ov))
             .when_some(context_overlay, |el, menu| el.child(menu))
+            .when_some(quick_look_overlay, |el, ql| el.child(ql))
     }
 }

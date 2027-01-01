@@ -27,14 +27,14 @@
 
 | 维度 | rs-explorer | 系统文件资源管理器 |
 | --- | --- | --- |
-| 真实 `C:\Windows\System32` 流式加载（4,730 项） | **11.55 ms**（3 次中位数，10 批流式） | 切页渐进卡顿与列信息延迟填充 |
-| 1 万项自然排序 / 中文拼音首字母筛选 | **13.0 ms** / **0.94 ms** | 可感知卡顿；无原生拼音首字母定位 |
-| 10 万项自然排序 / 中文拼音首字母筛选 | **200.4 ms** / **36.0 ms** | 数秒假死或列表无响应 |
+| 真实 `C:\Windows\System32` 流式加载（4,726 项） | **9.80 ms**（3 次中位数，10 批流式） | 切页渐进卡顿与列信息延迟填充 |
+| 1 万项自然排序 / 中文拼音首字母筛选 | **11.57 ms** / **1.02 ms** | 可感知卡顿；无原生拼音首字母定位 |
+| 10 万项自然排序 / 中文拼音首字母筛选 | **156.8 ms** / **19.5 ms**（SIMD 快路径） | 数秒假死或列表无响应 |
 | UI 主线程阻塞（枚举、COM、图标、慢速网络盘/U 盘） | **0 ms**（全后台线程 + 代际号瞬时取消） | 历史 COM/Shell 耦合易拖死整个窗口 |
 | 空闲 CPU 占用 | **0%**（`crossbeam_channel::Select::ready` 零轮询） | 后台外壳与 WinUI 叠加开销 |
 | 桌面端真实常驻内存（E2E 实测 Working Set） | **约 62–73 MB**（纯 D3D11 原生渲染，零 Electron/WebView） | 多进程 `explorer.exe` + XAML Islands |
-| 极速全盘搜索（`C:\` 零提权，未安装 Everything） | 首次冷搜首条命中 **4.00 ms**；3-Gram 索引热搜 **0.48 ms**（25 万项，磁盘快照仅 **10.99 MB**） | 依赖系统索引或缓慢递归卡顿 |
-| Everything 复合语法 / Flow 模糊首字母（25 万项） | `ext:rs !node_modules` **43.96 ms** / `wprof` **46.09 ms** | 不支持复合排除、范围与模糊首字母 |
+| 极速全盘搜索（`C:\` 零提权，未安装 Everything） | 首次冷搜首条命中 **4.00 ms**；3-Gram 索引热搜 **0.35 ms**（25 万项，磁盘快照仅 **10.99 MB**） | 依赖系统索引或缓慢递归卡顿 |
+| Everything 复合语法 / Flow 模糊首字母（25 万项） | `ext:rs !node_modules` **49.37 ms** / `wprof` **45.56 ms** | 不支持复合排除、范围与模糊首字母 |
 
 随时在你的本机一键复现基准测试（支持目录枚举、10 万项排序与全盘搜索实测）：
 
@@ -98,7 +98,7 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | 全选当前可见项目 |
 | <kbd>Delete</kbd> / <kbd>Shift</kbd>+<kbd>Delete</kbd> | 移入回收站 / 永久删除 |
 | <kbd>Alt</kbd>+<kbd>Enter</kbd> | 打开 Windows 原生属性弹窗 |
-| <kbd>Alt</kbd>+<kbd>P</kbd> / <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | 切换预览窗格 / 切换详细信息窗格 |
+| <kbd>Alt</kbd>+<kbd>P</kbd> / <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>Space</kbd> | 切换预览窗格 / 详细信息窗格 / 居中 Quick Look 快速预览（支持上下键切换） |
 | <kbd>Ctrl</kbd>+<kbd>H</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | 切换隐藏文件显示 / 在当前目录打开终端 |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> / <kbd>Ctrl</kbd>+滚轮 | 打开独立「设置」标签页 / 平滑缩放图标视图模式 |
 

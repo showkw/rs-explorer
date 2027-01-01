@@ -437,6 +437,25 @@ pub struct UiStrings {
     pub about_view_license: &'static str,
     pub about_notices_title: &'static str,
     pub about_view_notices: &'static str,
+    // Group By buckets & Quick Look overlay
+    pub grp_today: &'static str,
+    pub grp_yesterday: &'static str,
+    pub grp_earlier_week: &'static str,
+    pub grp_last_week: &'static str,
+    pub grp_earlier_month: &'static str,
+    pub grp_last_month: &'static str,
+    pub grp_earlier_year: &'static str,
+    pub grp_older: &'static str,
+    pub grp_other: &'static str,
+    pub grp_unspecified: &'static str,
+    pub grp_size_empty: &'static str,
+    pub grp_size_tiny: &'static str,
+    pub grp_size_small: &'static str,
+    pub grp_size_medium: &'static str,
+    pub grp_size_large: &'static str,
+    pub grp_size_huge: &'static str,
+    pub quick_look_title: &'static str,
+    pub quick_look_close: &'static str,
 }
 
 #[cfg(test)]

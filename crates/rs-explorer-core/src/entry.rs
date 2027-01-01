@@ -78,8 +78,8 @@ impl FileEntry {
         };
         let display_clean = display_name.filter(|d| !d.is_empty() && d != &name);
         let name_lower = match &display_clean {
-            Some(disp) => format!("{} {}", name.to_lowercase(), disp.to_lowercase()),
-            None => name.to_lowercase(),
+            Some(disp) => format!("{} {}", fast_lowercase(&name), fast_lowercase(disp)),
+            None => fast_lowercase(&name),
         };
         let pinyin_initials = match &display_clean {
             Some(disp) => compute_pinyin_initials(disp),
@@ -222,9 +222,18 @@ pub struct RecentFileItem {
     pub accessed_unix_secs: Option<i64>,
 }
 
+#[inline]
+fn fast_lowercase(s: &str) -> String {
+    if s.is_ascii() {
+        s.to_ascii_lowercase()
+    } else {
+        s.to_lowercase()
+    }
+}
+
 fn extract_extension(name: &str) -> String {
     match name.rfind('.') {
-        Some(idx) if idx > 0 && idx + 1 < name.len() => name[idx + 1..].to_lowercase(),
+        Some(idx) if idx > 0 && idx + 1 < name.len() => fast_lowercase(&name[idx + 1..]),
         _ => String::new(),
     }
 }
@@ -265,6 +274,21 @@ pub fn format_list_size(bytes: u64) -> String {
     }
     let grouped: String = out.chars().rev().collect();
     format!("{grouped} KB")
+}
+
+/// Return `(local_today_midnight_unix_secs, days_since_monday, day_of_month, year)` using the
+/// machine's current local timezone so Windows 11 "Group by Date Modified" buckets align exactly
+/// with local calendar boundaries (Today, Yesterday, Earlier this week, Last week, etc.).
+#[must_use]
+pub fn local_calendar_anchor() -> (i64, i64, i64, i64) {
+    let now = Local::now();
+    let secs_since_midnight =
+        i64::from(now.hour()) * 3600 + i64::from(now.minute()) * 60 + i64::from(now.second());
+    let today_start = now.timestamp() - secs_since_midnight;
+    let weekday_from_mon = i64::from(now.weekday().num_days_from_monday());
+    let day_of_month = i64::from(now.day());
+    let ordinal = i64::from(now.ordinal());
+    (today_start, weekday_from_mon, day_of_month, ordinal)
 }
 
 /// Format Unix timestamp into Windows Explorer local date/time style (`2026/5/26 15:21`).

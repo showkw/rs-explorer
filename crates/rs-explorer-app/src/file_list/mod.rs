@@ -1,15 +1,20 @@
+mod quick_look;
 mod row;
 
+use std::sync::Arc;
+
 use gpui::{
-    Context, CursorStyle, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    AnyElement, Context, CursorStyle, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
     ParentElement, StatefulInteractiveElement, Styled, Window, div, prelude::*, px, uniform_list,
 };
 use rs_explorer_core::i18n::current_strings;
-use rs_explorer_core::sort::{SortColumn, SortDirection};
+use rs_explorer_core::sort::{GroupBy, SortColumn, SortDirection};
+use rs_explorer_view::{DisplayRow, build_display_rows};
 
 use crate::explorer_view::ExplorerApp;
-use crate::theme::{ExplorerTheme, win11_checkbox_box};
+use crate::theme::{ExplorerTheme, fluent_icons, win11_checkbox_box};
 
+pub use self::quick_look::render_quick_look;
 use self::row::render_row;
 
 /// Compute effective rendered column widths: preserves exact user-configured widths on normal
@@ -198,6 +203,16 @@ pub fn render_file_list(
                 .child(empty_text)
                 .into_any_element()
         } else {
+            let grouped_rows: Option<Arc<Vec<DisplayRow>>> = (app.config.group_by != GroupBy::None)
+                .then(|| {
+                    Arc::new(build_display_rows(
+                        &tab.all_entries,
+                        &tab.visible_indices,
+                        app.config.group_by,
+                        &app.collapsed_groups,
+                    ))
+                });
+            let list_len = grouped_rows.as_ref().map_or(item_count, |rows| rows.len());
             div()
                 .flex_1()
                 .w_full()
@@ -222,10 +237,35 @@ pub fn render_file_list(
                 .child(
                     uniform_list(
                         "file-entries-list",
-                        item_count,
+                        list_len,
                         cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
-                            let mut rows = Vec::with_capacity(range.len());
-                            for row_idx in range {
+                            let mut rows: Vec<AnyElement> = Vec::with_capacity(range.len());
+                            for slot_idx in range {
+                                let row_idx = if let Some(ref disp) = grouped_rows {
+                                    match disp.get(slot_idx) {
+                                        Some(DisplayRow::GroupHeader {
+                                            key,
+                                            label,
+                                            count,
+                                            collapsed,
+                                        }) => {
+                                            rows.push(render_group_header(
+                                                slot_idx,
+                                                key.clone(),
+                                                label.clone(),
+                                                *count,
+                                                *collapsed,
+                                                &theme_copy,
+                                                cx,
+                                            ));
+                                            continue;
+                                        }
+                                        Some(DisplayRow::Entry { visible_row }) => *visible_row,
+                                        None => continue,
+                                    }
+                                } else {
+                                    slot_idx
+                                };
                                 let Some(entry) =
                                     this.workspace.active_tab().visible_entry(row_idx).cloned()
                                 else {
@@ -249,20 +289,23 @@ pub fn render_file_list(
                                     this.workspace.active_tab().focused_index == Some(row_idx);
                                 let renaming = this.renaming_path.as_ref() == Some(&entry.path);
                                 let menu_open = this.context_menu.is_some();
-                                rows.push(render_row(
-                                    this,
-                                    row_idx,
-                                    &entry,
-                                    icon,
-                                    type_label,
-                                    selected,
-                                    focused,
-                                    renaming,
-                                    menu_open,
-                                    col_widths,
-                                    &theme_copy,
-                                    cx,
-                                ));
+                                rows.push(
+                                    render_row(
+                                        this,
+                                        row_idx,
+                                        &entry,
+                                        icon,
+                                        type_label,
+                                        selected,
+                                        focused,
+                                        renaming,
+                                        menu_open,
+                                        col_widths,
+                                        &theme_copy,
+                                        cx,
+                                    )
+                                    .into_any_element(),
+                                );
                             }
                             rows
                         }),
@@ -273,6 +316,56 @@ pub fn render_file_list(
                 )
                 .into_any_element()
         })
+}
+
+fn render_group_header(
+    slot_idx: usize,
+    key: String,
+    label: String,
+    count: usize,
+    collapsed: bool,
+    theme: &ExplorerTheme,
+    cx: &mut Context<ExplorerApp>,
+) -> AnyElement {
+    div()
+        .id(("grp-hdr", slot_idx))
+        .h(px(30.0))
+        .w_full()
+        .pl(px(16.0))
+        .pr(px(24.0))
+        .flex()
+        .items_center()
+        .gap_2()
+        .cursor_pointer()
+        .hover(|st| st.bg(theme.row_hover_bg))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_group_collapsed(key.clone(), cx);
+            }),
+        )
+        .child(
+            div()
+                .font_family(theme.icon_font.clone())
+                .text_size(px(9.0))
+                .text_color(theme.text_muted)
+                .child(if collapsed {
+                    fluent_icons::CHEVRON_RIGHT
+                } else {
+                    fluent_icons::CHEVRON_DOWN
+                }),
+        )
+        .child(
+            div()
+                .text_size(px(12.5))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(theme.accent)
+                .whitespace_nowrap()
+                .child(format!("{label} ({count})")),
+        )
+        .child(div().flex_1().h(px(1.0)).bg(theme.border_subtle))
+        .into_any_element()
 }
 
 #[allow(clippy::too_many_arguments)]

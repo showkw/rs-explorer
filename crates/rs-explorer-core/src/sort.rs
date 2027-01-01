@@ -4,6 +4,17 @@ use std::cmp::Ordering;
 
 use crate::entry::FileEntry;
 
+/// Grouping mode matching Windows 11 File Explorer "Group by" menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum GroupBy {
+    #[default]
+    None,
+    Name,
+    Modified,
+    Kind,
+    Size,
+}
+
 /// Sortable columns matching Windows File Explorer Details view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum SortColumn {
@@ -111,10 +122,70 @@ fn trim_leading_zeros(digits: &[u8]) -> &[u8] {
     }
 }
 
+/// Fast zero-allocation natural comparison for two pre-lowercased ASCII byte slices.
+#[inline]
+#[must_use]
+pub fn natural_cmp_prelower_ascii(ab: &[u8], bb: &[u8]) -> Ordering {
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < ab.len() && j < bb.len() {
+        let ca = ab[i];
+        let cb = bb[j];
+        if ca.is_ascii_digit() && cb.is_ascii_digit() {
+            let a_start = i;
+            while i < ab.len() && ab[i].is_ascii_digit() {
+                i += 1;
+            }
+            let b_start = j;
+            while j < bb.len() && bb[j].is_ascii_digit() {
+                j += 1;
+            }
+            let a_num = trim_leading_zeros(&ab[a_start..i]);
+            let b_num = trim_leading_zeros(&bb[b_start..j]);
+            match a_num.len().cmp(&b_num.len()) {
+                Ordering::Equal => match a_num.cmp(b_num) {
+                    Ordering::Equal => match (i - a_start).cmp(&(j - b_start)) {
+                        Ordering::Equal => {}
+                        ord => return ord,
+                    },
+                    ord => return ord,
+                },
+                ord => return ord,
+            }
+        } else if ca == cb {
+            i += 1;
+            j += 1;
+        } else {
+            return ca.cmp(&cb);
+        }
+    }
+    ab.len().cmp(&bb.len())
+}
+
+#[inline]
+fn compare_entry_names(a: &FileEntry, b: &FileEntry) -> Ordering {
+    if a.display_name.is_none()
+        && b.display_name.is_none()
+        && a.name_lower.is_ascii()
+        && b.name_lower.is_ascii()
+    {
+        return natural_cmp_prelower_ascii(a.name_lower.as_bytes(), b.name_lower.as_bytes());
+    }
+    natural_cmp(a.display_label(), b.display_label())
+}
+
 /// Extract Chinese Pinyin initials (first ASCII letter of each Han character) plus ASCII
 /// alphanumerics in lowercase, enabling native Windows-style jump & quick filter for CJK names.
 #[must_use]
 pub fn compute_pinyin_initials(name: &str) -> String {
+    if name.is_ascii() {
+        let mut out = String::with_capacity(name.len());
+        for &b in name.as_bytes() {
+            if b.is_ascii_alphanumeric() {
+                out.push(b.to_ascii_lowercase() as char);
+            }
+        }
+        return out;
+    }
     let mut out = String::with_capacity(name.len());
     for ch in name.chars() {
         if ch.is_ascii_alphanumeric() {
@@ -144,7 +215,7 @@ pub fn sort_entries(entries: &mut [FileEntry], column: SortColumn, direction: So
         }
 
         let primary = match column {
-            SortColumn::Name => natural_cmp(a.display_label(), b.display_label()),
+            SortColumn::Name => compare_entry_names(a, b),
             SortColumn::Modified => a.modified_unix_secs.cmp(&b.modified_unix_secs),
             SortColumn::Kind => a.extension.cmp(&b.extension),
             SortColumn::Size => a.size.cmp(&b.size),
@@ -159,7 +230,7 @@ pub fn sort_entries(entries: &mut [FileEntry], column: SortColumn, direction: So
             match (a.is_dir(), b.is_dir()) {
                 (true, false) => Ordering::Less,
                 (false, true) => Ordering::Greater,
-                _ => natural_cmp(a.display_label(), b.display_label()),
+                _ => compare_entry_names(a, b),
             }
         } else {
             ordered

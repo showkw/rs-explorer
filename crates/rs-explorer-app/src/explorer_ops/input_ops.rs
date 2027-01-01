@@ -413,7 +413,7 @@ impl ExplorerApp {
     /// Markdown preview off the GPUI UI thread, keeping UI frames strictly non-blocking.
     pub fn refresh_preview_for_selection(&mut self, cx: &mut Context<Self>) {
         let mode = self.config.right_pane;
-        if mode == RightPaneMode::None {
+        if mode == RightPaneMode::None && !self.quick_look_open {
             return;
         }
         let target: Option<(PathBuf, bool)> = if self.workspace.active_tab().is_virtual() {
@@ -440,7 +440,7 @@ impl ExplorerApp {
             };
             return;
         }
-        let text_enabled = mode == RightPaneMode::Preview;
+        let text_enabled = mode == RightPaneMode::Preview || self.quick_look_open;
         if self.preview_state.path.as_ref() == Some(&path)
             && !self.preview_state.loading
             && (!text_enabled

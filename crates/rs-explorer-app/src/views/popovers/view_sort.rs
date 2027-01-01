@@ -4,7 +4,7 @@ use gpui::{
 };
 use rs_explorer_core::config::{RightPaneMode, ViewMode};
 use rs_explorer_core::i18n::current_strings;
-use rs_explorer_core::sort::{SortColumn, SortDirection};
+use rs_explorer_core::sort::{GroupBy, SortColumn, SortDirection};
 
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
@@ -18,7 +18,8 @@ pub(super) fn build_sort_items(
     let s = current_strings();
     let tab = app.workspace.active_tab();
     let (col, dir) = (tab.sort_column, tab.sort_direction);
-    vec![
+    let grp = app.config.group_by;
+    let mut items = vec![
         pop_row(
             "sort-name",
             fluent_icons::SORT,
@@ -98,7 +99,40 @@ pub(super) fn build_sort_items(
             }),
         )
         .into_any_element(),
-    ]
+        pop_div(theme).into_any_element(),
+        div()
+            .px_2p5()
+            .py_1()
+            .text_size(px(11.0))
+            .text_color(theme.text_muted)
+            .child(s.cmd_group_by)
+            .into_any_element(),
+    ];
+    let group_opts = [
+        ("grp-none", GroupBy::None, s.group_none),
+        ("grp-name", GroupBy::Name, s.col_name),
+        ("grp-mod", GroupBy::Modified, s.col_modified),
+        ("grp-kind", GroupBy::Kind, s.col_type),
+        ("grp-size", GroupBy::Size, s.col_size),
+    ];
+    for (id, mode, lbl) in group_opts {
+        items.push(
+            pop_row(
+                id,
+                fluent_icons::VIEW_LIST,
+                lbl.to_string(),
+                grp == mode,
+                icon_font,
+                theme,
+                cx.listener(move |this, _, _, cx| {
+                    this.active_popover = None;
+                    this.set_group_by(mode, cx);
+                }),
+            )
+            .into_any_element(),
+        );
+    }
+    items
 }
 
 pub(super) fn build_view_items(

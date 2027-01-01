@@ -143,6 +143,7 @@ pub(super) fn render_shortcuts_cards(theme: &ExplorerTheme) -> Vec<AnyElement> {
         ("Delete / Shift + Delete", s.ctx_delete),
         ("Alt + Enter", s.cmd_properties),
         ("Alt + P / Alt + Shift + P", s.cmd_preview_pane),
+        ("Space", s.quick_look_title),
         ("Ctrl + H", s.set_show_hidden_title),
         ("Ctrl + Shift + T", s.ctx_open_terminal),
         ("Ctrl + Wheel", s.cmd_view),

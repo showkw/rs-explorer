@@ -101,6 +101,11 @@ where
 
     let mut total = 0usize;
     let mut batch = Vec::with_capacity(STREAM_BATCH_SIZE);
+    let mut base_prefix = dir.as_os_str().to_os_string();
+    let dir_str = dir.as_os_str().to_string_lossy();
+    if !dir_str.ends_with('\\') && !dir_str.ends_with('/') {
+        base_prefix.push("\\");
+    }
 
     loop {
         let name = utf16_nul_to_string(&find_data.cFileName);
@@ -130,7 +135,10 @@ where
                 reparse_point: is_reparse,
             };
 
-            let entry_path = dir.join(&name);
+            let mut path_os = std::ffi::OsString::with_capacity(base_prefix.len() + name.len());
+            path_os.push(&base_prefix);
+            path_os.push(&name);
+            let entry_path = PathBuf::from(path_os);
             let display_name = if is_dir && (attributes.readonly || attributes.system) {
                 resolve_localized_folder_name(&entry_path)
             } else {

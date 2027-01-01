@@ -27,14 +27,14 @@ Measured with the reproducible [`bench-probe`](../../tools/bench-probe) release 
 
 | Metric | rs-explorer | Stock Windows File Explorer |
 | --- | --- | --- |
-| Real `C:\Windows\System32` streaming load (4,730 entries) | **11.55 ms** (median of 3 runs, 10 batches) | Progressive UI stall & delayed column population |
-| 10,000-entry natural sort / Chinese Pinyin filter | **13.0 ms** / **0.94 ms** | Noticeable pause; no native Pinyin initials jump |
-| 100,000-entry natural sort / Chinese Pinyin filter | **200.4 ms** / **36.0 ms** | Multi-second freeze or unresponsive list |
+| Real `C:\Windows\System32` streaming load (4,726 entries) | **9.80 ms** (median of 3 runs, 10 batches) | Progressive UI stall & delayed column population |
+| 10,000-entry natural sort / Chinese Pinyin filter | **11.57 ms** / **1.02 ms** | Noticeable pause; no native Pinyin initials jump |
+| 100,000-entry natural sort / Chinese Pinyin filter | **156.8 ms** / **19.5 ms** (SIMD fast path) | Multi-second freeze or unresponsive list |
 | UI main-thread blocking (I/O, COM, icons, slow SMB/USB) | **0 ms** (strictly off-UI-thread + generation cancel) | Coupled STA shell calls can stall the entire window |
 | Idle CPU usage | **0%** (`crossbeam_channel::Select::ready` event-driven) | Background shell & WinUI overhead |
 | Live desktop RAM footprint (working set) | **~62–73 MB** (pure native D3D11, zero Electron/WebView) | Multi-process `explorer.exe` + WinUI/XAML islands |
-| Instant full-drive search (`C:\`, zero UAC, no Everything installed) | Cold first-hit **4.00 ms**; 3-Gram `InstantIndex` warm query **0.48 ms** (250k items, **10.99 MB** disk snapshot) | Slow Windows Search indexer or sluggish crawl |
-| Everything compound / Flow fuzzy query (250k items) | `ext:rs !node_modules` **43.96 ms** / `wprof` **46.09 ms** | No compound exclusion, range, or fuzzy acronym rank |
+| Instant full-drive search (`C:\`, zero UAC, no Everything installed) | Cold first-hit **4.00 ms**; 3-Gram `InstantIndex` warm query **0.35 ms** (250k items, **10.99 MB** disk snapshot) | Slow Windows Search indexer or sluggish crawl |
+| Everything compound / Flow fuzzy query (250k items) | `ext:rs !node_modules` **49.37 ms** / `wprof` **45.56 ms** | No compound exclusion, range, or fuzzy acronym rank |
 
 Reproduce these numbers on your own machine anytime:
 
@@ -98,7 +98,7 @@ Download official portable Windows archives (`x64` & `ARM64`) and `SHA256SUMS.tx
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all visible items |
 | <kbd>Delete</kbd> / <kbd>Shift</kbd>+<kbd>Delete</kbd> | Move to Recycle Bin / Permanent delete |
 | <kbd>Alt</kbd>+<kbd>Enter</kbd> | Open native Windows Properties dialog |
-| <kbd>Alt</kbd>+<kbd>P</kbd> / <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | Toggle Preview Pane / Toggle Details Pane |
+| <kbd>Alt</kbd>+<kbd>P</kbd> / <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>Space</kbd> | Toggle Preview Pane / Details Pane / Centered Quick Look overlay (`Up`/`Down` to browse) |
 | <kbd>Ctrl</kbd>+<kbd>H</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | Toggle hidden items / Open Windows Terminal here |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> / <kbd>Ctrl</kbd>+Wheel | Open independent Settings tab / Smooth view-mode zoom |
 
