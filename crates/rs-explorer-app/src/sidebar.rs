@@ -76,6 +76,7 @@ pub fn render_sidebar(
             push_tree_node(
                 &mut tree_rows,
                 app,
+                "pc",
                 &drive.root_path,
                 drive.display_name(),
                 icon_opt,
@@ -95,6 +96,7 @@ pub fn render_sidebar(
         push_tree_node(
             &mut onedrive_rows,
             app,
+            "od",
             &od.path,
             od.label.clone(),
             icon_opt,

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, RenderImage, StatefulInteractiveElement, Styled, div, img, px,
+    ParentElement, RenderImage, SharedString, Styled, div, img, px,
 };
 use rs_explorer_view::TabLocation;
 
@@ -19,6 +19,7 @@ const MAX_VISIBLE_TREE_CHILDREN: usize = 120;
 pub fn push_tree_node(
     out: &mut Vec<AnyElement>,
     app: &ExplorerApp,
+    id_prefix: &'static str,
     path: &Path,
     label: String,
     icon_opt: Option<Arc<RenderImage>>,
@@ -41,7 +42,7 @@ pub fn push_tree_node(
 
     out.push(
         div()
-            .id(("tree-node", node_id))
+            .id(SharedString::from(format!("{id_prefix}-node-{node_id}")))
             .h(px(26.0))
             .pl(px(indent))
             .pr_2()
@@ -58,9 +59,13 @@ pub fn push_tree_node(
                 ExplorerTheme::transparent()
             })
             .hover(|st| st.bg(theme.row_hover_bg))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.navigate_active_tab(target.clone(), window, cx);
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.navigate_active_tab(target.clone(), window, cx);
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -76,7 +81,7 @@ pub fn push_tree_node(
             )
             .child(if can_expand {
                 div()
-                    .id(("tree-chev", node_id))
+                    .id(SharedString::from(format!("{id_prefix}-chev-{node_id}")))
                     .w(px(16.0))
                     .h(px(20.0))
                     .rounded(px(4.0))
@@ -139,6 +144,7 @@ pub fn push_tree_node(
             push_tree_node(
                 out,
                 app,
+                id_prefix,
                 child_path,
                 child_name.clone(),
                 folder_icon.clone(),
@@ -157,7 +163,7 @@ pub fn push_tree_node(
             let more_id = out.len();
             out.push(
                 div()
-                    .id(("tree-more", more_id))
+                    .id(SharedString::from(format!("{id_prefix}-more-{more_id}")))
                     .h(px(24.0))
                     .pl(px(indent + 30.0))
                     .pr_2()
@@ -168,9 +174,13 @@ pub fn push_tree_node(
                     .text_xs()
                     .text_color(theme.text_muted)
                     .hover(|st| st.bg(theme.row_hover_bg))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.navigate_active_tab(overflow_target.clone(), window, cx);
-                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.navigate_active_tab(overflow_target.clone(), window, cx);
+                        }),
+                    )
                     .child(format!("... (+{remaining}{suffix})"))
                     .into_any_element(),
             );

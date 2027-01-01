@@ -94,7 +94,10 @@ function Get-CrateLicenseTexts {
         }
     }
 
-    foreach ($p in ($seenPaths | Sort-Object)) {
+    $orderedPaths = [System.Collections.Generic.List[string]]::new($seenPaths)
+    $orderedPaths.Sort([System.StringComparer]::Ordinal)
+
+    foreach ($p in $orderedPaths) {
         try {
             $raw = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
             $norm = Normalize-LicenseText $raw
@@ -151,7 +154,12 @@ try {
         }
     }
 
-    $sortedCrates = $linked.Values | Sort-Object @{ Expression = { $_.name.ToLowerInvariant() } }, @{ Expression = { $_.version } }
+    $sortedKeys = [System.Collections.Generic.List[string]]::new()
+    foreach ($k in $linked.Keys) {
+        $sortedKeys.Add([string]$k)
+    }
+    $sortedKeys.Sort([System.StringComparer]::OrdinalIgnoreCase)
+    $sortedCrates = foreach ($k in $sortedKeys) { $linked[$k] }
     $crateCount = @($sortedCrates).Count
 
     $textGroups = [ordered]@{}
@@ -212,7 +220,8 @@ try {
     $index = 0
     foreach ($entry in $textGroups.Values) {
         $index++
-        $cratesHeader = ($entry.Crates | Sort-Object) -join ", "
+        $entry.Crates.Sort([System.StringComparer]::Ordinal)
+        $cratesHeader = $entry.Crates -join ", "
         [void]$sb.AppendLine("")
         [void]$sb.AppendLine("--------------------------------------------------------------------------------")
         [void]$sb.AppendLine("[$index] $cratesHeader")
@@ -230,6 +239,19 @@ try {
         }
         $existing = ([System.IO.File]::ReadAllText($outPath, [System.Text.Encoding]::UTF8) -replace "`r`n", "`n")
         if ($existing -cne $rendered) {
+            $expLines = $rendered -split "`n"
+            $actLines = $existing -split "`n"
+            $maxDiff = [math]::Max($expLines.Count, $actLines.Count)
+            for ($i = 0; $i -lt $maxDiff; $i++) {
+                $a = if ($i -lt $actLines.Count) { $actLines[$i] } else { "<EOF>" }
+                $b = if ($i -lt $expLines.Count) { $expLines[$i] } else { "<EOF>" }
+                if ($a -cne $b) {
+                    Write-Host "First difference at line $($i + 1):"
+                    Write-Host "  existing: $a"
+                    Write-Host "  expected: $b"
+                    break
+                }
+            }
             Write-Error "THIRD-PARTY-NOTICES.txt is out of date with Cargo.lock. Run: pwsh -File scripts/notices.ps1"
             exit 1
         }

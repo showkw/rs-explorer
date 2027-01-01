@@ -6,6 +6,7 @@ targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
 all-features = true
 
 [advisories]
+unmaintained = "workspace"
 yanked = "warn"
 ignore = []
 
