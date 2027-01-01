@@ -58,6 +58,10 @@ pub struct AppConfig {
     pub launch_to_this_pc: bool,
     /// When `None`, stays synced with live Windows Registry `LaunchTo`.
     pub launch_to_this_pc_override: Option<bool>,
+    /// Auto-expand sidebar navigation tree to the currently active folder.
+    pub expand_to_current_folder: bool,
+    /// When `None`, stays synced with live Windows Registry `NavPaneExpandToCurrentFolder`.
+    pub expand_to_current_folder_override: Option<bool>,
     /// When `true`, restore `last_path` on startup instead of Home / This PC.
     pub startup_open_last_path: bool,
     /// When `true`, restore previously open folder tabs on startup.
@@ -71,6 +75,9 @@ pub struct AppConfig {
     pub group_by: GroupBy,
     pub window_width: f32,
     pub window_height: f32,
+    pub window_x: Option<f32>,
+    pub window_y: Option<f32>,
+    pub window_maximized: bool,
     pub sidebar_width: f32,
     pub preview_pane_width: f32,
     /// Details-view column widths `[Name, Date modified, Type, Size]` matching Win11 defaults.
@@ -97,6 +104,8 @@ impl Default for AppConfig {
             compact_mode_override: None,
             launch_to_this_pc: false,
             launch_to_this_pc_override: None,
+            expand_to_current_folder: false,
+            expand_to_current_folder_override: None,
             startup_open_last_path: false,
             restore_tabs_on_startup: false,
             saved_tabs: Vec::new(),
@@ -106,6 +115,9 @@ impl Default for AppConfig {
             group_by: GroupBy::None,
             window_width: 1220.0,
             window_height: 780.0,
+            window_x: None,
+            window_y: None,
+            window_maximized: false,
             sidebar_width: 224.0,
             preview_pane_width: 340.0,
             col_widths: [280.0, 150.0, 132.0, 92.0],
@@ -155,6 +167,9 @@ pub fn load_or_inherit_config_from(path: &Path) -> AppConfig {
     cfg.launch_to_this_pc = cfg
         .launch_to_this_pc_override
         .unwrap_or(prefs.launch_to_this_pc);
+    cfg.expand_to_current_folder = cfg
+        .expand_to_current_folder_override
+        .unwrap_or(prefs.expand_to_current_folder);
     cfg
 }
 

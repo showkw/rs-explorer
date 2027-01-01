@@ -541,7 +541,7 @@ pub fn render_sidebar(
                     cx.listener(|this, event: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
                         let start_x: f32 = event.position.x.into();
-                        this.resizing_sidebar = Some((start_x, this.config.sidebar_width));
+                        this.drag.resizing_sidebar = Some((start_x, this.config.sidebar_width));
                         cx.notify();
                     }),
                 ),

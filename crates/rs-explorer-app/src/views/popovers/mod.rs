@@ -4,12 +4,13 @@ use std::path::PathBuf;
 
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, Pixels, Point, Styled, Window, div, px,
+    ParentElement, Pixels, Point, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rs_explorer_core::i18n::current_strings;
 
 use self::view_sort::{
     build_skin_items, build_sort_items, build_view_items, pop_div, pop_row, pop_row_indexed,
+    pop_row_with_icon,
 };
 use crate::explorer_view::ExplorerApp;
 use crate::settings_ui::SettingsSection;
@@ -42,7 +43,7 @@ pub enum ActivePopover {
 /// Render whichever Windows 11 Fluent command/tab/history popover is currently open.
 pub fn render_active_popover(
     popover: &ActivePopover,
-    app: &ExplorerApp,
+    app: &mut ExplorerApp,
     theme: &ExplorerTheme,
     window: &Window,
     cx: &mut Context<ExplorerApp>,
@@ -51,11 +52,8 @@ pub fn render_active_popover(
     let icon_font = theme.icon_font.clone();
 
     let (left, top, width, items): (f32, f32, f32, Vec<AnyElement>) = match popover {
-        ActivePopover::New => (
-            12.0,
-            124.0,
-            232.0,
-            vec![
+        ActivePopover::New => {
+            let mut list = vec![
                 pop_row(
                     "new-folder",
                     fluent_icons::FOLDER,
@@ -121,8 +119,33 @@ pub fn render_active_popover(
                     }),
                 )
                 .into_any_element(),
-            ],
-        ),
+            ];
+            let shell_new = app.shell_new_entries.clone();
+            if !shell_new.is_empty() {
+                list.push(pop_div(theme).into_any_element());
+                for (ix, entry) in shell_new.into_iter().enumerate() {
+                    let icon = app.icon_cache.entry_icon(&entry.ext, false);
+                    let label = entry.label.clone();
+                    list.push(
+                        pop_row_with_icon(
+                            "new-sn",
+                            ix,
+                            icon,
+                            fluent_icons::DOCUMENT,
+                            label,
+                            &icon_font,
+                            theme,
+                            cx.listener(move |this, _, _, cx| {
+                                this.active_popover = None;
+                                this.create_shell_new_entry(entry.clone(), cx);
+                            }),
+                        )
+                        .into_any_element(),
+                    );
+                }
+            }
+            (12.0, 124.0, 244.0, list)
+        }
         ActivePopover::Sort => (
             286.0,
             124.0,
@@ -527,6 +550,8 @@ pub fn render_active_popover(
         }
     };
 
+    let max_pop_h = (f32::from(window.viewport_size().height) - top - 14.0).max(160.0);
+
     div()
         .id("popover-backdrop")
         .absolute()
@@ -552,6 +577,8 @@ pub fn render_active_popover(
                 .left(px(left))
                 .top(px(top))
                 .w(px(width))
+                .max_h(px(max_pop_h))
+                .overflow_y_scroll()
                 .p_1()
                 .rounded(px(8.0))
                 .bg(theme.surface_bg)

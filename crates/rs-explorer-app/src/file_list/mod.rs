@@ -224,6 +224,7 @@ pub fn render_file_list(
                         if !event.modifiers.control && !event.modifiers.shift {
                             this.workspace.active_tab_mut().clear_selection();
                         }
+                        this.begin_marquee_select(event.position, event.modifiers.control);
                         this.focus_list(window, cx);
                         cx.notify();
                     }),
@@ -431,7 +432,7 @@ fn sort_header(
                         cx.stop_propagation();
                         let start_x: f32 = event.position.x.into();
                         let start_w = this.config.col_widths[col_idx];
-                        this.resizing_col = Some((col_idx, start_x, start_w));
+                        this.drag.resizing_col = Some((col_idx, start_x, start_w));
                         cx.notify();
                     }),
                 )

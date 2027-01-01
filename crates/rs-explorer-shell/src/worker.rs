@@ -1,6 +1,5 @@
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -17,9 +16,10 @@ use crate::ops::{
     paste_clipboard_files, rename_path, show_properties, write_clipboard_files,
 };
 use crate::shell_ext::{
-    compress_to_zip, create_bmp_file, create_empty_zip, create_shortcut, create_text_file,
-    extract_archive, open_folder_options, open_network_drive_dialog, open_new_shortcut_wizard,
-    open_with_dialog, pin_quick_access, resolve_shortcut_target, run_as_admin,
+    CreateShellNewArgs, compress_to_zip, create_bmp_file, create_empty_zip, create_shell_new_file,
+    create_shortcut, create_text_file, extract_archive, open_folder_options,
+    open_network_drive_dialog, open_new_shortcut_wizard, open_new_window, open_with_dialog,
+    pin_quick_access, resolve_shortcut_target, run_as_admin,
 };
 
 /// Distinguishes user-initiated renames from Undo/Redo replays so the UI updates its undo/redo
@@ -83,6 +83,7 @@ pub enum ShellRequest {
         dir: PathBuf,
         base_stem: String,
     },
+    CreateShellNew(CreateShellNewArgs),
     OpenNewShortcutWizard {
         dir: PathBuf,
     },
@@ -197,6 +198,7 @@ fn is_mutating_request(req: &ShellRequest) -> bool {
             | ShellRequest::CreateTextFile { .. }
             | ShellRequest::CreateBmpFile { .. }
             | ShellRequest::CreateEmptyZip { .. }
+            | ShellRequest::CreateShellNew(_)
             | ShellRequest::CreateShortcut { .. }
             | ShellRequest::PinQuickAccess { .. }
             | ShellRequest::CompressToZip { .. }
@@ -350,18 +352,7 @@ fn handle_request(
         ShellRequest::RunAsAdmin { hwnd, path } => err_only(run_as_admin(hwnd, &path)),
         ShellRequest::ShowProperties { hwnd, path } => err_only(show_properties(hwnd, &path)),
         ShellRequest::OpenTerminal { dir } => err_only(open_in_terminal(&dir)),
-        ShellRequest::OpenNewWindow { exe, dir } => match Command::new(&exe)
-            .arg(&dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            Ok(_) => None,
-            Err(e) => Some(ShellEvent::Error {
-                message: format!("Failed to open new window: {e}"),
-            }),
-        },
+        ShellRequest::OpenNewWindow { exe, dir } => err_only(open_new_window(&exe, &dir)),
         ShellRequest::CreateFolder { dir, base_name } => match create_folder(&dir, &base_name) {
             Ok(created) => Some(ShellEvent::Info {
                 message: s
@@ -382,6 +373,10 @@ fn handle_request(
         }
         ShellRequest::CreateEmptyZip { dir, base_stem } => {
             created_file_event(create_empty_zip(&dir, &base_stem), dir)
+        }
+        ShellRequest::CreateShellNew(args) => {
+            let dir = args.dir.clone();
+            created_file_event(create_shell_new_file(&args), dir)
         }
         ShellRequest::OpenNewShortcutWizard { dir } => match open_new_shortcut_wizard(&dir) {
             Ok(()) => None,

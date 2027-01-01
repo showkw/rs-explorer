@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, prelude::*, px,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, RenderImage, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, img, prelude::*, px,
 };
 use rs_explorer_core::config::{RightPaneMode, ViewMode};
 use rs_explorer_core::i18n::current_strings;
@@ -445,6 +447,56 @@ pub(super) fn pop_row_indexed(
                     .child(fluent_icons::CHECKMARK),
             )
         })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pop_row_with_icon(
+    id: &'static str,
+    idx: usize,
+    icon: Option<Arc<RenderImage>>,
+    fallback_glyph: &'static str,
+    label: String,
+    icon_font: &SharedString,
+    theme: &ExplorerTheme,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id((id, idx))
+        .h(px(27.0))
+        .px_2()
+        .rounded(px(5.0))
+        .flex()
+        .items_center()
+        .gap_2()
+        .cursor_pointer()
+        .hover(|st| st.bg(theme.row_hover_bg))
+        .on_click(on_click)
+        .child(if let Some(sys_icon) = icon {
+            img(sys_icon)
+                .w(px(15.0))
+                .h(px(15.0))
+                .flex_none()
+                .into_any_element()
+        } else {
+            div()
+                .w(px(16.0))
+                .flex_none()
+                .font_family(icon_font.clone())
+                .text_size(px(12.0))
+                .text_color(theme.text_secondary)
+                .child(fallback_glyph)
+                .into_any_element()
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_size(px(12.0))
+                .text_color(theme.text_primary)
+                .child(label),
+        )
 }
 
 pub(super) fn pop_div(theme: &ExplorerTheme) -> impl IntoElement {

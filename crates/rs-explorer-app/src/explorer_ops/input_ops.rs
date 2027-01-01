@@ -27,6 +27,7 @@ impl ExplorerApp {
             cx.on_blur(&addr_focus, window, |this, _, cx| {
                 if this.editing_address {
                     this.editing_address = false;
+                    this.address_ac_index = None;
                     cx.notify();
                 }
             }),
@@ -41,22 +42,36 @@ impl ExplorerApp {
                 window,
                 |this, _, event: &TextFieldEvent, window, cx| match event {
                     TextFieldEvent::Submit(raw) => {
+                        let picked = this.address_ac_index.take().and_then(|ix| {
+                            crate::views::address_autocomplete_matches(this)
+                                .into_iter()
+                                .nth(ix)
+                                .map(|(_, p)| p)
+                        });
                         this.editing_address = false;
                         this.address_draft.clear();
-                        this.submit_address_bar(raw, window, cx);
+                        if let Some(target) = picked {
+                            this.navigate_active_tab(target, window, cx);
+                        } else {
+                            this.submit_address_bar(raw, window, cx);
+                        }
                         this.focus_list(window, cx);
                     }
                     TextFieldEvent::Cancel => {
                         this.editing_address = false;
                         this.address_draft.clear();
+                        this.address_ac_index = None;
                         this.focus_list(window, cx);
                         cx.notify();
                     }
                     TextFieldEvent::Changed(raw) => {
                         if this.editing_address {
+                            this.address_ac_index = None;
                             this.update_address_autocomplete(raw, cx);
                         }
                     }
+                    TextFieldEvent::MoveDown => this.step_address_autocomplete(1, cx),
+                    TextFieldEvent::MoveUp => this.step_address_autocomplete(-1, cx),
                     TextFieldEvent::TabNext(_) | TextFieldEvent::TabPrev(_) => {}
                 },
             ),
@@ -93,7 +108,10 @@ impl ExplorerApp {
                     TextFieldEvent::Cancel => {
                         this.clear_search(window, cx);
                     }
-                    TextFieldEvent::TabNext(_) | TextFieldEvent::TabPrev(_) => {}
+                    TextFieldEvent::TabNext(_)
+                    | TextFieldEvent::TabPrev(_)
+                    | TextFieldEvent::MoveUp
+                    | TextFieldEvent::MoveDown => {}
                 },
             ),
             cx.subscribe_in(
@@ -114,7 +132,9 @@ impl ExplorerApp {
                         this.focus_list(window, cx);
                         cx.notify();
                     }
-                    TextFieldEvent::Changed(_) => {}
+                    TextFieldEvent::Changed(_)
+                    | TextFieldEvent::MoveUp
+                    | TextFieldEvent::MoveDown => {}
                 },
             ),
             cx.subscribe_in(
@@ -133,7 +153,9 @@ impl ExplorerApp {
                     }
                     TextFieldEvent::Submit(_)
                     | TextFieldEvent::TabNext(_)
-                    | TextFieldEvent::TabPrev(_) => {}
+                    | TextFieldEvent::TabPrev(_)
+                    | TextFieldEvent::MoveUp
+                    | TextFieldEvent::MoveDown => {}
                 },
             ),
         ]
@@ -336,82 +358,64 @@ impl ExplorerApp {
         cx.notify();
     }
 
-    /// Handle interactive dragging for sidebar width, right preview pane width, and Details columns.
-    pub fn handle_resize_mouse_move(
+    pub(crate) fn sync_input_theme_if_needed(
         &mut self,
-        event: &gpui::MouseMoveEvent,
-        window: &Window,
+        theme: &crate::theme::ExplorerTheme,
+        active_title: &str,
         cx: &mut Context<Self>,
     ) {
-        if let Some((start_x, start_w)) = self.resizing_sidebar {
-            if event.pressed_button != Some(gpui::MouseButton::Left) {
-                self.resizing_sidebar = None;
-                self.persist_config();
-            } else {
-                let cur_x: f32 = event.position.x.into();
-                self.config.sidebar_width = (start_w + (cur_x - start_x)).clamp(176.0, 360.0);
-            }
-            cx.notify();
+        let sync_key = (
+            theme.skin_id.clone(),
+            theme.is_dark,
+            active_title.to_string(),
+        );
+        if self.last_input_sync.as_ref() == Some(&sync_key) {
             return;
         }
-        if let Some((start_x, start_w)) = self.resizing_preview_pane {
-            if event.pressed_button != Some(gpui::MouseButton::Left) {
-                self.resizing_preview_pane = None;
-                self.persist_config();
-            } else {
-                let cur_x: f32 = event.position.x.into();
-                let vp_w: f32 = window.viewport_size().width.into();
-                let sidebar_w = self.config.sidebar_width.clamp(176.0, 360.0);
-                let max_w = (vp_w - sidebar_w - 280.0).clamp(220.0, 760.0);
-                self.config.preview_pane_width = (start_w + (start_x - cur_x)).clamp(220.0, max_w);
-            }
-            cx.notify();
-            return;
+        let s = rs_explorer_core::i18n::current_strings();
+        for field in [
+            &self.address_input,
+            &self.search_input,
+            &self.rename_input,
+            &self.settings_search_input,
+        ] {
+            field.update(cx, |f, _| {
+                f.update_colors(
+                    theme.text_primary,
+                    theme.text_muted,
+                    theme.row_selected_bg,
+                    theme.accent,
+                );
+            });
         }
-        if let Some((idx, start_x, start_w)) = self.resizing_col {
-            if event.pressed_button != Some(gpui::MouseButton::Left) {
-                self.resizing_col = None;
-                self.persist_config();
-            } else if idx < self.config.col_widths.len() {
-                let cur_x: f32 = event.position.x.into();
-                let vp_w: f32 = window.viewport_size().width.into();
-                let sidebar_w = self.config.sidebar_width.clamp(176.0, 360.0);
-                let pane_w = if self.config.right_pane != RightPaneMode::None {
-                    self.config.preview_pane_width.clamp(220.0, 760.0) + 5.0
-                } else {
-                    0.0
-                };
-                let avail = (vp_w - sidebar_w - pane_w - 48.0).max(360.0);
-                let others: f32 = self
-                    .config
-                    .col_widths
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, &w)| (i != idx).then_some(w))
-                    .sum();
-                let min_w = if idx == 0 { 120.0 } else { 64.0 };
-                let max_w = (avail - others).max(min_w).min(720.0);
-                self.config.col_widths[idx] = (start_w + (cur_x - start_x)).clamp(min_w, max_w);
-            }
-            cx.notify();
-        }
+        let placeholder = s.search_placeholder_in(active_title);
+        self.search_input
+            .update(cx, |f, cx| f.set_placeholder(placeholder, cx));
+        self.last_input_sync = Some(sync_key);
     }
 
-    pub fn handle_resize_mouse_up(&mut self, cx: &mut Context<Self>) {
-        let mut changed = false;
-        if self.resizing_col.take().is_some() {
-            changed = true;
+    fn step_address_autocomplete(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if !self.editing_address {
+            return;
         }
-        if self.resizing_sidebar.take().is_some() {
-            changed = true;
+        let matches = crate::views::address_autocomplete_matches(self);
+        if matches.is_empty() {
+            self.address_ac_index = None;
+            return;
         }
-        if self.resizing_preview_pane.take().is_some() {
-            changed = true;
-        }
-        if changed {
-            self.persist_config();
-            cx.notify();
-        }
+        let len = matches.len() as isize;
+        let next = match self.address_ac_index {
+            None => {
+                if delta >= 0 {
+                    0
+                } else {
+                    (len - 1) as usize
+                }
+            }
+            Some(cur) => (cur as isize + delta).rem_euclid(len) as usize,
+        };
+        self.address_ac_index = Some(next);
+        cx.notify();
     }
 
     /// Asynchronously load a native Windows thumbnail (images/videos/PDFs) or bounded UTF-8 text /

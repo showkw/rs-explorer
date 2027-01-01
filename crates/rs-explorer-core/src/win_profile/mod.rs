@@ -1,4 +1,5 @@
 mod extras;
+mod shell_new;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,10 @@ use crate::i18n::current_strings;
 pub use extras::{
     OneDriveFolder, WslDistro, detect_onedrive_folders, list_child_subdirectories, read_wsl_distros,
 };
+pub use shell_new::{
+    ShellNewEntry, ShellNewKind, normalize_shell_new_ext, read_windows_shell_new_entries,
+    sanitize_shell_new_stem,
+};
 
 /// Read-only snapshot of native Windows File Explorer settings from
 /// `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced`.
@@ -20,6 +25,7 @@ pub struct WindowsExplorerPrefs {
     pub hide_file_ext: bool,
     pub compact_mode: bool,
     pub launch_to_this_pc: bool,
+    pub expand_to_current_folder: bool,
 }
 
 /// Read the user's native Windows Explorer Advanced preferences without modifying the registry.
@@ -77,6 +83,8 @@ pub fn read_windows_explorer_prefs() -> WindowsExplorerPrefs {
         compact_mode: read_dword(w!("UseCompactMode")) == Some(1),
         // Windows `LaunchTo`: 1 = This PC, 2 = Home / Quick Access.
         launch_to_this_pc: read_dword(w!("LaunchTo")) == Some(1),
+        // Windows `NavPaneExpandToCurrentFolder`: 1 = auto-expand tree to open folder.
+        expand_to_current_folder: read_dword(w!("NavPaneExpandToCurrentFolder")) == Some(1),
     }
 }
 
@@ -117,7 +125,7 @@ pub fn read_windows_recent_files(drives: &[DriveInfo], limit: usize) -> Vec<Rece
     }
 }
 
-/// Format a concise Windows 11 Home location subtitle (e.g. `showkw\.gemini` or `新加卷 (D:)\...`).
+/// Format a concise Windows 11 Home location subtitle (e.g. `Contoso\.config` or `Data (D:)\...`).
 #[must_use]
 pub fn format_location_subtitle(path: &Path, drives: &[DriveInfo]) -> String {
     let Some(parent) = path.parent() else {

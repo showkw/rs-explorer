@@ -24,6 +24,8 @@ pub enum TextFieldEvent {
     Cancel,
     TabNext(String),
     TabPrev(String),
+    MoveUp,
+    MoveDown,
 }
 
 /// Native IME-aware single-line text input for address bar, live search, and inline F2 rename.
@@ -173,6 +175,8 @@ impl TextField {
         match ks.key.as_str() {
             "enter" | "numpadenter" => cx.emit(TextFieldEvent::Submit(self.content.to_string())),
             "escape" => cx.emit(TextFieldEvent::Cancel),
+            "up" => cx.emit(TextFieldEvent::MoveUp),
+            "down" => cx.emit(TextFieldEvent::MoveDown),
             "tab" => {
                 if shift {
                     cx.emit(TextFieldEvent::TabPrev(self.content.to_string()));

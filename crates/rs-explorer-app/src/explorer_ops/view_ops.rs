@@ -1,15 +1,15 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use gpui::{ClipboardItem, Context, KeyDownEvent, ScrollStrategy, Window};
+use gpui::{ClipboardItem, Context, KeyDownEvent, ScrollStrategy, Window, WindowBounds};
 use rs_explorer_core::config::{AppConfig, ThemePreference, ViewMode};
 use rs_explorer_core::fs_win::default_start_directory;
 use rs_explorer_core::i18n::{UiLocale, current_strings, set_runtime_locale, system_locale};
 use rs_explorer_core::search::preferred_index_dir;
 use rs_explorer_core::skin::ThemeSkin;
 use rs_explorer_core::sort::GroupBy;
-use rs_explorer_core::win_profile::read_windows_explorer_prefs;
-use rs_explorer_shell::ShellRequest;
+use rs_explorer_core::win_profile::{ShellNewEntry, read_windows_explorer_prefs};
+use rs_explorer_shell::{CreateShellNewArgs, ShellRequest};
 use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
@@ -156,18 +156,100 @@ impl ExplorerApp {
         }
     }
 
-    /// Persist user window width/height cleanly when resized beyond 8px drift.
+    /// Persist user window position, size, and maximized state cleanly without clobbering
+    /// the windowed restore bounds while maximized.
     pub fn sync_window_size(&mut self, window: &Window) {
-        let vp = window.viewport_size();
-        let w = f32::from(vp.width).clamp(640.0, 3840.0);
-        let h = f32::from(vp.height).clamp(420.0, 2160.0);
-        if (w - self.config.window_width).abs() >= 8.0
-            || (h - self.config.window_height).abs() >= 8.0
-        {
-            self.config.window_width = w;
-            self.config.window_height = h;
-            self.persist_config();
+        match window.window_bounds() {
+            WindowBounds::Maximized(_) | WindowBounds::Fullscreen(_) => {
+                if !self.config.window_maximized {
+                    self.config.window_maximized = true;
+                    self.persist_config();
+                }
+            }
+            WindowBounds::Windowed(b) => {
+                let x = f32::from(b.origin.x);
+                let y = f32::from(b.origin.y);
+                let w = f32::from(b.size.width).clamp(640.0, 3840.0);
+                let h = f32::from(b.size.height).clamp(420.0, 2160.0);
+                let pos_changed = self.config.window_x.is_none_or(|ox| (ox - x).abs() >= 8.0)
+                    || self.config.window_y.is_none_or(|oy| (oy - y).abs() >= 8.0);
+                let size_changed = (w - self.config.window_width).abs() >= 8.0
+                    || (h - self.config.window_height).abs() >= 8.0;
+                if self.config.window_maximized || pos_changed || size_changed {
+                    self.config.window_maximized = false;
+                    self.config.window_x = Some(x);
+                    self.config.window_y = Some(y);
+                    self.config.window_width = w;
+                    self.config.window_height = h;
+                    self.persist_config();
+                }
+            }
         }
+    }
+
+    /// Auto-expand ancestor tree nodes in the left navigation pane to reveal the active directory.
+    pub fn sync_sidebar_expand_to_current(&mut self) {
+        if !self.config.expand_to_current_folder {
+            return;
+        }
+        let TabLocation::Directory(ref raw_path) = self.workspace.active_tab().location else {
+            return;
+        };
+        let target: PathBuf = if let Some((zip_file, _)) =
+            rs_explorer_core::archive_fs::split_zip_virtual_path(raw_path)
+        {
+            match zip_file.parent() {
+                Some(p) => p.to_path_buf(),
+                None => return,
+            }
+        } else {
+            raw_path.clone()
+        };
+        let mut ancestors: Vec<PathBuf> = target.ancestors().map(PathBuf::from).collect();
+        ancestors.reverse();
+        if ancestors.is_empty() {
+            return;
+        }
+        self.this_pc_expanded = true;
+        for dir in ancestors {
+            if dir.as_os_str().is_empty() {
+                continue;
+            }
+            self.expanded_tree_dirs.insert(dir.clone());
+            if !self.tree_children_cache.contains_key(&dir) {
+                self.loader.request_tree_children(
+                    self.tree_generation,
+                    dir,
+                    self.workspace.show_hidden,
+                    self.workspace.show_super_hidden,
+                );
+            }
+        }
+    }
+
+    pub fn toggle_expand_to_current_folder(&mut self, cx: &mut Context<Self>) {
+        self.config.expand_to_current_folder = !self.config.expand_to_current_folder;
+        self.config.expand_to_current_folder_override = Some(self.config.expand_to_current_folder);
+        if self.config.expand_to_current_folder {
+            self.sync_sidebar_expand_to_current();
+        }
+        self.persist_config();
+        cx.notify();
+    }
+
+    pub fn create_shell_new_entry(&mut self, entry: ShellNewEntry, cx: &mut Context<Self>) {
+        if self.workspace.active_tab().is_virtual() {
+            return;
+        }
+        let dir = self.workspace.active_tab().current_path.clone();
+        self.shell_worker
+            .send(ShellRequest::CreateShellNew(CreateShellNewArgs {
+                dir,
+                base_stem: entry.label,
+                ext: entry.ext,
+                kind: entry.kind,
+            }));
+        cx.notify();
     }
 
     /// Open (or focus existing) independent Argus-style Settings tab at `section`.
@@ -306,6 +388,8 @@ impl ExplorerApp {
         self.config.compact_mode_override = None;
         self.config.launch_to_this_pc = prefs.launch_to_this_pc;
         self.config.launch_to_this_pc_override = None;
+        self.config.expand_to_current_folder = prefs.expand_to_current_folder;
+        self.config.expand_to_current_folder_override = None;
         self.config.startup_open_last_path = false;
         if self.workspace.show_hidden != prefs.show_hidden {
             self.workspace.toggle_hidden();

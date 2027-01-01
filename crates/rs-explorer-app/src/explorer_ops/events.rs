@@ -413,6 +413,7 @@ impl ExplorerApp {
             }
             LoadEvent::QuickAccessUpdated(items) => self.quick_access = items,
             LoadEvent::RecentFilesUpdated(files) => self.recent_files = files,
+            LoadEvent::ShellNewUpdated(entries) => self.shell_new_entries = entries,
             LoadEvent::WslDistrosUpdated(distros) => self.wsl_distros = distros,
             LoadEvent::OneDriveUpdated(folders) => self.onedrive_folders = folders,
             LoadEvent::TreeChildrenLoaded {

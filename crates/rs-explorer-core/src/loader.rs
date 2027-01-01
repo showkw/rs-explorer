@@ -12,8 +12,9 @@ use crate::entry::{DriveInfo, FileEntry, QuickAccessItem, RecentFileItem};
 use crate::fs_win::{list_drives, stream_directory_entries};
 use crate::skin::{ThemeSkin, ensure_theme_template, load_all_skins};
 use crate::win_profile::{
-    OneDriveFolder, WslDistro, detect_onedrive_folders, list_child_subdirectories,
-    read_windows_quick_access, read_windows_recent_files, read_wsl_distros,
+    OneDriveFolder, ShellNewEntry, WslDistro, detect_onedrive_folders, list_child_subdirectories,
+    read_windows_quick_access, read_windows_recent_files, read_windows_shell_new_entries,
+    read_wsl_distros,
 };
 
 /// Process-wide monotonically increasing request ID shared by directory loading and deep search
@@ -60,6 +61,7 @@ pub enum LoadEvent {
     DrivesUpdated(Vec<DriveInfo>),
     QuickAccessUpdated(Vec<QuickAccessItem>),
     RecentFilesUpdated(Vec<RecentFileItem>),
+    ShellNewUpdated(Vec<ShellNewEntry>),
     WslDistrosUpdated(Vec<WslDistro>),
     OneDriveUpdated(Vec<OneDriveFolder>),
     TreeChildrenLoaded {
@@ -369,6 +371,14 @@ fn run_sidebar_loop(
                 let recent = read_windows_recent_files(&drives, 20);
                 if event_tx
                     .send(LoadEvent::RecentFilesUpdated(recent))
+                    .is_err()
+                    || shutdown.load(Ordering::Acquire)
+                {
+                    break;
+                }
+                let shell_new = read_windows_shell_new_entries(12);
+                if event_tx
+                    .send(LoadEvent::ShellNewUpdated(shell_new))
                     .is_err()
                 {
                     break;

@@ -10,10 +10,13 @@ mod side_pane;
 mod sidebar_tree;
 mod this_pc;
 
-pub use breadcrumbs::{render_address_autocomplete, render_breadcrumbs, split_address_prefix};
+pub use breadcrumbs::{
+    address_autocomplete_matches, render_address_autocomplete, render_breadcrumbs,
+    split_address_prefix,
+};
 pub use context_menu::{ContextMenuState, ContextMenuTarget, render_context_menu};
 pub use home::{HomeSubTab, render_home_view};
-pub use icon_grid::render_icon_grid;
+pub use icon_grid::{grid_cell_metrics, render_icon_grid};
 pub use md_preview::render_markdown_preview;
 pub use menu_geom::convert_native_menu_items;
 pub use popovers::{ActivePopover, render_active_popover};

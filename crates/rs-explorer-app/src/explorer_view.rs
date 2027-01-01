@@ -15,7 +15,7 @@ use rs_explorer_core::loader::DirectoryLoader;
 use rs_explorer_core::search::{SearchEngine, SearchOptions, SearchScope};
 use rs_explorer_core::skin::{ThemeSkin, windows11_native_skin};
 use rs_explorer_core::watcher::DirectoryWatcher;
-use rs_explorer_core::win_profile::{OneDriveFolder, WslDistro};
+use rs_explorer_core::win_profile::{OneDriveFolder, ShellNewEntry, WslDistro};
 use rs_explorer_shell::{ShellRequest, ShellWorker};
 use rs_explorer_view::{ExplorerWorkspace, TabLocation};
 
@@ -27,6 +27,7 @@ use crate::actions::{
     ShowProperties, StartRename, ToggleDetailsPane, ToggleHidden, TogglePreviewPane,
     ToggleQuickLook, ToggleSearchPanel, UndoAction,
 };
+use crate::explorer_ops::marquee_ops::DragUiState;
 use crate::explorer_ops::undo_ops::UndoEntry;
 use crate::file_list::{render_file_list, render_quick_look};
 use crate::icon_cache::IconCache;
@@ -58,6 +59,7 @@ pub struct ExplorerApp {
     pub icon_cache: IconCache,
     pub quick_access: Vec<QuickAccessItem>,
     pub recent_files: Vec<RecentFileItem>,
+    pub shell_new_entries: Vec<ShellNewEntry>,
     pub drives: Vec<DriveInfo>,
     pub wsl_distros: Vec<WslDistro>,
     pub onedrive_folders: Vec<OneDriveFolder>,
@@ -78,6 +80,7 @@ pub struct ExplorerApp {
     pub settings_search_query: String,
     pub editing_address: bool,
     pub address_draft: String,
+    pub address_ac_index: Option<usize>,
     pub search_panel_open: bool,
     pub search_scope: SearchScope,
     pub search_options: SearchOptions,
@@ -98,9 +101,7 @@ pub struct ExplorerApp {
     pub home_tab: HomeSubTab,
     pub preview_state: PreviewState,
     pub next_menu_session_id: u64,
-    pub resizing_col: Option<(usize, f32, f32)>,
-    pub resizing_sidebar: Option<(f32, f32)>,
-    pub resizing_preview_pane: Option<(f32, f32)>,
+    pub drag: DragUiState,
     pub selected_home_item: Option<(PathBuf, bool)>,
     pub startup_fallback_gen: Option<u64>,
     pub pending_title_sync: bool,
@@ -265,6 +266,7 @@ impl ExplorerApp {
             icon_cache: IconCache::new(),
             quick_access: Vec::new(),
             recent_files: Vec::new(),
+            shell_new_entries: Vec::new(),
             drives: Vec::new(),
             wsl_distros: Vec::new(),
             onedrive_folders: Vec::new(),
@@ -285,6 +287,7 @@ impl ExplorerApp {
             settings_search_query: String::new(),
             editing_address: false,
             address_draft: String::new(),
+            address_ac_index: None,
             search_panel_open: false,
             search_scope: SearchScope::CurrentDir,
             search_options: SearchOptions::default(),
@@ -305,9 +308,7 @@ impl ExplorerApp {
             home_tab: HomeSubTab::Recent,
             preview_state: PreviewState::default(),
             next_menu_session_id: 1,
-            resizing_col: None,
-            resizing_sidebar: None,
-            resizing_preview_pane: None,
+            drag: DragUiState::default(),
             selected_home_item: None,
             startup_fallback_gen,
             pending_title_sync: false,
@@ -319,6 +320,7 @@ impl ExplorerApp {
         };
 
         app.apply_window_icon(window);
+        app.sync_sidebar_expand_to_current();
         app.sync_watcher_and_title(window);
         app.spawn_event_bridge(cx);
         app.focus_handle.focus(window, cx);
@@ -345,30 +347,7 @@ impl Render for ExplorerApp {
 
         let theme =
             ExplorerTheme::from_skin(self.active_skin(), self.config.theme, window.appearance());
-
-        let sync_key = (theme.skin_id.clone(), theme.is_dark, active_title.clone());
-        if self.last_input_sync.as_ref() != Some(&sync_key) {
-            let s = current_strings();
-            for field in [
-                &self.address_input,
-                &self.search_input,
-                &self.rename_input,
-                &self.settings_search_input,
-            ] {
-                field.update(cx, |f, _| {
-                    f.update_colors(
-                        theme.text_primary,
-                        theme.text_muted,
-                        theme.row_selected_bg,
-                        theme.accent,
-                    );
-                });
-            }
-            let placeholder = s.search_placeholder_in(&active_title);
-            self.search_input
-                .update(cx, |f, cx| f.set_placeholder(placeholder, cx));
-            self.last_input_sync = Some(sync_key);
-        }
+        self.sync_input_theme_if_needed(&theme, &active_title, cx);
 
         let is_settings = self.workspace.active_tab().location.is_settings();
         let titlebar = render_titlebar(self, &theme, window, cx);
@@ -401,6 +380,7 @@ impl Render for ExplorerApp {
         let quick_look_overlay = (self.quick_look_open && !is_settings)
             .then(|| render_quick_look(self, &theme, window, cx));
         let autocomplete_overlay = render_address_autocomplete(self, &theme, cx);
+        let marquee_overlay = self.render_marquee_overlay(&theme);
 
         div()
             .key_context("Explorer")
@@ -414,7 +394,7 @@ impl Render for ExplorerApp {
             .text_color(theme.text_primary)
             .on_key_down(cx.listener(Self::handle_list_key_down))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                this.handle_resize_mouse_move(event, window, cx);
+                this.handle_drag_mouse_move(event, window, cx);
             }))
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 if event.modifiers.control {
@@ -428,7 +408,7 @@ impl Render for ExplorerApp {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {
-                    this.handle_resize_mouse_up(cx);
+                    this.handle_drag_mouse_up(cx);
                 }),
             )
             .on_mouse_down(
@@ -480,6 +460,8 @@ impl Render for ExplorerApp {
             }))
             .on_action(cx.listener(|this, _: &CancelInlineEdit, window, cx| {
                 this.dismiss_context_menu(cx);
+                this.drag.marquee = None;
+                this.drag.dragging_tab = None;
                 this.quick_look_open = false;
                 this.editing_address = false;
                 this.renaming_path = None;
@@ -590,6 +572,7 @@ impl Render for ExplorerApp {
                     .when_some(side_pane, |el, sp| el.child(sp)),
             )
             .child(statusbar)
+            .when_some(marquee_overlay, |el, mq| el.child(mq))
             .when_some(popover_overlay, |el, ov| el.child(ov))
             .when_some(autocomplete_overlay, |el, ac| el.child(ac))
             .when_some(context_overlay, |el, menu| el.child(menu))

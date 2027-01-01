@@ -16,7 +16,7 @@ pub use icon::{
 };
 pub use native_menu::NativeMenuItem;
 pub use ops::ClipboardMode;
-pub use shell_ext::apply_embedded_window_icon;
+pub use shell_ext::{CreateShellNewArgs, apply_embedded_window_icon};
 pub use worker::{
     RenameOrigin, ShellEvent, ShellRequest, ShellWorker, wait_for_in_flight_mutations,
 };

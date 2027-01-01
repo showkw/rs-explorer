@@ -3,8 +3,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use rs_explorer_core::fs_win::validate_entry_name;
+use rs_explorer_core::win_profile::{ShellNewKind, sanitize_shell_new_stem};
 
 use crate::ShellError;
+
+/// Parameters for instantiating a Windows `ShellNew` file type off the UI thread.
+#[derive(Debug, Clone)]
+pub struct CreateShellNewArgs {
+    pub dir: PathBuf,
+    pub base_stem: String,
+    pub ext: String,
+    pub kind: ShellNewKind,
+}
 
 /// Open the native Windows "Open With" dialog (`SHOpenWithDialog`) for `path`.
 #[cfg(windows)]
@@ -97,6 +107,41 @@ pub fn create_empty_zip(dir: &Path, base_stem: &str) -> Result<PathBuf, ShellErr
         0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ];
     create_new_file_with_bytes(dir, base_stem, "zip", &EMPTY_ZIP_EOCD)
+}
+
+/// Create a new file from a discovered Windows `ShellNew` registry template (`NullFile`, `Data`,
+/// or a validated read-only `TemplateFile`), appending ` (2)`, ` (3)`, ... on name collision.
+pub fn create_shell_new_file(args: &CreateShellNewArgs) -> Result<PathBuf, ShellError> {
+    let ext = args.ext.trim().trim_start_matches('.');
+    if ext.is_empty()
+        || ext.len() > 24
+        || !ext
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(ShellError::Validation("无效的新建扩展名".to_string()));
+    }
+    let stem = sanitize_shell_new_stem(&args.base_stem, ext);
+    match &args.kind {
+        ShellNewKind::NullFile => create_new_file_with_bytes(&args.dir, &stem, ext, b""),
+        ShellNewKind::Data(bytes) => create_new_file_with_bytes(&args.dir, &stem, ext, bytes),
+        ShellNewKind::TemplateFile(tpl) => {
+            let bytes = std::fs::read(tpl)?;
+            create_new_file_with_bytes(&args.dir, &stem, ext, &bytes)
+        }
+    }
+}
+
+/// Spawn a detached `rs-explorer` window opened at `dir`.
+pub fn open_new_window(exe: &Path, dir: &Path) -> Result<(), ShellError> {
+    Command::new(exe)
+        .arg(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| ShellError::Windows(format!("打开新窗口失败: {e}")))
 }
 
 /// Launch the native Windows "Folder Options" dialog (`rundll32.exe shell32.dll,Options_RunDLL 0`).
@@ -397,5 +442,38 @@ mod tests {
             resolved.file_name().and_then(|n| n.to_str()),
             Some("TargetFolder")
         );
+    }
+
+    #[test]
+    fn creates_shell_new_files_from_null_data_and_template() {
+        let root = tempdir().expect("tempdir");
+        let f1 = create_shell_new_file(&CreateShellNewArgs {
+            dir: root.path().to_path_buf(),
+            base_stem: "Markdown File".to_string(),
+            ext: "md".to_string(),
+            kind: ShellNewKind::NullFile,
+        })
+        .expect("nullfile");
+        assert!(f1.is_file());
+        assert_eq!(std::fs::read(&f1).unwrap(), b"");
+
+        let f2 = create_shell_new_file(&CreateShellNewArgs {
+            dir: root.path().to_path_buf(),
+            base_stem: "Markdown File".to_string(),
+            ext: "md".to_string(),
+            kind: ShellNewKind::Data(b"# Hello\n".to_vec()),
+        })
+        .expect("collision data");
+        assert!(f2.file_name().unwrap().to_string_lossy().contains("(2)"));
+        assert_eq!(std::fs::read(&f2).unwrap(), b"# Hello\n");
+
+        let f3 = create_shell_new_file(&CreateShellNewArgs {
+            dir: root.path().to_path_buf(),
+            base_stem: "FromTpl".to_string(),
+            ext: "md".to_string(),
+            kind: ShellNewKind::TemplateFile(f2),
+        })
+        .expect("template copy");
+        assert_eq!(std::fs::read(&f3).unwrap(), b"# Hello\n");
     }
 }

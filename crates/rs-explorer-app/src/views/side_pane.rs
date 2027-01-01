@@ -80,7 +80,7 @@ pub fn render_side_pane(
             cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
                 let start_x: f32 = event.position.x.into();
-                this.resizing_preview_pane =
+                this.drag.resizing_preview_pane =
                     Some((start_x, this.config.preview_pane_width.clamp(220.0, 760.0)));
             }),
         );

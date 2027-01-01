@@ -293,26 +293,38 @@ pub fn split_address_prefix(raw: &str) -> Option<(PathBuf, String)> {
     Some((PathBuf::from(parent_str), prefix))
 }
 
+/// Compute the current address bar auto-complete directory matches (single source of truth
+/// shared by both keyboard `Up`/`Down`/`Enter` navigation and dropdown rendering).
+#[must_use]
+pub fn address_autocomplete_matches(app: &ExplorerApp) -> Vec<(String, PathBuf)> {
+    if !app.editing_address {
+        return Vec::new();
+    }
+    let Some((parent, prefix)) = split_address_prefix(&app.address_draft) else {
+        return Vec::new();
+    };
+    let Some(children) = app.tree_children_cache.get(&parent) else {
+        return Vec::new();
+    };
+    children
+        .iter()
+        .filter(|(name, _)| prefix.is_empty() || name.to_ascii_lowercase().starts_with(&prefix))
+        .take(8)
+        .cloned()
+        .collect()
+}
+
 /// Render Windows 11 Fluent real-time directory auto-complete dropdown beneath the address bar.
 pub fn render_address_autocomplete(
     app: &ExplorerApp,
     theme: &ExplorerTheme,
     cx: &mut Context<ExplorerApp>,
 ) -> Option<AnyElement> {
-    if !app.editing_address {
-        return None;
-    }
-    let (parent, prefix) = split_address_prefix(&app.address_draft)?;
-    let children = app.tree_children_cache.get(&parent)?;
-    let matches: Vec<(String, PathBuf)> = children
-        .iter()
-        .filter(|(name, _)| prefix.is_empty() || name.to_ascii_lowercase().starts_with(&prefix))
-        .take(8)
-        .cloned()
-        .collect();
+    let matches = address_autocomplete_matches(app);
     if matches.is_empty() {
         return None;
     }
+    let active_ix = app.address_ac_index;
     let font = theme.icon_font.clone();
     Some(
         div()
@@ -332,6 +344,7 @@ pub fn render_address_autocomplete(
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(matches.into_iter().enumerate().map(|(ix, (_, target))| {
                 let display = target.display().to_string();
+                let is_hi = active_ix == Some(ix);
                 let f = font.clone();
                 div()
                     .id(("addr-ac", ix))
@@ -342,6 +355,11 @@ pub fn render_address_autocomplete(
                     .items_center()
                     .gap_2()
                     .cursor_pointer()
+                    .bg(if is_hi {
+                        theme.row_selected_bg
+                    } else {
+                        ExplorerTheme::transparent()
+                    })
                     .hover(|st| st.bg(theme.row_hover_bg))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -349,6 +367,7 @@ pub fn render_address_autocomplete(
                             cx.stop_propagation();
                             this.editing_address = false;
                             this.address_draft.clear();
+                            this.address_ac_index = None;
                             this.navigate_active_tab(target.clone(), window, cx);
                             this.focus_list(window, cx);
                         }),

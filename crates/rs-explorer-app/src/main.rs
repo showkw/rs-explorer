@@ -18,7 +18,7 @@ mod views;
 use std::path::PathBuf;
 
 use gpui::{
-    App, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions,
+    App, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions, point,
     prelude::*, px, size,
 };
 use gpui_platform::application;
@@ -53,13 +53,35 @@ fn main() {
 
     let init_w = config.window_width.clamp(800.0, 2560.0);
     let init_h = config.window_height.clamp(520.0, 1600.0);
+    let saved_x = config.window_x;
+    let saved_y = config.window_y;
+    let start_maximized = config.window_maximized;
 
     application().run(move |cx: &mut App| {
         bind_keys(cx);
 
-        let bounds = Bounds::centered(None, size(px(init_w), px(init_h)), cx);
+        let restore_bounds = match (saved_x, saved_y) {
+            (Some(x), Some(y)) if x.is_finite() && y.is_finite() => {
+                let candidate = Bounds::new(point(px(x), px(y)), size(px(init_w), px(init_h)));
+                let on_screen = cx
+                    .displays()
+                    .iter()
+                    .any(|d| d.bounds().intersects(&candidate));
+                if on_screen {
+                    candidate
+                } else {
+                    Bounds::centered(None, size(px(init_w), px(init_h)), cx)
+                }
+            }
+            _ => Bounds::centered(None, size(px(init_w), px(init_h)), cx),
+        };
+        let window_bounds = if start_maximized {
+            WindowBounds::Maximized(restore_bounds)
+        } else {
+            WindowBounds::Windowed(restore_bounds)
+        };
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(window_bounds),
             window_min_size: Some(size(px(760.0), px(480.0))),
             titlebar: Some(TitlebarOptions {
                 title: Some("rs-explorer".into()),

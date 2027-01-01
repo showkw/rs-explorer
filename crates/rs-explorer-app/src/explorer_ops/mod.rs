@@ -1,6 +1,7 @@
 mod address_parse;
 mod events;
 mod input_ops;
+pub mod marquee_ops;
 mod menu_ops;
 mod preview_ops;
 pub mod undo_ops;
@@ -75,6 +76,7 @@ impl ExplorerApp {
         cx: &mut Context<Self>,
     ) {
         self.dismiss_context_menu(cx);
+        self.drag.marquee = None;
         self.quick_look_open = false;
         self.editing_address = false;
         self.renaming_path = None;
@@ -101,6 +103,7 @@ impl ExplorerApp {
         self.workspace
             .active_tab_mut()
             .navigate_location(target, gen_id);
+        self.sync_sidebar_expand_to_current();
         self.sync_watcher_and_title(window);
         cx.notify();
     }
@@ -230,6 +233,7 @@ impl ExplorerApp {
         self.workspace.active_tab_mut().go_back_location(gen_id);
         self.search_input
             .update(cx, |f, cx| f.set_text("", None, cx));
+        self.sync_sidebar_expand_to_current();
         self.sync_watcher_and_title(window);
         cx.notify();
     }
@@ -256,6 +260,7 @@ impl ExplorerApp {
         self.workspace.active_tab_mut().go_forward_location(gen_id);
         self.search_input
             .update(cx, |f, cx| f.set_text("", None, cx));
+        self.sync_sidebar_expand_to_current();
         self.sync_watcher_and_title(window);
         cx.notify();
     }
@@ -335,6 +340,7 @@ impl ExplorerApp {
             .unwrap_or_else(|| tab.filter_query.clone());
         self.search_input
             .update(cx, |f, cx| f.set_text(text, None, cx));
+        self.sync_sidebar_expand_to_current();
         self.sync_watcher_and_title(window);
         cx.notify();
     }

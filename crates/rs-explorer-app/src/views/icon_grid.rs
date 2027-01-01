@@ -10,6 +10,19 @@ use rs_explorer_view::SelectionMode;
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons, win11_checkbox_box};
 
+/// Single source of truth for Icon Grid / Tiles / Content cell dimensions `(cell_w, row_h)`.
+#[must_use]
+pub const fn grid_cell_metrics(mode: ViewMode) -> (f32, f32) {
+    match mode {
+        ViewMode::ExtraLargeIcons => (144.0_f32, 140.0_f32),
+        ViewMode::LargeIcons => (120.0_f32, 108.0_f32),
+        ViewMode::MediumIcons => (102.0_f32, 86.0_f32),
+        ViewMode::Tiles => (248.0_f32, 64.0_f32),
+        ViewMode::Content => (560.0_f32, 60.0_f32),
+        ViewMode::SmallIcons | ViewMode::List | ViewMode::Details => (220.0_f32, 30.0_f32),
+    }
+}
+
 /// Renders Windows 11 Icon Grid / List / Tiles / Content views (all non-Details `ViewMode`s)
 /// using row-virtualized `uniform_list` so folders with 100k+ items never truncate or stall,
 /// while supporting inline F2 / auto-rename and right-click on surrounding empty background.
@@ -112,6 +125,7 @@ pub fn render_icon_grid(
             .h_full()
             .bg(theme.content_bg)
             .overflow_x_scroll()
+            .track_scroll(&app.drag.list_col_scroll_handle)
             .px_4()
             .py_2()
             .flex()
@@ -124,6 +138,7 @@ pub fn render_icon_grid(
                     if !event.modifiers.control && !event.modifiers.shift {
                         this.workspace.active_tab_mut().clear_selection();
                     }
+                    this.begin_marquee_select(event.position, event.modifiers.control);
                     this.focus_list(window, cx);
                     cx.notify();
                 }),
@@ -138,14 +153,7 @@ pub fn render_icon_grid(
             .into_any_element();
     }
 
-    let (cell_w, row_h) = match mode {
-        ViewMode::ExtraLargeIcons => (144.0_f32, 140.0_f32),
-        ViewMode::LargeIcons => (120.0_f32, 108.0_f32),
-        ViewMode::MediumIcons => (102.0_f32, 86.0_f32),
-        ViewMode::Tiles => (248.0_f32, 64.0_f32),
-        ViewMode::Content => (560.0_f32, 60.0_f32),
-        ViewMode::SmallIcons | ViewMode::List | ViewMode::Details => (220.0_f32, 30.0_f32),
-    };
+    let (cell_w, row_h) = grid_cell_metrics(mode);
     let pane_w = if app.config.right_pane != RightPaneMode::None {
         app.config.preview_pane_width.clamp(220.0, 760.0) + 5.0
     } else {
@@ -215,6 +223,7 @@ pub fn render_icon_grid(
                 if !event.modifiers.control && !event.modifiers.shift {
                     this.workspace.active_tab_mut().clear_selection();
                 }
+                this.begin_marquee_select(event.position, event.modifiers.control);
                 this.focus_list(window, cx);
                 cx.notify();
             }),

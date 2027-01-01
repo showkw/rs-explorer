@@ -67,6 +67,10 @@ pub fn render_titlebar(
                 .children(tab_views.into_iter().enumerate().map(
                     |(ix, (tab_id, loc, title, drive_icon))| {
                         let active = ix == active_idx;
+                        let is_dragging = app
+                            .drag
+                            .dragging_tab
+                            .is_some_and(|d| d.active && d.tab_idx == ix);
                         let icon_opt = drive_icon.or_else(|| folder_icon.clone());
                         let icon_f = icon_font.clone();
 
@@ -137,16 +141,20 @@ pub fn render_titlebar(
                                 ExplorerTheme::transparent()
                             })
                             .when(!active, |el| el.hover(|s| s.bg(theme.tab_hover_bg)))
-                            .when(active, |el| {
-                                el.border_t_1()
-                                    .border_l_1()
-                                    .border_r_1()
-                                    .border_color(theme.border_subtle)
+                            .when(active || is_dragging, |el| {
+                                el.border_t_1().border_l_1().border_r_1().border_color(
+                                    if is_dragging {
+                                        theme.accent
+                                    } else {
+                                        theme.border_subtle
+                                    },
+                                )
                             })
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(move |this, _, window, cx| {
+                                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                                     this.switch_tab(ix, window, cx);
+                                    this.begin_tab_drag(ix, ev.position.x.into());
                                 }),
                             )
                             .on_mouse_down(

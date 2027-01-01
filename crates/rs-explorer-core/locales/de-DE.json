@@ -244,5 +244,7 @@
   "quick_look_title": "Schnellvorschau",
   "quick_look_close": "Schließen",
   "set_restore_tabs_title": "Geöffnete Tabs beim Start wiederherstellen",
-  "set_restore_tabs_desc": "Stellt beim Start von rs-explorer automatisch alle zuletzt geöffneten Ordner-Tabs wieder her."
+  "set_restore_tabs_desc": "Stellt beim Start von rs-explorer automatisch alle zuletzt geöffneten Ordner-Tabs wieder her.",
+  "set_expand_tree_title": "Auf geöffneten Ordner erweitern",
+  "set_expand_tree_desc": "Erweitert beim Navigieren automatisch übergeordnete Ordner im Navigationsbereich (nur lesend aus Windows übernommen)."
 }
