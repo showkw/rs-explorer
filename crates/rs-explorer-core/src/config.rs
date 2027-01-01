@@ -60,6 +60,10 @@ pub struct AppConfig {
     pub launch_to_this_pc_override: Option<bool>,
     /// When `true`, restore `last_path` on startup instead of Home / This PC.
     pub startup_open_last_path: bool,
+    /// When `true`, restore previously open folder tabs on startup.
+    pub restore_tabs_on_startup: bool,
+    /// Persisted list of open directory tabs for optional session restore.
+    pub saved_tabs: Vec<PathBuf>,
     /// Explicit UI language tag (`"zh-CN"`, `"en-US"`, etc.); `None` follows Windows UI language.
     pub language: Option<String>,
     pub sort_column: SortColumn,
@@ -94,6 +98,8 @@ impl Default for AppConfig {
             launch_to_this_pc: false,
             launch_to_this_pc_override: None,
             startup_open_last_path: false,
+            restore_tabs_on_startup: false,
+            saved_tabs: Vec::new(),
             language: None,
             sort_column: SortColumn::Name,
             sort_direction: SortDirection::Asc,

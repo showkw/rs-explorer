@@ -1,10 +1,12 @@
+use std::path::PathBuf;
+
 use gpui::{
-    Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, div, px,
+    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, div, px,
 };
 use rs_explorer_core::entry::DriveInfo;
 use rs_explorer_core::i18n::current_strings;
-use rs_explorer_view::{TabLocation, parse_breadcrumbs};
+use rs_explorer_view::{TabLocation, normalize_user_input, parse_breadcrumbs};
 
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
@@ -266,4 +268,109 @@ pub fn render_breadcrumbs(
                 .into_any_element()
         }
     }
+}
+
+/// Split an address bar draft (e.g. `C:\Win` or `%USERPROFILE%\Doc`) into `(parent_dir, prefix)`
+/// for non-blocking real-time directory auto-complete suggestions.
+#[must_use]
+pub fn split_address_prefix(raw: &str) -> Option<(PathBuf, String)> {
+    let trimmed = raw.trim().trim_matches('"');
+    if trimmed.len() < 2 {
+        return None;
+    }
+    let normalized = normalize_user_input(trimmed, std::path::Path::new(""));
+    let text = normalized.to_string_lossy();
+    if text.ends_with('\\') || text.ends_with('/') {
+        return Some((PathBuf::from(text.as_ref()), String::new()));
+    }
+    let sep = text.rfind(['\\', '/'])?;
+    let parent_str = if sep == 2 && text.as_bytes().get(1) == Some(&b':') {
+        format!("{}\\", &text[..2])
+    } else {
+        text[..sep].to_string()
+    };
+    let prefix = text[sep + 1..].to_ascii_lowercase();
+    Some((PathBuf::from(parent_str), prefix))
+}
+
+/// Render Windows 11 Fluent real-time directory auto-complete dropdown beneath the address bar.
+pub fn render_address_autocomplete(
+    app: &ExplorerApp,
+    theme: &ExplorerTheme,
+    cx: &mut Context<ExplorerApp>,
+) -> Option<AnyElement> {
+    if !app.editing_address {
+        return None;
+    }
+    let (parent, prefix) = split_address_prefix(&app.address_draft)?;
+    let children = app.tree_children_cache.get(&parent)?;
+    let matches: Vec<(String, PathBuf)> = children
+        .iter()
+        .filter(|(name, _)| prefix.is_empty() || name.to_ascii_lowercase().starts_with(&prefix))
+        .take(8)
+        .cloned()
+        .collect();
+    if matches.is_empty() {
+        return None;
+    }
+    let font = theme.icon_font.clone();
+    Some(
+        div()
+            .id("addr-autocomplete-box")
+            .absolute()
+            .left(px(152.0))
+            .top(px(80.0))
+            .w(px(520.0))
+            .p_1()
+            .rounded(px(8.0))
+            .bg(theme.surface_bg)
+            .border_1()
+            .border_color(theme.border)
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .children(matches.into_iter().enumerate().map(|(ix, (_, target))| {
+                let display = target.display().to_string();
+                let f = font.clone();
+                div()
+                    .id(("addr-ac", ix))
+                    .h(px(28.0))
+                    .px_2p5()
+                    .rounded(px(5.0))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .cursor_pointer()
+                    .hover(|st| st.bg(theme.row_hover_bg))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.editing_address = false;
+                            this.address_draft.clear();
+                            this.navigate_active_tab(target.clone(), window, cx);
+                            this.focus_list(window, cx);
+                        }),
+                    )
+                    .child(
+                        div()
+                            .font_family(f)
+                            .text_size(px(13.0))
+                            .text_color(theme.folder_tint)
+                            .child(fluent_icons::FOLDER),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_size(px(12.0))
+                            .text_color(theme.text_primary)
+                            .child(display),
+                    )
+            }))
+            .into_any_element(),
+    )
 }

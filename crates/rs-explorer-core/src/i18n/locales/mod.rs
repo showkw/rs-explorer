@@ -293,6 +293,8 @@ fn parse_locale_json(locale: UiLocale, raw: &str) -> UiStrings {
         grp_size_huge: take(&mut m, "grp_size_huge"),
         quick_look_title: take(&mut m, "quick_look_title"),
         quick_look_close: take(&mut m, "quick_look_close"),
+        set_restore_tabs_title: take(&mut m, "set_restore_tabs_title"),
+        set_restore_tabs_desc: take(&mut m, "set_restore_tabs_desc"),
     };
 
     assert!(

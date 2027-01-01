@@ -242,5 +242,7 @@
   "grp_size_large": "大 (128 MB - 1 GB)",
   "grp_size_huge": "超大 (> 1 GB)",
   "quick_look_title": "快速預覽",
-  "quick_look_close": "關閉"
+  "quick_look_close": "關閉",
+  "set_restore_tabs_title": "啟動時還原上次開啟的索引標籤",
+  "set_restore_tabs_desc": "重新開啟 rs-explorer 時自動還原上次關閉前的全部資料夾索引標籤。"
 }

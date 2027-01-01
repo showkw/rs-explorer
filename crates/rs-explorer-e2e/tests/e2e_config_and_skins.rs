@@ -50,7 +50,9 @@ fn e2e_async_atomic_config_recovery_and_replaceable_skins() {
 
     let bak_path = dir.path().join("config.json.bak");
     let deadline2 = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline2 && !bak_path.exists() {
+    while Instant::now() < deadline2
+        && (!bak_path.exists() || (load_config_from(&cfg_path).window_width - 1400.0).abs() > 0.1)
+    {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(

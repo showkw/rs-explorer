@@ -242,5 +242,7 @@
   "grp_size_large": "大 (128 MB - 1 GB)",
   "grp_size_huge": "特大 (> 1 GB)",
   "quick_look_title": "クイック ルック",
-  "quick_look_close": "閉じる"
+  "quick_look_close": "閉じる",
+  "set_restore_tabs_title": "起動時に前回のタブを復元する",
+  "set_restore_tabs_desc": "rs-explorer を開いたときに前回開いていたフォルダー タブを自動復元します。"
 }

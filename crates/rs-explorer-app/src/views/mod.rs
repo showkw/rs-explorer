@@ -10,7 +10,7 @@ mod side_pane;
 mod sidebar_tree;
 mod this_pc;
 
-pub use breadcrumbs::render_breadcrumbs;
+pub use breadcrumbs::{render_address_autocomplete, render_breadcrumbs, split_address_prefix};
 pub use context_menu::{ContextMenuState, ContextMenuTarget, render_context_menu};
 pub use home::{HomeSubTab, render_home_view};
 pub use icon_grid::render_icon_grid;

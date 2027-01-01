@@ -38,6 +38,11 @@ pub enum ShellRequest {
         hwnd: isize,
         path: PathBuf,
     },
+    OpenZipMember {
+        hwnd: isize,
+        zip_path: PathBuf,
+        member: String,
+    },
     OpenTarget {
         hwnd: isize,
         target: String,
@@ -326,6 +331,16 @@ fn handle_request(
             }
             err_only(open_path(hwnd, &path))
         }
+        ShellRequest::OpenZipMember {
+            hwnd,
+            zip_path,
+            member,
+        } => match crate::archive::open_zip_member(&zip_path, &member) {
+            Ok(extracted) => err_only(open_path(hwnd, &extracted)),
+            Err(e) => Some(ShellEvent::Error {
+                message: e.to_string(),
+            }),
+        },
         ShellRequest::OpenTarget {
             hwnd,
             target,

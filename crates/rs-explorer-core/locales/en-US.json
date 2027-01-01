@@ -242,5 +242,7 @@
   "grp_size_large": "Large (128 MB - 1 GB)",
   "grp_size_huge": "Huge (> 1 GB)",
   "quick_look_title": "Quick Look",
-  "quick_look_close": "Close"
+  "quick_look_close": "Close",
+  "set_restore_tabs_title": "Restore open tabs on startup",
+  "set_restore_tabs_desc": "Automatically reopen previously open folder tabs when launching rs-explorer."
 }

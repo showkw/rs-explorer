@@ -242,5 +242,7 @@
   "grp_size_large": "큼 (128 MB - 1 GB)",
   "grp_size_huge": "아주 큼 (> 1 GB)",
   "quick_look_title": "빠른 미리 보기",
-  "quick_look_close": "닫기"
+  "quick_look_close": "닫기",
+  "set_restore_tabs_title": "시작 시 열려 있던 탭 복원",
+  "set_restore_tabs_desc": "rs-explorer를 다시 열 때 이전에 열려 있던 폴더 탭을 자동으로 복원합니다."
 }

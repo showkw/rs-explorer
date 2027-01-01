@@ -42,17 +42,22 @@ impl ExplorerApp {
                 |this, _, event: &TextFieldEvent, window, cx| match event {
                     TextFieldEvent::Submit(raw) => {
                         this.editing_address = false;
+                        this.address_draft.clear();
                         this.submit_address_bar(raw, window, cx);
                         this.focus_list(window, cx);
                     }
                     TextFieldEvent::Cancel => {
                         this.editing_address = false;
+                        this.address_draft.clear();
                         this.focus_list(window, cx);
                         cx.notify();
                     }
-                    TextFieldEvent::Changed(_)
-                    | TextFieldEvent::TabNext(_)
-                    | TextFieldEvent::TabPrev(_) => {}
+                    TextFieldEvent::Changed(raw) => {
+                        if this.editing_address {
+                            this.update_address_autocomplete(raw, cx);
+                        }
+                    }
+                    TextFieldEvent::TabNext(_) | TextFieldEvent::TabPrev(_) => {}
                 },
             ),
             cx.subscribe_in(

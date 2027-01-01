@@ -395,6 +395,75 @@ impl ExplorerApp {
         cx.notify();
     }
 
+    pub fn open_entry_path(
+        &mut self,
+        path: PathBuf,
+        is_dir: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if is_dir {
+            self.navigate_active_tab(path, window, cx);
+            return;
+        }
+        if let Some((zip_path, inner)) = rs_explorer_core::archive_fs::split_zip_virtual_path(&path)
+        {
+            if inner.is_empty() {
+                self.navigate_active_tab(zip_path, window, cx);
+            } else {
+                self.shell_worker.send(ShellRequest::OpenZipMember {
+                    hwnd: super::extract_hwnd(window),
+                    zip_path,
+                    member: inner,
+                });
+            }
+            return;
+        }
+        self.shell_worker.send(ShellRequest::Open {
+            hwnd: super::extract_hwnd(window),
+            path,
+        });
+    }
+
+    /// Record currently open directory tabs for optional session restore on next launch.
+    pub(crate) fn sync_saved_tabs_config(&mut self) {
+        let dirs: Vec<PathBuf> = self
+            .workspace
+            .tabs()
+            .iter()
+            .filter_map(|t| {
+                t.location
+                    .directory_path()
+                    .map(std::path::Path::to_path_buf)
+            })
+            .take(16)
+            .collect();
+        self.config.saved_tabs = dirs;
+    }
+
+    pub fn toggle_restore_tabs(&mut self, cx: &mut Context<Self>) {
+        self.config.restore_tabs_on_startup = !self.config.restore_tabs_on_startup;
+        self.sync_saved_tabs_config();
+        self.persist_config();
+        cx.notify();
+    }
+
+    /// Trigger non-blocking child directory lookup for address bar real-time path auto-complete.
+    pub(crate) fn update_address_autocomplete(&mut self, raw: &str, cx: &mut Context<Self>) {
+        self.address_draft = raw.to_string();
+        if let Some((parent, _)) = crate::views::split_address_prefix(raw)
+            && !self.tree_children_cache.contains_key(&parent)
+        {
+            self.loader.request_tree_children(
+                self.tree_generation,
+                parent,
+                self.workspace.show_hidden,
+                self.workspace.show_super_hidden,
+            );
+        }
+        cx.notify();
+    }
+
     /// Open a local directory (themes, config, index cache) in a new Explorer tab cleanly.
     pub fn open_dir_in_new_tab(
         &mut self,

@@ -242,5 +242,7 @@
   "grp_size_large": "Большой (128 MB - 1 GB)",
   "grp_size_huge": "Огромный (> 1 GB)",
   "quick_look_title": "Быстрый просмотр",
-  "quick_look_close": "Закрыть"
+  "quick_look_close": "Закрыть",
+  "set_restore_tabs_title": "Восстанавливать вкладки при запуске",
+  "set_restore_tabs_desc": "Автоматически открывать ранее открытые вкладки папок при запуске rs-explorer."
 }

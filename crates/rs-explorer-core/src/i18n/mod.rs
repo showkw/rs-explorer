@@ -456,6 +456,8 @@ pub struct UiStrings {
     pub grp_size_huge: &'static str,
     pub quick_look_title: &'static str,
     pub quick_look_close: &'static str,
+    pub set_restore_tabs_title: &'static str,
+    pub set_restore_tabs_desc: &'static str,
 }
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+pub mod archive_fs;
 pub mod config;
 mod device_watch;
 pub mod entry;

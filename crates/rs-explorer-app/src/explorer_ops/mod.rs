@@ -42,10 +42,19 @@ impl ExplorerApp {
 
         if let TabLocation::Directory(ref path) = loc {
             if let Some(ref watcher) = self.watcher {
-                watcher.watch(path.clone());
+                if let Some((zip_root, _)) =
+                    rs_explorer_core::archive_fs::split_zip_virtual_path(path)
+                {
+                    if let Some(parent) = zip_root.parent() {
+                        watcher.watch(parent.to_path_buf());
+                    }
+                } else {
+                    watcher.watch(path.clone());
+                }
             }
             self.config.last_path = Some(path.clone());
         }
+        self.sync_saved_tabs_config();
         self.persist_config();
     }
 
@@ -402,23 +411,6 @@ impl ExplorerApp {
             field.focus_and_select_all(window, cx);
         });
         cx.notify();
-    }
-
-    pub fn open_entry_path(
-        &mut self,
-        path: PathBuf,
-        is_dir: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if is_dir {
-            self.navigate_active_tab(path, window, cx);
-        } else {
-            self.shell_worker.send(ShellRequest::Open {
-                hwnd: extract_hwnd(window),
-                path,
-            });
-        }
     }
 
     pub fn create_new_folder(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {

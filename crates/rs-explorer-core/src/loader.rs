@@ -92,7 +92,10 @@ enum SidebarCommand {
 }
 
 enum ConfigCommand {
-    Save { path: PathBuf, config: AppConfig },
+    Save {
+        path: PathBuf,
+        config: Box<AppConfig>,
+    },
     Shutdown,
 }
 
@@ -221,7 +224,10 @@ impl DirectoryLoader {
 
     /// Enqueue an atomic config write on the dedicated config I/O thread (coalesced).
     pub fn request_save_config(&self, path: PathBuf, config: AppConfig) {
-        let _ = self.config_tx.send(ConfigCommand::Save { path, config });
+        let _ = self.config_tx.send(ConfigCommand::Save {
+            path,
+            config: Box::new(config),
+        });
     }
 
     #[must_use]
@@ -417,18 +423,33 @@ fn run_load_dir(
         path: path.clone(),
     });
 
-    let outcome = stream_directory_entries(&path, |entries| {
-        if !is_tab_current(tab_gens, shutdown, tab_id, generation) {
-            return false;
-        }
-        event_tx
-            .send(LoadEvent::Batch {
-                tab_id,
-                generation,
-                entries,
-            })
-            .is_ok()
-    });
+    let outcome = if let Some((zip_path, inner)) = crate::archive_fs::split_zip_virtual_path(&path)
+    {
+        crate::archive_fs::list_zip_directory(&zip_path, &inner).map(|entries| {
+            let count = entries.len();
+            if count > 0 && is_tab_current(tab_gens, shutdown, tab_id, generation) {
+                let _ = event_tx.send(LoadEvent::Batch {
+                    tab_id,
+                    generation,
+                    entries,
+                });
+            }
+            count
+        })
+    } else {
+        stream_directory_entries(&path, |entries| {
+            if !is_tab_current(tab_gens, shutdown, tab_id, generation) {
+                return false;
+            }
+            event_tx
+                .send(LoadEvent::Batch {
+                    tab_id,
+                    generation,
+                    entries,
+                })
+                .is_ok()
+        })
+    };
 
     if !is_tab_current(tab_gens, shutdown, tab_id, generation) {
         return;

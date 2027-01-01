@@ -75,6 +75,47 @@ pub fn compress_to_zip(paths: &[PathBuf]) -> Result<PathBuf, ShellError> {
     Ok(final_zip)
 }
 
+pub fn open_zip_member(zip_path: &Path, member: &str) -> Result<PathBuf, ShellError> {
+    let Some(clean) = rs_explorer_core::archive_fs::sanitize_zip_member_path(member) else {
+        return Err(ShellError::Validation("非法的压缩包内部路径".to_string()));
+    };
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in zip_path.to_string_lossy().as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    let dest = std::env::temp_dir()
+        .join("rs-explorer-zip-open")
+        .join(format!("{h:016x}"));
+    std::fs::create_dir_all(&dest)?;
+
+    let out_file = dest.join(clean.replace('/', "\\"));
+    if !out_file.is_file() {
+        let ascii_ok = zip_path.to_string_lossy().is_ascii()
+            && dest.to_string_lossy().is_ascii()
+            && clean.is_ascii();
+        if ascii_ok {
+            let status = tar_command()
+                .arg("-x")
+                .arg("-f")
+                .arg(zip_path)
+                .arg("-C")
+                .arg(&dest)
+                .arg(&clean)
+                .status()?;
+            if !status.success() || !out_file.is_file() {
+                extract_via_dotnet_zip(zip_path, &dest)?;
+            }
+        } else {
+            extract_via_dotnet_zip(zip_path, &dest)?;
+        }
+    }
+    if !out_file.is_file() {
+        return Err(ShellError::Windows("未能从压缩包提取该文件".to_string()));
+    }
+    Ok(out_file)
+}
+
 /// Extract a ZIP / 7z / TAR / GZ / ZST archive into a dedicated unique sibling folder.
 pub fn extract_archive(archive: &Path) -> Result<PathBuf, ShellError> {
     let parent = archive

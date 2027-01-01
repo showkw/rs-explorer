@@ -40,8 +40,8 @@ use crate::titlebar::render_titlebar;
 use crate::toolbar::render_toolbar;
 use crate::views::{
     ActivePopover, ContextMenuState, HomeSubTab, PreviewState, render_active_popover,
-    render_context_menu, render_home_view, render_icon_grid, render_linux_view,
-    render_network_view, render_side_pane, render_this_pc_view,
+    render_address_autocomplete, render_context_menu, render_home_view, render_icon_grid,
+    render_linux_view, render_network_view, render_side_pane, render_this_pc_view,
 };
 
 /// Root GPUI view uniting the headless workspace state machine with non-blocking workers.
@@ -77,6 +77,7 @@ pub struct ExplorerApp {
     pub settings_section: SettingsSection,
     pub settings_search_query: String,
     pub editing_address: bool,
+    pub address_draft: String,
     pub search_panel_open: bool,
     pub search_scope: SearchScope,
     pub search_options: SearchOptions,
@@ -131,6 +132,7 @@ impl ExplorerApp {
         // Never synchronously probe paths on the UI thread; open Home by default like Windows 11
         // File Explorer, or open a CLI path directly with async fallback if unreachable.
         let fallback_dir = default_start_directory();
+        let has_cli_arg = initial_arg.is_some();
         let (initial_location, allow_startup_fallback) = match initial_arg {
             Some(path) => {
                 let allow = path != fallback_dir;
@@ -166,6 +168,20 @@ impl ExplorerApp {
         let search_engine = SearchEngine::spawn();
         let watcher = DirectoryWatcher::new(Duration::from_millis(160)).ok();
         let shell_worker = ShellWorker::spawn();
+
+        // Optional multi-tab session restore (skips when launched with an explicit CLI folder arg).
+        if !has_cli_arg && config.restore_tabs_on_startup && !config.saved_tabs.is_empty() {
+            let mut restored_any = false;
+            for dir in &config.saved_tabs {
+                let tid = workspace.open_tab(dir.clone());
+                let g = loader.request_load(tid, dir.clone());
+                workspace.active_tab_mut().begin_refresh(g);
+                restored_any = true;
+            }
+            if restored_any && workspace.tabs().len() > 1 {
+                let _ = workspace.close_tab(0);
+            }
+        }
 
         let initial_tab_id = workspace.active_tab().id;
         let startup_fallback_gen = if let TabLocation::Directory(ref start_dir) = initial_location {
@@ -268,6 +284,7 @@ impl ExplorerApp {
             settings_section: SettingsSection::default(),
             settings_search_query: String::new(),
             editing_address: false,
+            address_draft: String::new(),
             search_panel_open: false,
             search_scope: SearchScope::CurrentDir,
             search_options: SearchOptions::default(),
@@ -383,6 +400,7 @@ impl Render for ExplorerApp {
             .map(|menu| render_context_menu(&menu, &theme, window, cx));
         let quick_look_overlay = (self.quick_look_open && !is_settings)
             .then(|| render_quick_look(self, &theme, window, cx));
+        let autocomplete_overlay = render_address_autocomplete(self, &theme, cx);
 
         div()
             .key_context("Explorer")
@@ -573,6 +591,7 @@ impl Render for ExplorerApp {
             )
             .child(statusbar)
             .when_some(popover_overlay, |el, ov| el.child(ov))
+            .when_some(autocomplete_overlay, |el, ac| el.child(ac))
             .when_some(context_overlay, |el, menu| el.child(menu))
             .when_some(quick_look_overlay, |el, ql| el.child(ql))
     }

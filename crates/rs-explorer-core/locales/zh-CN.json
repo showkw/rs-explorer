@@ -242,5 +242,7 @@
   "grp_size_large": "大 (128 MB - 1 GB)",
   "grp_size_huge": "巨大 (> 1 GB)",
   "quick_look_title": "快速预览",
-  "quick_look_close": "关闭"
+  "quick_look_close": "关闭",
+  "set_restore_tabs_title": "启动时恢复上次打开的标签页",
+  "set_restore_tabs_desc": "重新打开 rs-explorer 时自动恢复上次关闭前的全部文件夹标签页。"
 }

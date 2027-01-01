@@ -54,6 +54,21 @@ pub(super) fn render_general_cards(
         ));
     }
 
+    if matches_filter(query, s.set_restore_tabs_title, s.set_restore_tabs_desc) {
+        cards.push(setting_card(
+            fluent_icons::OPEN_NEW_TAB,
+            s.set_restore_tabs_title,
+            s.set_restore_tabs_desc,
+            toggle_btn(
+                "set-restore-tabs-toggle",
+                app.config.restore_tabs_on_startup,
+                theme,
+                cx.listener(|this, _, _, cx| this.toggle_restore_tabs(cx)),
+            ),
+            theme,
+        ));
+    }
+
     cards
 }
 
