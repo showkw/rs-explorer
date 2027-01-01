@@ -1,0 +1,38 @@
+name: Bug 报告 / Bug Report
+description: 上报卡顿、崩溃、UI 还原偏差或 Windows 兼容性问题
+labels: ["bug", "triage"]
+body:
+  - type: input
+    id: win_version
+    attributes:
+      label: Windows 版本 / Windows Version
+      placeholder: "例如：Windows 11 23H2 (22631.xxxx) / 24H2"
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: rs-explorer 版本 / Version or Commit
+      placeholder: "例如：v0.1.0 或 commit hash"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤 / Steps to Reproduce
+      placeholder: "1. 打开目录 ...\n2. 执行操作 ...\n3. 观察到 ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为（对照原生 Windows 资源管理器）
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 附加信息（磁盘类型、目录文件量、使用皮肤、日志）
+      placeholder: "例如：SMB 共享 / NTFS 10万文件 / windows11-native 皮肤"
+    validations:
+      required: false

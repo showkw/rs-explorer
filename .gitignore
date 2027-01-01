@@ -1,0 +1,24 @@
+# Build artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# IDE & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Logs & local profiles
+/logs/
+*.log
+*.profraw
+*.perf
+
+# Local release outputs & CodeGraph index
+/dist/
+/.codegraph/
+

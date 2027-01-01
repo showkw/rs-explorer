@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 阅读架构与路线图 / Read Architecture & Roadmap
+    url: https://github.com/showkw/rs-explorer/blob/master/ROADMAP.md
+    about: 提出建议前可先查看路线图与设计原则

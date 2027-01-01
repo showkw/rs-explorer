@@ -1,0 +1,23 @@
+name: 功能建议或皮肤提案 / Feature Request
+description: 提出新能力、性能建议或原汁原味交互细节改进
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你遇到的原版资源管理器痛点或使用场景
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的实现方案
+    validations:
+      required: true
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: 定位一致性自检
+      options:
+        - label: 该需求属于文件资源管理器核心职责（不侵入系统任务栏/不捆绑无关全家桶）
+          required: true

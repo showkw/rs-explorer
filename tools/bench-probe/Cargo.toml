@@ -1,0 +1,14 @@
+[package]
+name = "bench-probe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+rs-explorer-core.workspace = true
+rs-explorer-view.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-x64:
+    name: Build & Publish Windows x64 Release
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests before release
+        run: cargo test --workspace
+
+      - name: Build release binaries
+        run: cargo build --release -p rs-explorer-app -p bench-probe
+
+      - name: Package portable archive and SHA256
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $stage = "dist/rs-explorer-$tag-x86_64-pc-windows-msvc"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item target/release/rs-explorer.exe $stage/
+          Copy-Item target/release/bench-probe.exe $stage/
+          Copy-Item LICENSE, README.md $stage/
+          $zipPath = "dist/rs-explorer-$tag-x86_64-pc-windows-msvc.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
+          $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+          "$hash  rs-explorer-$tag-x86_64-pc-windows-msvc.zip" | Out-File -Encoding ascii dist/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/rs-explorer-${{ github.ref_name }}-x86_64-pc-windows-msvc.zip
+            dist/SHA256SUMS.txt
