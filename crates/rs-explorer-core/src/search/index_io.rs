@@ -5,22 +5,23 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(windows)]
 use crate::entry::DriveKind;
+#[cfg(windows)]
 use crate::fs_win::list_drives;
 #[cfg(windows)]
 use crate::ipc::win_sec::{
-    SE_FILE_OBJECT, create_private_directory, verify_handle_owned_by_current_user,
-    verify_handle_private_dacl,
+    SE_FILE_OBJECT, create_private_directory, current_user_sid_hash_hex,
+    verify_handle_owned_by_current_user, verify_handle_private_dacl,
 };
-use crate::ipc::win_sec::{
-    current_user_sid_hash_hex, has_reparse_point_in_chain, is_reparse_point_path,
-};
+use crate::ipc::win_sec::{has_reparse_point_in_chain, is_reparse_point_path};
 use crate::search::instant_index::{
     FLAG_NON_ASCII, InstantIndex, MAX_INDEX_ENTRIES, PackedEntry, index_trigrams_name,
 };
 
 const MAGIC: &[u8; 8] = b"RSEXIDX2";
 const VERSION: u32 = 2;
+#[cfg(windows)]
 const MIN_NON_C_FREE_BYTES: u64 = 1024 * 1024 * 1024;
 static INDEX_BASE_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
 static TMP_NONCE: AtomicU64 = AtomicU64::new(1);
@@ -329,9 +330,9 @@ pub fn preferred_index_dir() -> Option<PathBuf> {
 
 /// Preferred per-drive binary snapshot path:
 /// 1. `RS_EXPLORER_INDEX_DIR` override when explicitly configured.
-/// 2. First fixed local non-`C:` drive with ≥ 1 GB free space (`<Drive>:\.rs-explorer-cache\indexes\`),
-///    avoiding unnecessary writes/space usage on the `C:` system volume!
-/// 3. Fallback to `%LOCALAPPDATA%\rs-explorer\indexes\` only on single-drive (`C:`-only) systems.
+/// 2. First fixed local non-`C:` drive with >= 1 GB free space using a top-level per-user
+///    SID-hashed private directory (`<Drive>:\.rs-explorer-cache-<sid_hash>\indexes\`).
+/// 3. Fallback to `%LOCALAPPDATA%\rs-explorer\indexes\` on single-drive (`C:`-only) hosts.
 #[must_use]
 pub fn index_snapshot_path(drive_letter: char) -> Option<PathBuf> {
     let up = drive_letter.to_ascii_uppercase();
@@ -339,6 +340,7 @@ pub fn index_snapshot_path(drive_letter: char) -> Option<PathBuf> {
     preferred_index_dir().map(|dir| dir.join(file_name))
 }
 
+#[cfg(windows)]
 fn is_non_c_private_cache_path(dir: &Path) -> bool {
     dir.parent()
         .and_then(Path::file_name)

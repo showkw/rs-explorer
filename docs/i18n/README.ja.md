@@ -31,10 +31,24 @@
 
 ## ✨ 主な機能
 
-- **決してフリーズしない設計**：`FindFirstFileExW(FIND_FIRST_EX_LARGE_FETCH)`、`ReadDirectoryChangesW`、専用 COM STA スレッド、タブ別世代トークンによる即時キャンセル。
-- **純正 Windows 11 再現と既存設定の読み取り専用継承**：隠しファイル・拡張子・クイックアクセス・最近使用したファイル・OneDrive・Linux (WSL) を破壊せず継承。8 種の表示モード、プレビュー/詳細ペイン、GPUI 自前描画の 2 層右クリックメニュー、7 言語外部 JSON 辞書に対応。
-- **Everything 超え＋Flow Launcher 融合の 4 層検索**：NTFS `$MFT`＋Everything IPC＋内蔵純 Rust 3-Gram 転置インデックス（`< 1 ms`）＋低優先度並列スキャン；詳細検索パネル（`Ctrl+Shift+F`/`Ctrl+K`）で `ext:`・`!除外`・`a|b`・`size:`・`dm:`・`path:`・`regex:`・あいまい頭文字スコアに対応。
-- **着せ替えスキンとプライバシー重視**：純正 `MicaAlt`、テレメトリ一切なし（[PRIVACY.md](../../PRIVACY.md)）、[コード署名ポリシー](../../docs/CODE_SIGNING.md)、[更新ガイド](../../docs/guide/settings/updates.md)、[THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt)。
+<table>
+<tr>
+<td width="50%" valign="top"><b>⚡ 決してフリーズしない</b><br>一覧取得・サムネイル・プレビュー・Shell 拡張をすべて非同期処理。古い読み込みを即座にキャンセルし、低速ドライブでも固まりません。</td>
+<td width="50%" valign="top"><b>🪟 純正 Windows 11 の操作感</b><br>既存のフォルダ設定・クイックアクセス・ライブラリ・OneDrive 状態・WSL を読み取り専用でそのまま継承し、システムデータを書き換えません。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>🔍 ミリ秒クラスの高速検索</b><br>管理者権限や外部ツール不要。内蔵軽量インデックスで 1 ms 未満の再検索を実現し、Everything 構文やあいまい検索に対応します。</td>
+<td width="50%" valign="top"><b>🖱️ 2 層 Fluent メニューとタブ操作</b><br>第 1 層メニューを 0ms で表示し、「その他のオプション」で BitLocker・7-Zip・Git 等を完全描画。タブ分離や <code>.lnk</code> のアプリ内遷移に対応。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>📦 解凍不要アーカイブ閲覧と高速転送</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> をダブルクリックで直接閲覧。一時停止・競合解決・速度グラフ付きの非同期コピー/移動エンジンを内蔵。</td>
+<td width="50%" valign="top"><b>👁️ 8 種の表示モードと豊富なプレビュー</b><br>グループ化・範囲選択・128px 高精細アイコンに加え、EXIF・音声/動画メタデータ・20+ 言語の構文ハイライト・Markdown・<kbd>Space</kbd> クイックルックを搭載。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>🎨 スキン切替・設定タブ・7 言語対応</b><br>タイトルバーからワンクリックでテーマと JSON スキンを切替、高コントラストにも自動追従。再起動なしで 7 言語を即時切替可能。</td>
+<td width="50%" valign="top"><b>🛡️ 軽量・高耐障害・完全ゼロテレメトリ</b><br>約 65 MB の省メモリ設計とサムネイル用サンドボックス分離でクラッシュを遮断。設定のアトミック保存と完全ローカル動作（<a href="../../PRIVACY.md">プライバシー</a>）。</td>
+</tr>
+</table>
 
 ## 🔧 ビルドと検証
 

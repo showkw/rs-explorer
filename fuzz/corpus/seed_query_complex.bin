@@ -1,0 +1,1 @@
+ext:rs;md !node_modules size:1kb..50mb dm:today path:src regex:(foo|bar)+[0-9]{1,3}

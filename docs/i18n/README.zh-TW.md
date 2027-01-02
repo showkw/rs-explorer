@@ -31,10 +31,24 @@
 
 ## ✨ 核心特色
 
-- **永不卡死**：`FindFirstFileExW(FIND_FIRST_EX_LARGE_FETCH)` 串流列舉、`ReadDirectoryChangesW` 監聽、專用 COM STA 執行緒與按分頁原子代際號瞬間取消。
-- **1:1 還原 Windows 11 與唯讀繼承**：完整繼承隱藏檔、受保護系統檔、副檔名顯示、緊湊模式、快速存取、最近檔案、OneDrive 與 Linux (WSL)；支援 8 種檢視模式、預覽/詳細資料窗格、全自繪雙層右鍵選單與外部 7 語 JSON 詞典。
-- **超越 Everything + 融合 Flow Launcher 的四層搜尋**：NTFS `$MFT` + 可選 Everything IPC + 內建純 Rust 扁平 3-Gram 索引（熱搜 `< 1 ms`）+ 低優先級併發串流（冷搜首條 4 ms）；附高階查詢面板（`Ctrl+Shift+F`/`Ctrl+K`），完整支援 `ext:`、`!排除`、`a|b`、`size:`、`dm:`、`path:`、`regex:` 與 Flow 模糊首字母排序。
-- **可替換 JSON 皮膚與隱私優先**：原生 `MicaAlt` 材質、零遙測（[PRIVACY.md](../../PRIVACY.md)）、[程式碼簽章策略](../../docs/CODE_SIGNING.md)、[更新說明](../../docs/guide/settings/updates.md) 與完整第三方聲明（[THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt)）。
+<table>
+<tr>
+<td width="50%" valign="top"><b>⚡ 永不卡死</b><br>目錄載入、圖示縮圖、預覽與 Shell 擴充全背景非同步執行，主執行緒零阻塞；切換目錄瞬間取消過期任務，慢碟絕不拖垮視窗。</td>
+<td width="50%" valign="top"><b>🪟 1:1 原生習慣，零遷移成本</b><br>唯讀繼承既有 Windows 偏好設定、快速存取、媒體庫、我的最愛、OneDrive 同步狀態與 WSL 發行版，絕不覆蓋系統原生資料。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>🔍 毫秒級全碟搜尋</b><br>免裝第三方軟體、免管理員權限，內建輕量索引熱搜 &lt; 1 ms；支援 Everything 高階語法、中文拼音首字母與模糊比對。</td>
+<td width="50%" valign="top"><b>🖱️ 雙層 Fluent 右鍵與原生導覽</b><br>一層常用選單 0ms 瞬開，「顯示更多選項」完整呈現 BitLocker、7-Zip、Git 等系統擴充；多分頁拖曳分離與 <code>.lnk</code> 應用內直達。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>📦 零解壓直覽與高速檔案傳輸</b><br>雙擊直瀏覽 <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> 等多格式歸檔；內建非同步複製/移動引擎，支援暫停續傳、衝突處理與即時速度曲線。</td>
+<td width="50%" valign="top"><b>👁️ 8 種原生檢視與全能預覽</b><br>支援多欄清單、分組依據、全檢視拉框多選與 128px 高清圖示；內建圖片/EXIF、影音資訊、20+ 語言程式碼高亮、Markdown 與 <kbd>Space</kbd> 快速預覽。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>🎨 自由換膚、獨立設定與 7 語切換</b><br>標題列一鍵切換淺/深色主題與自訂 JSON 皮膚，自動適配系統高對比；全畫幅設定頁支援 7 語免重啟切換與完整 Win11 快捷鍵。</td>
+<td width="50%" valign="top"><b>🛡️ 輕盈抗崩、安全零遙測</b><br>約 65 MB 低記憶體常駐，獨立沙盒隔離第三方縮圖防崩潰；原子寫入設定防遺失，純本機運作、零遙測零追蹤（<a href="../../PRIVACY.md">隱私權政策</a>）。</td>
+</tr>
+</table>
 
 ## 🔧 建置與測試
 

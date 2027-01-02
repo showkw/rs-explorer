@@ -13,6 +13,8 @@ pub mod skin;
 pub mod sort;
 pub mod transfer;
 pub mod updater;
+#[cfg(any(kani, test))]
+mod verify;
 pub mod watcher;
 pub mod win_profile;
 

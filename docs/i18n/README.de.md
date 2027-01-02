@@ -31,10 +31,24 @@
 
 ## ✨ Kernfunktionen
 
-- **Niemals einfrieren**: `FindFirstFileExW(FIND_FIRST_EX_LARGE_FETCH)`, `ReadDirectoryChangesW`, dedizierter COM-STA-Thread und sofortiger Generation-Token-Abbruch pro Tab.
-- **1:1 Windows-11-Treue & schreibgeschützte Übernahme**: Übernimmt bestehende Windows-Einstellungen, Schnellzugriff, Zuletzt verwendet, OneDrive und WSL-Distributionen unverändert. 8 Ansichtsmodi, Vorschau-/Detailbereich, 2-stufiges GPUI-Kontextmenü und 7 externe JSON-Sprachdateien.
-- **4-stufige Everything- & Flow-Launcher-Suche**: NTFS-`$MFT` + optionales Everything IPC + eingebauter Rust-3-Gram-Index (`< 1 ms`) + paralleler Low-Priority-Scanner; erweitertes Suchpanel (`Ctrl+Shift+F`/`Ctrl+K`) mit `ext:`, `!not`, `a|b`, `size:`, `dm:`, `path:`, `regex:` und Fuzzy-Scoring.
-- **Austauschbare JSON-Skins & Datenschutz**: Natives `MicaAlt`, keinerlei Telemetrie ([PRIVACY.md](../../PRIVACY.md)), [Code-Signing-Richtlinie](../../docs/CODE_SIGNING.md), [Update-Leitfaden](../../docs/guide/settings/updates.md), [THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt).
+<table>
+<tr>
+<td width="50%" valign="top"><b>⚡ Niemals einfrieren</b><br>Verzeichnislisten, Miniaturbilder, Vorschauen und Shell-Erweiterungen laufen komplett im Hintergrund — langsame Laufwerke blockieren das Fenster nie.</td>
+<td width="50%" valign="top"><b>🪟 1:1 Windows-11-Treue</b><br>Übernimmt deine Explorer-Einstellungen, Schnellzugriff, Bibliotheken, OneDrive-Statussymbole und WSL-Distributionen rein lesend ohne Daten zu verändern.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>🔍 Suche unter 1 ms</b><br>Ohne Adminrechte oder Drittanbieter-Tools: eingebauter Leichtgewichts-Index mit Everything-Syntax, unscharfer Suche und Sofort-Treffern.</td>
+<td width="50%" valign="top"><b>🖱️ Zweistufiges Fluent-Kontextmenü</b><br>0ms-Sofortmenü plus vollständige Win32-Erweiterungen (BitLocker, 7-Zip, Git) unter „Weitere Optionen“, abdockbare Tabs und direkte <code>.lnk</code>-Navigation.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>📦 Archive direkt öffnen &amp; schneller Transfer</b><br>Durchsuche <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> ohne Entpacken; integrierte asynchrone Kopier-/Verschiebe-Engine mit Pause, Konfliktlösung und Speed-Kurve.</td>
+<td width="50%" valign="top"><b>👁️ 8 Ansichten &amp; vielseitige Vorschau</b><br>Gruppierung, Rahmen-Mehrfachauswahl und 128px-Icons; EXIF, Medien-Metadaten, Syntax-Highlighting für 20+ Sprachen, Markdown und <kbd>Space</kbd> Quick Look.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>🎨 Skins, Einstellungen &amp; 7 Sprachen</b><br>Ein-Klick-Theme/JSON-Skin-Wechsel in der Titelleiste mit automatischem Hochkontrast; zweispaltige Einstellungen mit Live-Sprachwechsel.</td>
+<td width="50%" valign="top"><b>🛡️ Schlank, absturzsicher &amp; keine Telemetrie</b><br>Ca. 65 MB RAM, isolierte Miniaturbild-Sandbox, atomares Speichern der Konfiguration und 100 % lokaler Betrieb (<a href="../../PRIVACY.md">Datenschutz</a>).</td>
+</tr>
+</table>
 
 ## 🔧 Kompilieren & Testen
 

@@ -1,4 +1,8 @@
-# Automated Red-Team SAST (Semgrep + CodeQL + Offline Security Invariant Gate).
+# 4-Layer Automated Security & Red-Team Verification Workflow:
+#   Layer 1: Static Rules & SAST (Offline Red-Team Gate + Semgrep + Windows CodeQL Rust)
+#   Layer 2: Rust Memory & Unsafe Verification (Unsafe Inventory Gate + Miri + Kani Formal Proofs)
+#   Layer 3: Windows-Native LibAFL Coverage-Guided Fuzzing (Seed Replay + Bounded Mutation)
+#   Layer 4: Windows Red-Team Adversarial Corpus & DLL Hijack E2E (runs in ci.yml `cargo e2e`)
 name: Security SAST
 
 on:
@@ -19,7 +23,7 @@ concurrency:
 
 jobs:
   redteam-rules:
-    name: Red-Team Invariant Rules
+    name: Red-Team Rules, Unsafe Inventory & Procmon Analyzer
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -27,13 +31,23 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Self-test Red-Team SAST gate script
+      - name: Self-test & run Red-Team SAST invariant gate
         shell: pwsh
-        run: ./scripts/check-redteam-rules.ps1 -SelfTest
+        run: |
+          $ErrorActionPreference = "Stop"
+          ./scripts/check-redteam-rules.ps1 -SelfTest
+          ./scripts/check-redteam-rules.ps1
 
-      - name: Run Red-Team SAST gate against production crates
+      - name: Self-test & run Rust unsafe hotspot inventory gate
         shell: pwsh
-        run: ./scripts/check-redteam-rules.ps1
+        run: |
+          $ErrorActionPreference = "Stop"
+          ./scripts/check-unsafe-inventory.ps1 -SelfTest
+          ./scripts/check-unsafe-inventory.ps1
+
+      - name: Self-test Sysinternals Procmon CSV trace analyzer
+        shell: pwsh
+        run: ./scripts/procmon/analyze-procmon-csv.ps1 -SelfTest
 
   semgrep:
     name: Semgrep Red-Team Ruleset
@@ -48,7 +62,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
 
@@ -72,6 +86,97 @@ jobs:
           sarif_file: semgrep.sarif
           category: semgrep-redteam
 
+  miri-pure-rust:
+    name: Miri Pure-Rust UB & Unsafe Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      MIRIFLAGS: "-Zmiri-disable-isolation"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install nightly Rust toolchain with Miri
+        run: |
+          rustup toolchain install nightly --profile minimal --component miri,rust-src --no-self-update
+          cargo +nightly miri setup
+
+      - name: Run Miri on pure-Rust rs-explorer-view suite
+        run: cargo +nightly miri test -p rs-explorer-view --locked
+
+      - name: Run Miri on rs-explorer-core pure security parsers & InstantIndex unsafe fast path
+        run: |
+          cargo +nightly miri test -p rs-explorer-core --lib --locked -- \
+            verify::miri_tests \
+            sort:: \
+            search::tests::everything_and_flow_query \
+            search::tests::size_filter \
+            search::tests::mft_query_filtered \
+            updater:: \
+            preview::highlight:: \
+            preview::exif:: \
+            preview::media_meta:: \
+            win_profile::shellbags:: \
+            --skip parses_mp4_v0_v1_tkhd_ilst_and_moov_after_large_mdat \
+            --skip parses_mp4_mvhd_v0_tkhd_v1_largesize_and_huge_id3v2_mp3_bounded
+
+  kani-formal-proofs:
+    name: Kani Formal Bounded Model Checking
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Kani Rust Verifier
+        uses: model-checking/kani-github-action@f838096619a707b0f6b2118cf435eaccfa33e51f # v1.1
+
+      - name: Run Kani formal proofs on security parsers & IPC bounds
+        run: cargo kani -p rs-explorer-core --tests
+
+  windows-libafl-fuzz:
+    name: Windows-Native LibAFL Fuzzing
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        run: |
+          $ErrorActionPreference = "Stop"
+          $toolchain = "$((Get-Content .rust-version -Raw).Trim())-x86_64-pc-windows-msvc"
+          rustup toolchain install $toolchain --profile minimal --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default $toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: fuzz -> target
+          shared-key: windows-libafl-fuzz
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+
+      - name: Run Windows-native LibAFL corpus replay & mutation campaign
+        run: |
+          $ErrorActionPreference = "Stop"
+          $secs = if ("${{ github.event_name }}" -in @("schedule", "workflow_dispatch")) { 300 } else { 30 }
+          cargo run --release --locked --manifest-path fuzz/Cargo.toml -- --target all --seconds $secs
+
+      - name: Upload LibAFL crash artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libafl-crashes
+          path: fuzz/crashes
+          if-no-files-found: ignore
+
   codeql-rust:
     name: CodeQL (Rust / Windows)
     runs-on: windows-latest
@@ -93,6 +198,11 @@ jobs:
           rustup toolchain install $toolchain --profile minimal --no-self-update
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           rustup default $toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: codeql-rust-win
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Initialize CodeQL for Rust
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4

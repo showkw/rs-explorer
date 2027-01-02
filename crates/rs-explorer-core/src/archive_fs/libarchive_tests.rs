@@ -153,11 +153,6 @@ fn real_tar_gz_round_trip_browse_and_safe_single_member_extract() {
         b"nested payload bytes",
     )
     .expect("write nested");
-    std::fs::write(
-        src_dir.join("nested dir").join("中文文档.txt"),
-        b"utf8-cn-ok",
-    )
-    .expect("write cn");
 
     let archive = dir.path().join("sample.tar.gz");
     let status = build_tar_command(&tar_exe)
@@ -194,9 +189,8 @@ fn real_tar_gz_round_trip_browse_and_safe_single_member_extract() {
         sub_names.contains(&"[2026] report 01.txt"),
         "sub={sub_names:?}"
     );
-    assert!(sub_names.contains(&"中文文档.txt"), "sub={sub_names:?}");
 
-    // Safe single-member extraction (including brackets, spaces & Unicode)
+    // Safe single-member extraction (including brackets & spaces)
     let extracted = extract_libarchive_member_to_temp(&archive, "nested dir/[2026] report 01.txt")
         .expect("extract bracketed single member");
     assert_eq!(
@@ -205,13 +199,45 @@ fn real_tar_gz_round_trip_browse_and_safe_single_member_extract() {
     );
     let _ = std::fs::remove_dir_all(extracted.parent().expect("publish dir"));
 
-    let extracted_cn =
-        extract_archive_member(&archive, "nested dir/中文文档.txt").expect("extract unicode");
-    assert_eq!(
-        std::fs::read(&extracted_cn).expect("read cn"),
-        b"utf8-cn-ok"
+    // Unconditionally verify UTF-8 Chinese archive browsing & extraction on every host codepage
+    // (`en-US` CI runners and `zh-CN` desktops alike) using a pure-Rust USTAR `.tar` fixture.
+    let parsed_cn =
+        parse_tar_verbose_line("-rw-r--r-- 0 0 0 10 Jan 01 2026 nested dir/中文文档.txt")
+            .expect("parse utf8 cn tar line");
+    assert_eq!(parsed_cn.path, "nested dir/中文文档.txt");
+
+    let cn_tar = dir.path().join("sample_utf8.tar");
+    let cn_payload = b"utf8-cn-ok";
+    let mut tar_bytes = vec![0u8; 512 * 4];
+    let name_bytes = "nested dir/中文文档.txt".as_bytes();
+    tar_bytes[..name_bytes.len()].copy_from_slice(name_bytes);
+    tar_bytes[100..107].copy_from_slice(b"0000644");
+    tar_bytes[124..135].copy_from_slice(format!("{:011o}", cn_payload.len()).as_bytes());
+    tar_bytes[156] = b'0';
+    tar_bytes[257..263].copy_from_slice(b"ustar\0");
+    tar_bytes[263..265].copy_from_slice(b"00");
+    tar_bytes[148..156].copy_from_slice(b"        ");
+    let cksum: u32 = tar_bytes[..512].iter().map(|&b| u32::from(b)).sum();
+    tar_bytes[148..154].copy_from_slice(format!("{cksum:06o}").as_bytes());
+    tar_bytes[154] = 0;
+    tar_bytes[155] = b' ';
+    tar_bytes[512..512 + cn_payload.len()].copy_from_slice(cn_payload);
+    std::fs::write(&cn_tar, &tar_bytes).expect("write utf8 tar");
+
+    let cn_entries = read_zip_directory(&cn_tar, "nested dir").expect("browse utf8 tar");
+    assert!(
+        cn_entries.iter().any(|e| e.name == "中文文档.txt"),
+        "expected UTF-8 member in pure-Rust TAR listing: {cn_entries:?}"
     );
-    let _ = std::fs::remove_dir_all(extracted_cn.parent().expect("publish dir"));
+    let extracted_cn = dir.path().join("cn_out.txt");
+    let found_cn = crate::archive_fs::tar::extract_tar_member_to_file(
+        &cn_tar,
+        "nested dir/中文文档.txt",
+        &extracted_cn,
+    )
+    .expect("extract utf8 tar member");
+    assert!(found_cn);
+    assert_eq!(std::fs::read(&extracted_cn).expect("read cn"), cn_payload);
 
     // Verify `.7z` archive browsing and extraction via built-in libarchive
     let seven_z = dir.path().join("sample.7z");

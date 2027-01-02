@@ -113,14 +113,14 @@ fn history_navigation_tracks_back_forward_and_virtual_locations() {
     tab.navigate_location(TabLocation::ThisPc, 1);
     assert!(tab.can_go_up());
     tab.navigate_to(PathBuf::from(r"C:\Users"), 2);
-    tab.navigate_to(PathBuf::from(r"C:\Users\showkw"), 3);
+    tab.navigate_to(PathBuf::from(r"C:\Users\Contoso"), 3);
 
     assert_eq!(tab.go_back(4), Some(PathBuf::from(r"C:\Users")));
-    assert_eq!(tab.go_forward(5), Some(PathBuf::from(r"C:\Users\showkw")));
+    assert_eq!(tab.go_forward(5), Some(PathBuf::from(r"C:\Users\Contoso")));
     assert_eq!(tab.go_up(6), Some(PathBuf::from(r"C:\Users")));
     assert_eq!(
         tab.go_back_location(7),
-        Some(TabLocation::Directory(PathBuf::from(r"C:\Users\showkw")))
+        Some(TabLocation::Directory(PathBuf::from(r"C:\Users\Contoso")))
     );
     assert_eq!(
         tab.go_back_location(8),

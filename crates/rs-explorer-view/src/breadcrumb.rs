@@ -18,44 +18,46 @@ pub fn parse_breadcrumbs(path: &Path) -> Vec<BreadcrumbSegment> {
 
     let mut segments = Vec::new();
 
-    // UNC path: \\server\share\sub\dir
+    // UNC path: \\server\share\sub\dir (always use explicit `\` so cross-OS tests/Miri stay consistent).
     if let Some(rest) = trimmed.strip_prefix(r"\\") {
         let parts: Vec<&str> = rest.split(['\\', '/']).filter(|p| !p.is_empty()).collect();
         if parts.len() >= 2 {
-            let root = format!(r"\\{}\{}", parts[0], parts[1]);
-            let mut acc = PathBuf::from(&root);
+            let mut acc_str = format!(r"\\{}\{}", parts[0], parts[1]);
             segments.push(BreadcrumbSegment {
-                label: root,
-                path: acc.clone(),
+                label: acc_str.clone(),
+                path: PathBuf::from(&acc_str),
             });
             for part in &parts[2..] {
-                acc.push(part);
+                acc_str.push('\\');
+                acc_str.push_str(part);
                 segments.push(BreadcrumbSegment {
                     label: (*part).to_string(),
-                    path: acc.clone(),
+                    path: PathBuf::from(&acc_str),
                 });
             }
             return segments;
         }
     }
 
-    // Drive-rooted Windows path: C:\Users\showkw
+    // Drive-rooted Windows path: C:\Users\Contoso
     let bytes = trimmed.as_bytes();
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         let drive = format!("{}:", (bytes[0] as char).to_ascii_uppercase());
-        let root_str = format!(r"{drive}\");
-        let mut acc = PathBuf::from(&root_str);
+        let mut acc_str = format!(r"{drive}\");
         segments.push(BreadcrumbSegment {
             label: drive,
-            path: acc.clone(),
+            path: PathBuf::from(&acc_str),
         });
 
         let tail = trimmed[2..].trim_start_matches(['\\', '/']);
         for part in tail.split(['\\', '/']).filter(|p| !p.is_empty()) {
-            acc.push(part);
+            if !acc_str.ends_with('\\') {
+                acc_str.push('\\');
+            }
+            acc_str.push_str(part);
             segments.push(BreadcrumbSegment {
                 label: part.to_string(),
-                path: acc.clone(),
+                path: PathBuf::from(&acc_str),
             });
         }
         return segments;
@@ -191,12 +193,12 @@ mod tests {
 
     #[test]
     fn parses_drive_and_unc_breadcrumbs() {
-        let segs = parse_breadcrumbs(Path::new(r"c:\Users\showkw\Documents"));
+        let segs = parse_breadcrumbs(Path::new(r"c:\Users\Contoso\Documents"));
         assert_eq!(segs.len(), 4);
         assert_eq!(segs[0].label, "C:");
         assert_eq!(segs[0].path, PathBuf::from(r"C:\"));
         assert_eq!(segs[3].label, "Documents");
-        assert_eq!(segs[3].path, PathBuf::from(r"C:\Users\showkw\Documents"));
+        assert_eq!(segs[3].path, PathBuf::from(r"C:\Users\Contoso\Documents"));
 
         let unc = parse_breadcrumbs(Path::new(r"\\nas\media\movies"));
         assert_eq!(unc.len(), 2);
@@ -209,7 +211,7 @@ mod tests {
         assert_eq!(parent_directory(Path::new(r"C:\")), None);
         assert_eq!(parent_directory(Path::new(r"\\nas\media")), None);
         assert_eq!(
-            parent_directory(Path::new(r"C:\Users\showkw")),
+            parent_directory(Path::new(r"C:\Users\Contoso")),
             Some(PathBuf::from(r"C:\Users"))
         );
     }

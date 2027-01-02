@@ -31,10 +31,24 @@
 
 ## ✨ 주요 기능
 
-- **절대 멈추지 않는 구조**: `FindFirstFileExW(FIND_FIRST_EX_LARGE_FETCH)`, `ReadDirectoryChangesW`, 전용 COM STA 워커, 탭별 원자적 세대 토큰 즉시 취소.
-- **Windows 11 1:1 재현 및 기존 설정 읽기 전용 유지**: 숨김 파일·확장자·즐겨찾기(빠른 액세스)·최근 파일·OneDrive·Linux (WSL)를 훼손 없이 그대로 계승. 8가지 보기 모드, 미리 보기/세부 정보 창, 2단 Fluent 컨텍스트 메뉴, 7개 언어 외부 JSON 사전 지원.
-- **Everything + Flow Launcher 4단 초고속 검색 엔진**: NTFS `$MFT` + 선택적 Everything IPC + 내장 순수 Rust 3-Gram 역인덱스(`< 1 ms`) + 저우선순위 병렬 스캔; 고급 검색 패널(`Ctrl+Shift+F`/`Ctrl+K`)에서 `ext:`, `!제외`, `a|b`, `size:`, `dm:`, `path:`, `regex:`, Flow 퍼지 이니셜 점수 지원.
-- **교체 가능한 JSON 스킨 & 프라이버시 우선**: 네이티브 `MicaAlt`, 텔레메트리 제로([PRIVACY.md](../../PRIVACY.md)), [코드 서명 정책](../../docs/CODE_SIGNING.md), [업데이트 안내](../../docs/guide/settings/updates.md), [THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt).
+<table>
+<tr>
+<td width="50%" valign="top"><b>⚡ 절대 멈추지 않는 응답성</b><br>디렉터리 열거·썸네일·미리 보기·Shell 확장을 모두 백그라운드에서 비동기 처리하며, 느린 드라이브에서도 창이 멈추지 않습니다.</td>
+<td width="50%" valign="top"><b>🪟 Windows 11 1:1 네이티브 경험</b><br>기존 탐색기 설정, 빠른 액세스, 라이브러리, 즐겨찾기, OneDrive 동기화 배지, WSL 배포판을 읽기 전용으로 그대로 계승합니다.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>🔍 1ms 미만 초고속 전체 검색</b><br>관리자 권한이나 외부 앱 없이 내장 경량 인덱스로 1 ms 미만 검색을 제공하며, Everything 문법과 퍼지 검색을 지원합니다.</td>
+<td width="50%" valign="top"><b>🖱️ 2단 Fluent 우클릭 메뉴와 탭</b><br>1단 메뉴 0ms 즉시 표시, "더 많은 옵션 표시"에서 BitLocker·7-Zip·Git 확장 완전 렌더링, 탭 분리 및 <code>.lnk</code> 앱 내 바로 이동 지원.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>📦 압축 해제 없는 탐색과 고속 전송</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code>를 더블클릭으로 바로 탐색하고, 일시정지·충돌 해결·속도 그래프를 갖춘 비동기 복사/이동 엔진을 내장했습니다.</td>
+<td width="50%" valign="top"><b>👁️ 8가지 기본 보기와 풍부한 미리 보기</b><br>그룹화, 드래그 다중 선택, 128px 고해상도 아이콘과 함께 EXIF·미디어 메타데이터·20+ 언어 구문 강조·Markdown·<kbd>Space</kbd> 퀵룩을 제공합니다.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>🎨 스킨·전용 설정 탭·7개 언어</b><br>제목 표시줄에서 테마와 JSON 스킨을 원클릭 전환하고 고대비 모드를 자동 감지하며, 재시작 없이 7개 언어를 즉시 바꿀 수 있습니다.</td>
+<td width="50%" valign="top"><b>🛡️ 초경량·충돌 격리·제로 텔레메트리</b><br>약 65 MB 메모리 사용, 독립 썸네일 샌드박스로 코덱 충돌 차단, 원자적 설정 저장 및 100% 로컬 동작(<a href="../../PRIVACY.md">개인정보 처리방침</a>).</td>
+</tr>
+</table>
 
 ## 🔧 빌드 및 테스트
 

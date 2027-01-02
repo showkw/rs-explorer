@@ -249,9 +249,8 @@ pub(crate) fn extract_hdrop_files_from_data_object(
 
     let vtbl_slots = Interface::vtable(data_obj) as *const _ as *const usize;
     // SAFETY: COM `IDataObject` vtable slot 3 is `GetData` per fixed COM binary specification
-    // (0=QueryInterface, 1=AddRef, 2=Release, 3=GetData).
-    let get_data: GetDataFn =
-        unsafe { std::mem::transmute::<usize, GetDataFn>(*vtbl_slots.add(3)) };
+    // (0=QueryInterface, 1=AddRef, 2=Release, 3=GetData); slot has pointer size & alignment.
+    let get_data: GetDataFn = unsafe { *vtbl_slots.add(3).cast::<GetDataFn>() };
 
     let mut raw_medium = RawStgMedium::default();
     // SAFETY: `data_obj` is a valid COM `IDataObject`, `format` and `raw_medium` are stack-allocated.

@@ -109,3 +109,49 @@ rules:
       category: security
       cwe: "CWE-248: Uncaught Exception"
       confidence: HIGH
+
+  - id: rs-explorer.redteam.shellexecute-bare-system-tool
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Never pass bare Windows system executable literals directly to `ShellExecuteW` /
+      `ShellExecuteExW` / `SHELLEXECUTEINFOW.lpFile` (CWD binary hijack risk). Resolve absolute
+      paths via `resolve_system32_exe` or `resolve_windows_applet_path`.
+    paths:
+      exclude:
+        - crates/rs-explorer-e2e/**
+    pattern-regex: '(?i)(?:ShellExecute(?:Ex)?[AW]\s*\([^;{}]*?|lpFile\s*:\s*[^,\n]*?)w!\(\s*"(?:cmd|powershell|pwsh|rundll32|tar|notepad|control|explorer|regedit|wt|mshta)(?:\.exe)?"\s*\)'
+    metadata:
+      category: security
+      cwe: "CWE-427: Uncontrolled Search Path Element"
+      confidence: HIGH
+
+  - id: rs-explorer.redteam.mem-transmute-forbidden
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Avoid `mem::transmute` in production code; prefer explicit byte conversions (`from_le_bytes`,
+      `cast()`) or reviewed pointer helpers to eliminate UB risk.
+    paths:
+      exclude:
+        - crates/rs-explorer-e2e/**
+    pattern-regex: '\b(?:std::|core::)?mem::transmute\b'
+    metadata:
+      category: security
+      cwe: "CWE-704: Incorrect Type Conversion or Cast"
+      confidence: HIGH
+
+  - id: rs-explorer.redteam.unsafe-forbidden-in-view
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      `rs-explorer-view` is a pure-Rust zero-unsafe state machine crate; `unsafe` blocks and
+      functions are strictly forbidden here.
+    paths:
+      include:
+        - crates/rs-explorer-view/src/**
+    pattern-regex: '\bunsafe\s*(?:\{|fn\b|impl\b|extern\b)'
+    metadata:
+      category: security
+      cwe: "CWE-119: Improper Restriction of Operations within the Bounds of a Memory Buffer"
+      confidence: HIGH

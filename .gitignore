@@ -18,8 +18,10 @@ desktop.ini
 *.profraw
 *.perf
 
-# Local release outputs, CodeGraph index & Git worktrees
+# Local release outputs, Fuzz build/crashes, CodeGraph index & Git worktrees
 /dist/
+/fuzz/target/
+/fuzz/crashes/
 /.codegraph/
 /.worktrees/
 

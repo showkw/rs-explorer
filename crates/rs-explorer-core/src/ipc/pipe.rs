@@ -191,7 +191,7 @@ pub fn try_forward_to_pipe(pipe_name: &str, path: Option<&Path>) -> bool {
 }
 
 #[cfg(not(windows))]
-pub(crate) fn try_forward_to_pipe(_pipe_name: &str, _path: Option<&Path>) -> bool {
+pub fn try_forward_to_pipe(_pipe_name: &str, _path: Option<&Path>) -> bool {
     false
 }
 

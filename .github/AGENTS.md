@@ -6,8 +6,8 @@
 
 | 工作流 | 触发方式 | 职责 |
 | --- | --- | --- |
-| `ci.yml` (`Check`) | `push` (`master`)、`pull_request`、`workflow_dispatch`、`workflow_call` | 变更范围判断（`scope`）、`cargo-deny` + Trojan Source + `Cargo.lock` + 离线红队 SAST 规则审计（`audit`）、`rustfmt` + 600 行/10 文件 + 7 语 JSON + `THIRD-PARTY-NOTICES.txt` 校验（`lint`）、Clippy `-D warnings`（`clippy`）、全量单元测试 + `quick` 构建 + `cargo e2e` + `bench-probe`（`test`） |
-| `security-sast.yml` (`Security SAST`) | `push` (`master`)、`pull_request`、每周定时、`workflow_dispatch` | 离线红队安全不变量门禁（`check-redteam-rules.ps1`）、Semgrep 自定义红队规则集（`.semgrep/rs-explorer-security.yml` + SARIF 上报）与 Windows 平台 CodeQL Rust (`build-mode: none`) 静态安全分析 |
+| `ci.yml` (`Check`) | `push` (`master`)、`pull_request`、`workflow_dispatch`、`workflow_call` | 变更范围判断（`scope`）、`cargo-deny` + Trojan Source + `Cargo.lock` + 离线红队 SAST 与 `unsafe` 热点盘点审计（`audit`）、`rustfmt` + 600 行/10 文件 + 7 语 JSON + `THIRD-PARTY-NOTICES.txt` 校验（`lint`）、Clippy `-D warnings`（`clippy`）、全量单元测试 + `quick` 构建 + `cargo e2e`（含红队对抗样本与 DLL 劫持检测）+ `bench-probe`（`test`） |
+| `security-sast.yml` (`Security SAST`) | `push` (`master`)、`pull_request`、每周定时、`workflow_dispatch` | 四层全自动安全防线：离线红队规则/`unsafe` 零边界门禁/Procmon 分析器自检、Semgrep 自定义规则集（SARIF 上报）、Windows CodeQL Rust (`build-mode: none`)、Miri 纯 Rust UB 验证、Kani 形式化边界证明、Windows 原生 LibAFL 覆盖引导 Fuzz（PR 30s / 定时 300s + 崩溃产物上传） |
 | `package.yml` (`Package`) | `workflow_dispatch`、`workflow_call` | 为 `x64`（`windows-latest`）与/或 `arm64`（`windows-11-arm`）构建无签名便携包（含 `rs-explorer.exe`、`bench-probe.exe`、`LICENSE`、`README.md`、`THIRD-PARTY-NOTICES.txt`、`SHA256SUMS.txt`）并执行冒烟检查与上传制品 |
 | `release.yml` (`Release`) | `push` 标签 `v*` | 校验标签与 `Cargo.toml` 版本及 `origin/master` 祖先关系 -> 调用 `ci.yml` 全检 -> 构建发布包（若已配置签名凭据则接入 `signing.yml`） -> 创建 GitHub Release 并附 `SHA256SUMS.txt` |
 | `signing.yml` (`Code Signing`) | `workflow_call`、`workflow_dispatch` | 在配置 SignPath.io 凭据后对 `rs-explorer.exe` / `bench-probe.exe` 提交 HSM Authenticode 代码签名并验证公开信任链（未配置凭据时显式提示退出，不伪造签名） |

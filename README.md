@@ -47,22 +47,24 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>永不卡死（UI 主线程零阻塞）</b><br>目录枚举（<code>FindFirstFileExW</code> + <code>FIND_FIRST_EX_LARGE_FETCH</code>）、目录监听（<code>ReadDirectoryChangesW</code>）、驱动器容量、系统图标提取、文本预览、配置落盘与 Windows COM/Shell 调用全部在后台线程完成；按标签原子代际号瞬时取消过期加载。</td>
-<td width="50%" valign="top"><b>1:1 还原 Windows 11 与原生痕迹只读继承</b><br>原样只读继承你的 Windows 资源管理器偏好（隐藏文件、受保护系统文件、扩展名显隐、紧凑视图、默认启动位置、自动展开树、导航窗格「显示库」）、全部快速访问固定与常用目录、原生「库 (Libraries)」（<code>*.library-ms</code>）、<code>Links\*.lnk</code> 收藏夹、最近使用的文件、<code>desktop.ini</code> 本地化名称与自定义文件夹图标、零开销 OneDrive 云端同步状态徽标（<code>☁</code>/<code>✓</code>）、每目录独立视图/排序/分组记忆与 Linux (WSL) 发行版，绝不覆盖或清空原生数据。</td>
+<td width="50%" valign="top"><b>⚡ 永不卡死</b><br>目录加载、图标缩略图、预览与 Shell 扩展全后台异步执行，主线程零阻塞；切换目录瞬时取消过期任务，慢盘绝不拖垮窗口。</td>
+<td width="50%" valign="top"><b>🪟 1:1 原生习惯，零迁移成本</b><br>只读继承你的 Windows 偏好设置、快速访问、原生库、收藏夹、OneDrive 同步徽标与 WSL 发行版，不覆盖任何系统原生数据。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>全自绘双层 Windows 11 Fluent 右键菜单与 <code>.lnk</code> 原生直达</b><br>覆盖文件/目录、目录空白、「此电脑」（含映射/断开网络驱动器）与各磁盘右键菜单；一层菜单 0ms 瞬开并自动前置高频第三方扩展，「显示更多选项」在 GPUI 内完整渲染全部 Windows <code>IContextMenu</code> 扩展（BitLocker、7-Zip、Defender、Git、格式化等）与级联子菜单；原生解析文件夹与系统虚拟位置（含「此电脑」）<code>.lnk</code> 快捷方式，直接在应用内丝滑跳转。</td>
-<td width="50%" valign="top"><b>超越 Everything + 融合 Flow Launcher 的四层极速搜索</b><br>内置纯 Rust <b>四层自动级联引擎</b>（无需管理员权限、无需安装第三方软件）：① NTFS <code>$MFT</code> + USN 增量；② 可选 Everything IPC 零提权直连；③ <b>内置扁平内存池 + 3-Gram 倒排索引</b>（单盘 ≤25 万常用项、仅占约 10 MB 磁盘且优先存放非 C 盘固定卷隐藏缓存目录，热搜 <b>&lt; 1 ms</b>，首次冷搜自动建索引并带友好实时提示）；④ 2–4 线程低优先级零分配优先扫描（首条 <b>4 ms</b> 直推）。附带独立可折叠<b>高阶查询面板</b>（<kbd>Ctrl+Shift+F</kbd>/<kbd>Ctrl+K</kbd>）：范围切换（当前目录/当前磁盘/全部磁盘）、一键类型/大小/时间标签、完整 Everything 语法（<code>ext:rs;md</code>、<code>!排除</code>、<code>a|b</code>、<code>size:1mb..50mb</code>、<code>dm:today</code>、<code>path:</code>、<code>regex:</code>）、Flow Launcher 智能模糊首字母排序、结果内联所在路径与 <kbd>Ctrl+Enter</kbd> 直达目录。</td>
+<td width="50%" valign="top"><b>🔍 毫秒级全盘搜索</b><br>无需安装第三方软件或管理员权限，内置轻量索引热搜 &lt; 1 ms；支持 Everything 高阶查询语法、中文拼音首字母与模糊匹配。</td>
+<td width="50%" valign="top"><b>🖱️ 双层 Fluent 右键与原生导航</b><br>一层常用菜单 0ms 瞬开，「显示更多选项」完整呈现 BitLocker、7-Zip、Git 等系统扩展；多标签拖拽分离与 <code>.lnk</code> 应用内直达。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>完整导航、多格式压缩包零解压直浏览、媒体元数据、OLE 拖放与进程隔离</b><br>一体化多标签页（左键拖拽重排 + 拖出分离独立窗口 + 单实例 Named Pipe 唤起 + 可逆零 UAC 文件夹接管）、左侧「展开到当前文件夹」、原生 Windows COM OLE 拖放（支持 <code>Ctrl</code>/<code>Shift</code>/<code>Alt</code> 复制/移动/快捷方式与中文 <code>CF_HDROP</code>）、只读导入 Windows ShellBags 视图记录、双击 <code>.zip</code>/<code>.tar</code>/<code>.7z</code>/<code>.tar.gz</code>/<code>.tar.xz</code>/<code>.tar.zst</code>/<code>.rar</code> 零解压穿透浏览（防 Zip-Slip/Tar-Slip + 顶部「全部解压缩」）、一层右键直出 Win11 现代 <code>IExplorerCommand</code> 扩展、独立 <code>--shellguard</code> 沙箱子进程隔离第三方缩略图解码、右键列头自定义列（创建日期/属性）、全视图拉框多选、<code>SHIL_JUMBO</code> 128px 高清图标 8 视图、20+ 语言代码语法高亮、JPEG EXIF 与 WAV/FLAC/MP3/MP4 媒体元数据、系统高对比度无障碍模式自适应与 <kbd>Space</kbd> Quick Look。</td>
-<td width="50%" valign="top"><b>独立双栏设置/关于页、手动零遥测更新检查与 7 语免重启切换</b><br>窗口控制按钮紧靠左侧一键切换皮肤与浅/深色主题；命令栏并列呈现「选项 ⌄」与独立「设置」（<kbd>Ctrl+,</kbd>）按钮，在全画幅双栏设置与关于页中集中管理 7 语即时切换（336 项完整本地化键）、启动与单实例/ShellBags 导入、非 C 盘索引缓存、100% Windows 11 原生快捷键速查、手动按需 GitHub Releases 更新检查（SemVer 防回退 + 官方链接校验）及脱敏诊断信息复制。</td>
+<td width="50%" valign="top"><b>📦 零解压直览与高速文件传输</b><br>双击直接浏览 <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> 等多格式归档；内置异步复制/移动引擎，支持暂停续传、冲突处理与实时速度曲线。</td>
+<td width="50%" valign="top"><b>👁️ 8 种原生视图与全能预览</b><br>原生多列列表、分组依据、全视图拉框多选与 128px 高清图标；内置图片/EXIF、音视频信息、20+ 语言代码高亮、Markdown 与 <kbd>Space</kbd> 快速预览。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>内置高速异步文件传输引擎与原生肌肉记忆</b><br>独立后台线程异步复制/移动引擎（同卷原子秒移、原生 Win32 <code>CopyFileExW</code> 临时文件原子落盘完整保留 NTFS ADS 与属性/时间戳、显式迭代栈免疫深层目录溢出、源/目标 <code>FileIdentity</code> 防覆盖校验、右下角非阻塞进度浮窗与实时 MB/s 速度曲线、协同暂停/继续、取消零残留、替换/跳过/保留两者交互式冲突解决）、系统剪贴板 <code>CF_HDROP</code> 互通、真实回收站与永久删除、5 项原生 + 动态 <code>ShellNew</code>「新建」菜单且新建立即原地重命名、<kbd>F2</kbd> 主文件名智能选中与 <kbd>Tab</kbd> 连续重命名、确认制本地撤销/重做（<kbd>Ctrl+Z</kbd>/<kbd>Ctrl+Y</kbd>）。</td>
-<td width="50%" valign="top"><b>克制、抗崩与隐私优先</b><br>不劫持任务栏、不篡改文件关联；配置经 <code>.tmp</code> + <code>sync_all</code> + <code>.bak</code> 原子写入防蓝屏丢失；Release 保留 <code>panic = "unwind"</code> 单任务异常不拖垮主窗；零遥测、零追踪（<a href="PRIVACY.md">隐私政策</a>）。</td>
+<td width="50%" valign="top"><b>🎨 自由换肤、独立设置与 7 语支持</b><br>标题栏一键切换浅/深色主题与自定义 JSON 皮肤，自动适配系统高对比度；全画幅设置页支持 7 种语言免重启切换与 100% Win11 快捷键。</td>
+<td width="50%" valign="top"><b>🛡️ 轻盈抗崩、安全零遥测</b><br>约 65 MB 低内存常驻，独立沙箱隔离第三方缩略图防崩溃；原子写配置防断电丢失，纯本地运行、零遥测零追踪（<a href="PRIVACY.md">隐私政策</a>）。</td>
 </tr>
 </table>
+
+> 想了解四层搜索、异步传输、多格式归档与纵深安全防线的完整技术细节，请参阅 [架构设计](ARCHITECTURE.md) 与 [功能清单](ROADMAP.md)。
 
 ## 📦 下载
 

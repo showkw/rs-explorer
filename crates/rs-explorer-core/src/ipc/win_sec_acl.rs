@@ -6,11 +6,9 @@ use std::path::Path;
 #[cfg(windows)]
 use std::ffi::c_void;
 
+use super::win_sec::is_reparse_point_path;
 #[cfg(windows)]
-use super::win_sec::{
-    LocalMemGuard, current_token_owner_sid_bytes, current_token_sid_and_session,
-    is_reparse_point_path,
-};
+use super::win_sec::{LocalMemGuard, current_token_owner_sid_bytes, current_token_sid_and_session};
 
 #[cfg(windows)]
 #[link(name = "advapi32")]
