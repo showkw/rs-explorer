@@ -5,6 +5,7 @@ mod menu_bitmap;
 pub mod native_menu;
 pub mod ops;
 pub mod shell_ext;
+pub mod shellguard;
 pub mod worker;
 mod worker_guard;
 
@@ -17,6 +18,9 @@ pub use icon::{
 pub use native_menu::NativeMenuItem;
 pub use ops::ClipboardMode;
 pub use shell_ext::{CreateShellNewArgs, apply_embedded_window_icon};
+pub use shellguard::{
+    SHELLGUARD_ARG, ShellGuardClient, ShellGuardRequest, ShellGuardResponse, run_shellguard_worker,
+};
 pub use worker::{
     RenameOrigin, ShellEvent, ShellRequest, ShellWorker, wait_for_in_flight_mutations,
 };
