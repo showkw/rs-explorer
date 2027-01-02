@@ -317,5 +317,22 @@
   "msg_undone_move": "이동을 취소했습니다",
   "msg_undone_copy": "복사를 취소했습니다(사본을 휴지통으로 이동)",
   "msg_redone_move": "이동을 다시 실행했습니다",
-  "msg_redone_copy": "복사를 다시 실행했습니다"
+  "msg_redone_copy": "복사를 다시 실행했습니다",
+  "dnd_drop_copy": "놓아서 이 폴더에 복사",
+  "dnd_drop_move": "놓아서 이 폴더로 이동",
+  "dnd_drop_link": "놓아서 여기에 바로 가기 만들기",
+  "set_import_shellbags": "Windows 폴더 보기 기록 가져오기 (ShellBags)",
+  "set_import_shellbags_desc": "기존 설정을 덮어쓰지 않고 파일 탐색기의 폴더별 보기 모드를 읽기 전용으로 가져옵니다",
+  "msg_shellbags_imported": "Windows 폴더 보기 기록을 가져왔습니다",
+  "media_duration": "길이",
+  "media_bitrate": "비트 전송률",
+  "media_title": "제목",
+  "media_artist": "음악가",
+  "media_album": "앨범",
+  "upd_checking": "업데이트 확인 중...",
+  "upd_up_to_date": "최신 버전입니다",
+  "upd_available": "새 버전 사용 가능",
+  "upd_no_releases": "아직 공식 릴리스가 없습니다",
+  "upd_failed": "업데이트 확인 실패",
+  "upd_open_release": "다운로드"
 }

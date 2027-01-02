@@ -8,8 +8,9 @@ use gpui::{
 use rs_explorer_core::config::RightPaneMode;
 use rs_explorer_core::entry::{FileEntry, format_size, format_timestamp};
 use rs_explorer_core::i18n::current_strings;
-use rs_explorer_core::preview::{CodeSpan, ExifMetadata};
+use rs_explorer_core::preview::{CodeSpan, ExifMetadata, MediaMetadata};
 
+use crate::actions::integrations::render_media_metadata_fields;
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
 use crate::views::md_preview::{render_highlighted_code_preview, render_markdown_preview};
@@ -23,6 +24,8 @@ pub struct PreviewState {
     pub source_dimensions: Option<(u32, u32)>,
     /// Camera & capture EXIF metadata parsed safely from JPEG APP1 headers.
     pub exif: Option<ExifMetadata>,
+    /// Pure-Rust bounded audio/video/image media metadata (duration, bitrate, ID3/MP4 tags).
+    pub media_meta: Option<MediaMetadata>,
     /// `None` = fit to pane width/height; `Some(z)` = explicit zoom multiplier (`0.25..=3.0`).
     pub image_zoom: Option<f32>,
     pub text_snippet: Option<String>,
@@ -455,6 +458,12 @@ pub fn render_side_pane(
                     e.child(detail_field(s.exif_focal, v, theme))
                 })
             },
+        )
+        .when_some(
+            preview_matches
+                .then(|| preview.media_meta.clone())
+                .flatten(),
+            |el, meta| el.children(render_media_metadata_fields(&meta, theme)),
         )
         .child(detail_field(s.col_size, size_text, theme))
         .child(detail_field(s.col_modified, modified_text, theme))

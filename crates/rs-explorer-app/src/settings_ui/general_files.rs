@@ -244,6 +244,22 @@ pub(super) fn render_files_cards(
         ));
     }
 
+    if matches_filter(query, s.set_import_shellbags, s.set_import_shellbags_desc) {
+        cards.push(setting_card(
+            fluent_icons::FOLDER_OPEN,
+            s.set_import_shellbags,
+            s.set_import_shellbags_desc,
+            action_btn(
+                "set-import-shellbags-btn",
+                s.set_import_shellbags,
+                false,
+                theme,
+                cx.listener(|this, _, _, cx| this.import_windows_shellbags_async(cx)),
+            ),
+            theme,
+        ));
+    }
+
     if matches_filter(query, s.cmd_win_folder_options, s.set_sync_windows) {
         cards.push(setting_card(
             fluent_icons::SETTINGS,

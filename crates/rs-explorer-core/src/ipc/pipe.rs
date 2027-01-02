@@ -5,6 +5,11 @@ use std::thread;
 
 use crossbeam_channel::{Receiver, unbounded};
 
+use super::win_sec::current_token_sid_and_session;
+#[cfg(windows)]
+use super::win_sec::{
+    PrivateSecurityDescriptor, WinHandle, verify_pipe_client_peer, verify_pipe_server_peer,
+};
 use super::{
     IPC_ACK_FRAME, IpcCommand, MAX_IPC_FRAME_BYTES, decode_ipc_message, encode_ipc_message,
 };
@@ -27,100 +32,6 @@ pub fn default_pipe_name() -> String {
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
     format!(r"\\.\pipe\rs-explorer-v1-{hash:016x}")
-}
-
-#[cfg(windows)]
-struct WinHandle(windows::Win32::Foundation::HANDLE);
-
-#[cfg(windows)]
-impl Drop for WinHandle {
-    fn drop(&mut self) {
-        if !self.0.is_invalid() {
-            // SAFETY: Closes owned Win32 kernel handle on scope exit.
-            let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
-        }
-    }
-}
-
-#[cfg(windows)]
-fn current_token_sid_and_session() -> (Vec<u8>, u32) {
-    use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::Security::TOKEN_QUERY;
-    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-
-    let mut token = HANDLE::default();
-    // SAFETY: Opens current process token read-only for `TokenUser` SID & `TokenSessionId`.
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.is_err() {
-        return (Vec::new(), 0);
-    }
-    let guard = WinHandle(token);
-    let sid = query_token_sid_bytes(guard.0);
-    let session_id = query_token_session_id(guard.0).unwrap_or(0);
-    (sid, session_id)
-}
-
-#[cfg(windows)]
-fn query_token_session_id(token: windows::Win32::Foundation::HANDLE) -> Option<u32> {
-    use windows::Win32::Security::{GetTokenInformation, TokenSessionId};
-
-    let mut session_id = 0u32;
-    let mut returned = 0u32;
-    // SAFETY: Reads exact `DWORD` Terminal Services session ID from the security token.
-    unsafe {
-        GetTokenInformation(
-            token,
-            TokenSessionId,
-            Some((&mut session_id as *mut u32).cast()),
-            std::mem::size_of::<u32>() as u32,
-            &mut returned,
-        )
-    }
-    .ok()
-    .map(|()| session_id)
-}
-
-#[cfg(windows)]
-fn query_token_sid_bytes(token: windows::Win32::Foundation::HANDLE) -> Vec<u8> {
-    use windows::Win32::Security::{GetLengthSid, GetTokenInformation, TOKEN_USER, TokenUser};
-
-    let mut needed = 0u32;
-    // SAFETY: First call queries required buffer size for `TOKEN_USER`.
-    let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &mut needed) };
-    if needed < std::mem::size_of::<TOKEN_USER>() as u32 || needed > 4096 {
-        return Vec::new();
-    }
-    let mut buf = vec![0u8; needed as usize];
-    // SAFETY: `buf` is sized to `needed` bytes for `GetTokenInformation`.
-    if unsafe {
-        GetTokenInformation(
-            token,
-            TokenUser,
-            Some(buf.as_mut_ptr().cast()),
-            needed,
-            &mut needed,
-        )
-    }
-    .is_err()
-    {
-        return Vec::new();
-    }
-    // SAFETY: Buffer starts with a valid `TOKEN_USER` written by `GetTokenInformation`.
-    let user = unsafe { &*(buf.as_ptr().cast::<TOKEN_USER>()) };
-    if user.User.Sid.is_invalid() {
-        return Vec::new();
-    }
-    // SAFETY: `user.User.Sid` is valid for the lifetime of `buf`.
-    let sid_len = unsafe { GetLengthSid(user.User.Sid) } as usize;
-    if sid_len == 0 || sid_len > 256 {
-        return Vec::new();
-    }
-    // SAFETY: Copies raw SID bytes strictly within `sid_len`.
-    unsafe { std::slice::from_raw_parts(user.User.Sid.0.cast::<u8>(), sid_len) }.to_vec()
-}
-
-#[cfg(not(windows))]
-fn current_token_sid_and_session() -> (Vec<u8>, u32) {
-    (Vec::new(), 0)
 }
 
 #[cfg(windows)]
@@ -183,11 +94,12 @@ pub fn try_forward_to_running_instance(path: Option<&Path>) -> bool {
 }
 
 #[cfg(windows)]
-pub(crate) fn try_forward_to_pipe(pipe_name: &str, path: Option<&Path>) -> bool {
+pub fn try_forward_to_pipe(pipe_name: &str, path: Option<&Path>) -> bool {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_NONE,
-        OPEN_EXISTING, ReadFile, WriteFile,
+        CreateFileW, FILE_FLAG_OVERLAPPED, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ,
+        FILE_GENERIC_WRITE, FILE_SHARE_NONE, OPEN_EXISTING, ReadFile, SECURITY_ANONYMOUS,
+        SECURITY_SQOS_PRESENT, WriteFile,
     };
     use windows::Win32::System::IO::OVERLAPPED;
     use windows::Win32::System::Pipes::WaitNamedPipeW;
@@ -197,14 +109,23 @@ pub(crate) fn try_forward_to_pipe(pipe_name: &str, path: Option<&Path>) -> bool 
     let Some(payload) = encode_ipc_message(path) else {
         return false;
     };
+    let (my_sid, my_session) = current_token_sid_and_session();
+    if my_sid.is_empty() {
+        return false;
+    }
     let wide: Vec<u16> = std::ffi::OsStr::new(pipe_name)
         .encode_wide()
         .chain(Some(0))
         .collect();
 
+    // `SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS` prevents any rogue pipe server from
+    // impersonating this client's security token even if it holds `SeImpersonatePrivilege`.
+    let client_flags = FILE_FLAGS_AND_ATTRIBUTES(
+        FILE_FLAG_OVERLAPPED.0 | SECURITY_SQOS_PRESENT.0 | SECURITY_ANONYMOUS.0,
+    );
     let mut opened = None;
     for _ in 0..3 {
-        // SAFETY: Opens existing local Named Pipe with overlapped I/O for bounded timeouts.
+        // SAFETY: Opens existing local Named Pipe with anonymous SQOS & overlapped I/O.
         match unsafe {
             CreateFileW(
                 PCWSTR(wide.as_ptr()),
@@ -212,7 +133,7 @@ pub(crate) fn try_forward_to_pipe(pipe_name: &str, path: Option<&Path>) -> bool 
                 FILE_SHARE_NONE,
                 None,
                 OPEN_EXISTING,
-                FILE_FLAG_OVERLAPPED,
+                client_flags,
                 None,
             )
         } {
@@ -231,6 +152,10 @@ pub(crate) fn try_forward_to_pipe(pipe_name: &str, path: Option<&Path>) -> bool 
     let Some(pipe) = opened else {
         return false;
     };
+    // Fail-Closed server verification BEFORE sending path or trusting `OK\n` (blocks Pipe Squatting).
+    if !verify_pipe_server_peer(pipe.0, &my_sid, my_session) {
+        return false;
+    }
     // SAFETY: Creates manual-reset Win32 event for bounded overlapped client I/O.
     let Ok(ev_raw) = (unsafe { CreateEventW(None, true, false, PCWSTR::null()) }) else {
         return false;
@@ -336,11 +261,16 @@ fn start_windows_pipe_server(pipe_name: &str) -> Option<IpcServer> {
     use windows::Win32::System::Threading::{CreateEventW, GetCurrentProcess};
     use windows::core::PCWSTR;
 
+    let (my_sid, my_session) = current_token_sid_and_session();
+    if my_sid.is_empty() {
+        return None;
+    }
+    let private_sd = PrivateSecurityDescriptor::for_current_user_pipe()?;
     let wide: Vec<u16> = std::ffi::OsStr::new(pipe_name)
         .encode_wide()
         .chain(Some(0))
         .collect();
-    // SAFETY: Local-only exclusive first-instance pipe with overlapped I/O & 32 KiB buffer.
+    // SAFETY: Local-only exclusive first-instance pipe with private user-only DACL & overlapped I/O.
     let pipe_raw = unsafe {
         CreateNamedPipeW(
             PCWSTR(wide.as_ptr()),
@@ -350,7 +280,7 @@ fn start_windows_pipe_server(pipe_name: &str) -> Option<IpcServer> {
             256,
             MAX_IPC_FRAME_BYTES as u32,
             SERVER_FRAME_TIMEOUT_MS,
-            None,
+            Some(private_sd.as_security_attributes()),
         )
     };
     if pipe_raw.is_invalid() {
@@ -376,7 +306,6 @@ fn start_windows_pipe_server(pipe_name: &str) -> Option<IpcServer> {
     .ok()?;
     let owner_guard = WinHandle(stop_ev_owner);
 
-    let (my_sid, my_session) = current_token_sid_and_session();
     let (tx, rx) = unbounded();
     let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = Arc::clone(&stop);
@@ -403,42 +332,6 @@ fn start_windows_pipe_server(pipe_name: &str) -> Option<IpcServer> {
         stop,
         stop_event,
     })
-}
-
-#[cfg(windows)]
-fn verify_pipe_client_peer(
-    pipe: windows::Win32::Foundation::HANDLE,
-    my_sid: &[u8],
-    my_session: u32,
-) -> bool {
-    use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::Security::TOKEN_QUERY;
-    use windows::Win32::System::Pipes::GetNamedPipeClientProcessId;
-    use windows::Win32::System::Threading::{
-        OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-
-    let mut client_pid = 0u32;
-    // SAFETY: Queries client PID connected to our local Named Pipe.
-    if unsafe { GetNamedPipeClientProcessId(pipe, &mut client_pid) }.is_err() || client_pid == 0 {
-        return false;
-    }
-    // SAFETY: Opens client process solely for limited token SID & session verification.
-    let Ok(proc_raw) =
-        (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, client_pid) })
-    else {
-        return false;
-    };
-    let proc_guard = WinHandle(proc_raw);
-    let mut tok = HANDLE::default();
-    // SAFETY: Opens client token read-only to confirm identical user SID and login session ID.
-    if unsafe { OpenProcessToken(proc_guard.0, TOKEN_QUERY, &mut tok) }.is_err() {
-        return false;
-    }
-    let tok_guard = WinHandle(tok);
-    let peer_sid = query_token_sid_bytes(tok_guard.0);
-    let peer_session = query_token_session_id(tok_guard.0);
-    peer_session == Some(my_session) && (my_sid.is_empty() || peer_sid == my_sid)
 }
 
 #[cfg(windows)]

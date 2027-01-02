@@ -14,8 +14,8 @@ mod worker_guard;
 use thiserror::Error;
 
 pub use explorer_cmd::{
-    ModernExplorerVerb, discover_modern_explorer_verbs, invoke_modern_explorer_command,
-    is_valid_braced_guid,
+    ModernExplorerVerb, ModernVerbScope, discover_modern_explorer_verbs,
+    invoke_modern_explorer_command, is_valid_braced_guid,
 };
 pub use icon::{
     IconKey, IconPixels, IconReady, IconWorker, extract_drive_icon, extract_entry_icon,
@@ -23,9 +23,13 @@ pub use icon::{
 };
 pub use native_menu::NativeMenuItem;
 pub use ole_dnd::{
-    OleDropEffect, OleDropEvent, OleDropTargetGuard, compute_drop_effect, start_ole_drag_files,
+    OleDropEffect, OleDropEvent, OleDropTargetGuard, complete_async_ole_drop, compute_drop_effect,
+    start_ole_drag_files,
 };
-pub use ops::ClipboardMode;
+pub use ops::{
+    ClipboardMode, TerminalLaunchPlan, build_terminal_launch_plan, resolve_system32_exe,
+    resolve_windows_applet_path,
+};
 pub use shell_ext::{CreateShellNewArgs, apply_embedded_window_icon};
 pub use shellguard::{
     SHELLGUARD_ARG, ShellGuardClient, ShellGuardRequest, ShellGuardResponse, run_shellguard_worker,

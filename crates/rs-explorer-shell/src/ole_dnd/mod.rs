@@ -1,7 +1,11 @@
 pub mod data_object;
+mod drag_source;
 pub mod hdrop;
 #[cfg(test)]
 mod tests;
+
+pub use drag_source::start_ole_drag_files;
+pub use hdrop::complete_async_ole_drop;
 
 use crossbeam_channel::Sender;
 use std::path::{Path, PathBuf};
@@ -10,7 +14,10 @@ use std::sync::{Arc, Mutex};
 use crate::ShellError;
 
 #[cfg(windows)]
-pub use hdrop::{build_hdrop_hglobal, extract_hdrop_files_from_hglobal};
+pub use hdrop::{
+    MAX_HDROP_FILES, build_hdrop_hglobal, extract_hdrop_files_checked,
+    extract_hdrop_files_from_hglobal,
+};
 
 /// Win32 modifier key bitmask constants shared across platform-neutral pure helpers and tests.
 pub const KEY_SHIFT: u32 = 0x0004;
@@ -86,10 +93,13 @@ pub enum OleDropEvent {
     DragLeave,
     Drop {
         files: Vec<PathBuf>,
+        target_dir: PathBuf,
         effect: OleDropEffect,
         x: i32,
         y: i32,
+        async_op_id: Option<u64>,
     },
+    DropError(String),
 }
 
 /// Compute the effective Windows Explorer OLE drop action from keyboard modifiers (`grfKeyState`),
@@ -214,11 +224,11 @@ fn unc_share_key(after_slashes: &str) -> Option<String> {
 }
 
 #[cfg(windows)]
-struct OleInitGuard(bool);
+pub(crate) struct OleInitGuard(bool);
 
 #[cfg(windows)]
 impl OleInitGuard {
-    fn init() -> Result<Self, ShellError> {
+    pub(crate) fn init() -> Result<Self, ShellError> {
         use windows::Win32::System::Ole::OleInitialize;
         // SAFETY: Initializes OLE on this STA thread; both `S_OK` and `S_FALSE` return `Ok(())`
         // and require a matching `OleUninitialize` call on drop.
@@ -242,11 +252,8 @@ impl Drop for OleInitGuard {
 #[derive(Default)]
 pub(crate) struct ActiveDragState {
     has_files: bool,
-    first_file: Option<PathBuf>,
 }
 
-/// Real Windows COM `IDropTarget` implementation forwarding `CF_HDROP` events over a non-blocking
-/// channel without performing any disk I/O or UI work inside OLE callbacks.
 #[cfg(windows)]
 #[windows::core::implement(windows::Win32::System::Ole::IDropTarget)]
 pub(crate) struct ExplorerDropTarget {
@@ -257,14 +264,11 @@ pub(crate) struct ExplorerDropTarget {
 
 #[cfg(windows)]
 impl ExplorerDropTarget {
-    fn compute_same_volume(&self, sample_file: Option<&Path>) -> bool {
-        let Some(src) = sample_file else {
-            return false;
-        };
-        let guard = self.target_dir.lock().unwrap_or_else(|e| e.into_inner());
-        guard
-            .as_deref()
-            .is_some_and(|dst| same_volume_lexical(src, dst))
+    fn snapshot_target_dir(&self) -> Option<PathBuf> {
+        self.target_dir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 
@@ -278,40 +282,27 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for ExplorerDropTarget_Impl {
         pdweffect: *mut windows::Win32::System::Ole::DROPEFFECT,
     ) -> windows::core::Result<()> {
         use windows::Win32::Foundation::E_INVALIDARG;
-        use windows::Win32::System::Ole::DROPEFFECT_NONE;
-
         if pdweffect.is_null() {
             return Err(E_INVALIDARG.into());
         }
         // SAFETY: `pdweffect` is non-null per OLE `IDropTarget::DragEnter` contract.
         let allowed = unsafe { (*pdweffect).0 };
+        // Non-rendering `QueryGetData(CF_HDROP)` only: never invoke external `GetData` during hover.
+        let has_files = pdataobj.as_ref().is_some_and(hdrop::data_object_has_hdrop);
+        self.drag_state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .has_files = has_files;
 
-        let files = pdataobj
-            .as_ref()
-            .map(hdrop::extract_hdrop_files_from_data_object)
-            .unwrap_or_default();
-
-        if files.is_empty() {
-            let mut state = self.drag_state.lock().unwrap_or_else(|e| e.into_inner());
-            state.has_files = false;
-            state.first_file = None;
-            // SAFETY: `pdweffect` was verified non-null above.
-            unsafe { *pdweffect = DROPEFFECT_NONE };
-            return Ok(());
-        }
-
-        let same_vol = self.compute_same_volume(files.first().map(PathBuf::as_path));
-        let effect = compute_drop_effect(grfkeystate.0, allowed, same_vol);
-        {
-            let mut state = self.drag_state.lock().unwrap_or_else(|e| e.into_inner());
-            state.has_files = true;
-            state.first_file = files.first().cloned();
-        }
+        let effect = if has_files && self.snapshot_target_dir().is_some() {
+            compute_drop_effect(grfkeystate.0, allowed, false)
+        } else {
+            OleDropEffect::None
+        };
         // SAFETY: `pdweffect` was verified non-null above.
         unsafe { *pdweffect = effect.to_win32() };
-
         let _ = self.tx.try_send(OleDropEvent::DragEnter {
-            files,
+            files: Vec::new(),
             effect,
             x: pt.x,
             y: pt.y,
@@ -326,29 +317,23 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for ExplorerDropTarget_Impl {
         pdweffect: *mut windows::Win32::System::Ole::DROPEFFECT,
     ) -> windows::core::Result<()> {
         use windows::Win32::Foundation::E_INVALIDARG;
-        use windows::Win32::System::Ole::DROPEFFECT_NONE;
-
         if pdweffect.is_null() {
             return Err(E_INVALIDARG.into());
         }
         // SAFETY: `pdweffect` is non-null per OLE `IDropTarget::DragOver` contract.
         let allowed = unsafe { (*pdweffect).0 };
-
-        let (has_files, first_file) = {
-            let state = self.drag_state.lock().unwrap_or_else(|e| e.into_inner());
-            (state.has_files, state.first_file.clone())
+        let has_files = self
+            .drag_state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .has_files;
+        let effect = if has_files && self.snapshot_target_dir().is_some() {
+            compute_drop_effect(grfkeystate.0, allowed, false)
+        } else {
+            OleDropEffect::None
         };
-        if !has_files {
-            // SAFETY: `pdweffect` was verified non-null above.
-            unsafe { *pdweffect = DROPEFFECT_NONE };
-            return Ok(());
-        }
-
-        let same_vol = self.compute_same_volume(first_file.as_deref());
-        let effect = compute_drop_effect(grfkeystate.0, allowed, same_vol);
         // SAFETY: `pdweffect` was verified non-null above.
         unsafe { *pdweffect = effect.to_win32() };
-
         let _ = self.tx.try_send(OleDropEvent::DragOver {
             effect,
             x: pt.x,
@@ -358,11 +343,10 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for ExplorerDropTarget_Impl {
     }
 
     fn DragLeave(&self) -> windows::core::Result<()> {
-        {
-            let mut state = self.drag_state.lock().unwrap_or_else(|e| e.into_inner());
-            state.has_files = false;
-            state.first_file = None;
-        }
+        self.drag_state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .has_files = false;
         let _ = self.tx.try_send(OleDropEvent::DragLeave);
         Ok(())
     }
@@ -376,40 +360,99 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for ExplorerDropTarget_Impl {
     ) -> windows::core::Result<()> {
         use windows::Win32::Foundation::E_INVALIDARG;
         use windows::Win32::System::Ole::DROPEFFECT_NONE;
-
         if pdweffect.is_null() {
             return Err(E_INVALIDARG.into());
         }
         // SAFETY: `pdweffect` is non-null per OLE `IDropTarget::Drop` contract.
         let allowed = unsafe { (*pdweffect).0 };
+        self.drag_state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .has_files = false;
 
-        {
-            let mut state = self.drag_state.lock().unwrap_or_else(|e| e.into_inner());
-            state.has_files = false;
-            state.first_file = None;
+        let Some(target_dir) = self.snapshot_target_dir() else {
+            // SAFETY: `pdweffect` was verified non-null above.
+            unsafe { *pdweffect = DROPEFFECT_NONE };
+            let _ = self.tx.try_send(OleDropEvent::DragLeave);
+            return Ok(());
+        };
+        // Compute effect identically to `DragEnter`/`DragOver` (`same_volume = false`: Copy by
+        // default, Shift=Move, Alt/Ctrl+Shift=Link) so the executed action NEVER contradicts the
+        // hover cursor/banner shown to the user.
+        let effect = compute_drop_effect(grfkeystate.0, allowed, false);
+        if effect == OleDropEffect::None {
+            // SAFETY: `pdweffect` was verified non-null above.
+            unsafe { *pdweffect = DROPEFFECT_NONE };
+            let _ = self.tx.try_send(OleDropEvent::DragLeave);
+            return Ok(());
         }
 
-        let files = pdataobj
+        let Some(obj) = pdataobj
             .as_ref()
-            .map(hdrop::extract_hdrop_files_from_data_object)
-            .unwrap_or_default();
-        if files.is_empty() {
+            .filter(|o| hdrop::data_object_has_hdrop(o))
+        else {
             // SAFETY: `pdweffect` was verified non-null above.
+            unsafe { *pdweffect = DROPEFFECT_NONE };
+            let _ = self.tx.try_send(OleDropEvent::DragLeave);
+            return Ok(());
+        };
+
+        // For sources supporting Microsoft's `IDataObjectAsyncCapability` (Explorer, 7-Zip, cloud
+        // providers), marshal `IDataObject` off the window STA thread so delayed rendering never
+        // blocks GPUI. Non-async legacy sources must be read synchronously before `Drop` returns.
+        if hdrop::try_start_async_hdrop_drop(
+            obj,
+            target_dir.clone(),
+            effect,
+            pt.x,
+            pt.y,
+            self.tx.clone(),
+        ) {
+            // SAFETY: `pdweffect` was verified non-null above; `DROPEFFECT_NONE` prevents premature deletion.
             unsafe { *pdweffect = DROPEFFECT_NONE };
             return Ok(());
         }
 
-        let same_vol = self.compute_same_volume(files.first().map(PathBuf::as_path));
-        let effect = compute_drop_effect(grfkeystate.0, allowed, same_vol);
-        // SAFETY: `pdweffect` was verified non-null above.
-        unsafe { *pdweffect = effect.to_win32() };
+        let files = match hdrop::extract_hdrop_files_from_data_object(obj) {
+            Ok(list) if !list.is_empty() => list,
+            Ok(_) => {
+                // SAFETY: `pdweffect` was verified non-null above.
+                unsafe { *pdweffect = DROPEFFECT_NONE };
+                let _ = self.tx.try_send(OleDropEvent::DragLeave);
+                return Ok(());
+            }
+            Err(err) => {
+                // SAFETY: `pdweffect` was verified non-null above.
+                unsafe { *pdweffect = DROPEFFECT_NONE };
+                let _ = self.tx.try_send(OleDropEvent::DropError(err.to_string()));
+                return Ok(());
+            }
+        };
 
-        let _ = self.tx.try_send(OleDropEvent::Drop {
-            files,
-            effect,
-            x: pt.x,
-            y: pt.y,
-        });
+        if self
+            .tx
+            .try_send(OleDropEvent::Drop {
+                files,
+                target_dir,
+                effect,
+                x: pt.x,
+                y: pt.y,
+                async_op_id: None,
+            })
+            .is_err()
+        {
+            // SAFETY: `pdweffect` was verified non-null above.
+            unsafe { *pdweffect = DROPEFFECT_NONE };
+            return Ok(());
+        }
+        // Microsoft Optimized Move protocol: `TransferManager` moves the files asynchronously
+        // itself, so NEVER report `DROPEFFECT_MOVE` back to the OLE source.
+        let reported = match effect {
+            OleDropEffect::Move => DROPEFFECT_NONE,
+            other => other.to_win32(),
+        };
+        // SAFETY: `pdweffect` was verified non-null above.
+        unsafe { *pdweffect = reported };
         Ok(())
     }
 }
@@ -440,8 +483,8 @@ impl OleDropTargetGuard {
         tx: Sender<OleDropEvent>,
     ) -> Result<Self, ShellError> {
         use std::ffi::c_void;
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::System::Ole::{IDropTarget, RegisterDragDrop};
+        use windows::Win32::Foundation::{DRAGDROP_E_ALREADYREGISTERED, HWND};
+        use windows::Win32::System::Ole::{IDropTarget, RegisterDragDrop, RevokeDragDrop};
 
         if hwnd_raw == 0 {
             return Err(ShellError::Validation(
@@ -459,10 +502,18 @@ impl OleDropTargetGuard {
         .into();
 
         let hwnd = HWND(hwnd_raw as *mut c_void);
-        // SAFETY: `hwnd` is a non-null window handle on this OLE-initialized STA thread and
-        // `target` is a valid COM `IDropTarget` retained by Windows until `RevokeDragDrop`.
-        unsafe { RegisterDragDrop(hwnd, &target) }
-            .map_err(|e| ShellError::Windows(format!("注册 OLE 拖放目标失败: {e}")))?;
+        // SAFETY: `hwnd` is a valid window on this STA thread; replace GPUI's generic handler if already bound.
+        let reg = unsafe { RegisterDragDrop(hwnd, &target) };
+        let reg = match reg {
+            Err(e) if e.code() == DRAGDROP_E_ALREADYREGISTERED => {
+                // SAFETY: Revokes prior generic handler before attaching Explorer's `IDropTarget`.
+                let _ = unsafe { RevokeDragDrop(hwnd) };
+                // SAFETY: `hwnd` and `target` remain valid on this OLE STA thread.
+                unsafe { RegisterDragDrop(hwnd, &target) }
+            }
+            other => other,
+        };
+        reg.map_err(|e| ShellError::Windows(format!("注册 OLE 拖放目标失败: {e}")))?;
 
         Ok(Self {
             hwnd: hwnd_raw,
@@ -511,79 +562,4 @@ impl Drop for OleDropTargetGuard {
             self.registered = false;
         }
     }
-}
-
-/// COM `IDropSource` used by outgoing `DoDragDrop` file drags.
-#[cfg(windows)]
-#[windows::core::implement(windows::Win32::System::Ole::IDropSource)]
-struct FileDropSource;
-
-#[cfg(windows)]
-impl windows::Win32::System::Ole::IDropSource_Impl for FileDropSource_Impl {
-    fn QueryContinueDrag(
-        &self,
-        fescapepressed: windows::core::BOOL,
-        grfkeystate: windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS,
-    ) -> windows::core::HRESULT {
-        use windows::Win32::Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, S_OK};
-        use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON};
-
-        let both_buttons = MK_LBUTTON.0 | MK_RBUTTON.0;
-        if fescapepressed.as_bool() || (grfkeystate.0 & both_buttons) == both_buttons {
-            return DRAGDROP_S_CANCEL;
-        }
-        if (grfkeystate.0 & both_buttons) == 0 {
-            return DRAGDROP_S_DROP;
-        }
-        S_OK
-    }
-
-    fn GiveFeedback(
-        &self,
-        _dweffect: windows::Win32::System::Ole::DROPEFFECT,
-    ) -> windows::core::HRESULT {
-        windows::Win32::Foundation::DRAGDROP_S_USEDEFAULTCURSORS
-    }
-}
-
-/// Start a native Windows OLE outgoing file drag (`DoDragDrop`) with `CF_HDROP` (`TYMED_HGLOBAL`)
-/// on the current STA thread, returning the final accepted drop effect.
-#[cfg(windows)]
-pub fn start_ole_drag_files(paths: Vec<PathBuf>) -> Result<OleDropEffect, ShellError> {
-    use windows::Win32::Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP};
-    use windows::Win32::System::Ole::{
-        DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE, DoDragDrop,
-        IDropSource,
-    };
-
-    if paths.is_empty() {
-        return Ok(OleDropEffect::None);
-    }
-
-    let _ole_guard = OleInitGuard::init()?;
-    let data_obj = data_object::create_file_drop_data_object(paths);
-    let drop_source: IDropSource = FileDropSource.into();
-    let allowed = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
-    let mut final_effect = DROPEFFECT_NONE;
-
-    // SAFETY: OLE is initialized on this STA thread; `data_obj` and `drop_source` are valid COM
-    // interfaces, and `final_effect` is valid stack storage.
-    let hr = unsafe { DoDragDrop(&data_obj, &drop_source, allowed, &mut final_effect) };
-    if hr == DRAGDROP_S_DROP {
-        Ok(OleDropEffect::from_win32(final_effect))
-    } else if hr == DRAGDROP_S_CANCEL {
-        Ok(OleDropEffect::None)
-    } else if hr.is_err() {
-        Err(ShellError::Windows(format!(
-            "启动 OLE 拖出操作失败 (HRESULT=0x{:08X})",
-            hr.0 as u32
-        )))
-    } else {
-        Ok(OleDropEffect::from_win32(DROPEFFECT(final_effect.0)))
-    }
-}
-
-#[cfg(not(windows))]
-pub fn start_ole_drag_files(_paths: Vec<PathBuf>) -> Result<OleDropEffect, ShellError> {
-    Ok(OleDropEffect::None)
 }

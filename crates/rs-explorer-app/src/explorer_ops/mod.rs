@@ -4,7 +4,7 @@ pub(crate) mod folder_prefs;
 mod input_ops;
 pub mod marquee_ops;
 mod menu_ops;
-mod preview_ops;
+pub(crate) mod preview_ops;
 pub mod undo_ops;
 pub mod view_ops;
 
@@ -63,6 +63,7 @@ impl ExplorerApp {
             }
             self.config.last_path = Some(path.clone());
         }
+        self.sync_ole_drop_target_dir();
         self.sync_saved_tabs_config();
         self.persist_config();
     }
@@ -577,7 +578,7 @@ impl ExplorerApp {
     }
 }
 
-pub(super) fn extract_hwnd(window: &Window) -> isize {
+pub(crate) fn extract_hwnd(window: &Window) -> isize {
     if let Ok(handle) = HasWindowHandle::window_handle(window)
         && let RawWindowHandle::Win32(win32) = handle.as_raw()
     {

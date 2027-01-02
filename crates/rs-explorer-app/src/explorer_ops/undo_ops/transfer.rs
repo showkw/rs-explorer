@@ -50,6 +50,9 @@ impl ExplorerApp {
                 };
                 let is_normal = undo_origin.is_none();
                 let clean_ok = !cancelled && errors.is_empty() && skipped_items == 0;
+                if let Some(op_id) = self.integrations.pending_ole_drops.remove(&job_id) {
+                    rs_explorer_shell::complete_async_ole_drop(op_id, clean_ok);
+                }
                 if kind == TransferKind::Move && clean_ok {
                     self.cut_paths.clear();
                 }

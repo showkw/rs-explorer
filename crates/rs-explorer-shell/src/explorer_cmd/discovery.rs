@@ -1,6 +1,6 @@
 //! Read-only registry scanning and in-proc COM probing for Windows 11 `IExplorerCommand` verbs.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,7 @@ use windows::Win32::System::Registry::{
 use windows::Win32::UI::Shell::{ECS_HIDDEN, IExplorerCommand};
 use windows::core::{PCWSTR, PWSTR};
 
-use super::{ModernExplorerVerb, deduplicate_modern_verbs, normalize_braced_guid};
+use super::{ModernExplorerVerb, ModernVerbScope, deduplicate_modern_verbs, normalize_braced_guid};
 use crate::worker_guard::ComStaGuard;
 
 const DISCOVERY_TIMEOUT: Duration = Duration::from_millis(600);
@@ -27,28 +27,42 @@ struct VerbCandidate {
     clsid: String,
     fallback_title: Option<String>,
     fallback_icon: Option<String>,
+    scope: ModernVerbScope,
+    require_com_verified: bool,
     probe_com: bool,
 }
 
 pub(super) fn discover_modern_explorer_verbs_impl(max_verbs: usize) -> Vec<ModernExplorerVerb> {
     let deadline = Instant::now() + DISCOVERY_TIMEOUT;
-    let mut seen = HashSet::new();
+    let mut seen: HashMap<String, usize> = HashMap::new();
     let mut candidates = Vec::new();
 
     // 1. Direct `DesktopFileExplorerCommand` and shell `ExplorerCommandHandler` verb keys.
     let shell_roots = [
-        r"Software\Classes\DesktopFileExplorerCommand",
-        r"Software\Classes\*\shell",
-        r"Software\Classes\Directory\shell",
-        r"Software\Classes\Directory\Background\shell",
-        r"Software\Classes\AllFilesystemObjects\shell",
+        (
+            r"Software\Classes\DesktopFileExplorerCommand",
+            ModernVerbScope::ALL,
+        ),
+        (r"Software\Classes\*\shell", ModernVerbScope::FILES),
+        (
+            r"Software\Classes\Directory\shell",
+            ModernVerbScope::DIRECTORIES,
+        ),
+        (
+            r"Software\Classes\Directory\Background\shell",
+            ModernVerbScope::BACKGROUND,
+        ),
+        (
+            r"Software\Classes\AllFilesystemObjects\shell",
+            ModernVerbScope::FILESYSTEM_OBJECTS,
+        ),
     ];
     for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
-        for root in shell_roots {
+        for (root, scope) in shell_roots {
             if Instant::now() >= deadline || candidates.len() >= max_verbs.saturating_mul(2) {
                 break;
             }
-            scan_shell_command_verbs(hive, root, deadline, &mut seen, &mut candidates);
+            scan_shell_command_verbs(hive, root, scope, deadline, &mut seen, &mut candidates);
         }
     }
 
@@ -85,13 +99,16 @@ pub(super) fn discover_modern_explorer_verbs_impl(max_verbs: usize) -> Vec<Moder
                     is_hidden,
                 ),
                 None => {
-                    if cand.fallback_title.is_none() {
+                    if cand.require_com_verified || cand.fallback_title.is_none() {
                         continue;
                     }
                     (cand.fallback_title, cand.fallback_icon, false)
                 }
             }
         } else {
+            if cand.require_com_verified {
+                continue;
+            }
             (cand.fallback_title, cand.fallback_icon, false)
         };
 
@@ -107,6 +124,7 @@ pub(super) fn discover_modern_explorer_verbs_impl(max_verbs: usize) -> Vec<Moder
             clsid: cand.clsid,
             title: clean_title,
             icon_spec,
+            scope: cand.scope,
         });
     }
 
@@ -116,8 +134,9 @@ pub(super) fn discover_modern_explorer_verbs_impl(max_verbs: usize) -> Vec<Moder
 fn scan_shell_command_verbs(
     hive: HKEY,
     root_path: &str,
+    scope: ModernVerbScope,
     deadline: Instant,
-    seen: &mut HashSet<String>,
+    seen: &mut HashMap<String, usize>,
     out: &mut Vec<VerbCandidate>,
 ) {
     let Some(root) = open_subkey_readonly(hive, root_path) else {
@@ -130,16 +149,25 @@ fn scan_shell_command_verbs(
         let Some(verb_key) = open_subkey_readonly(root.0, &sub_name) else {
             continue;
         };
-        let raw_clsid = read_reg_string(verb_key.0, "ExplorerCommandHandler")
-            .or_else(|| read_reg_string(verb_key.0, "Clsid"))
-            .or_else(|| {
-                open_subkey_readonly(verb_key.0, "command")
-                    .and_then(|cmd_k| read_reg_string(cmd_k.0, "DelegateExecute"))
-            });
+        let (raw_clsid, from_delegate_execute) = if let Some(c) =
+            read_reg_string(verb_key.0, "ExplorerCommandHandler")
+                .or_else(|| read_reg_string(verb_key.0, "Clsid"))
+        {
+            (Some(c), false)
+        } else {
+            let de = open_subkey_readonly(verb_key.0, "command")
+                .and_then(|cmd_k| read_reg_string(cmd_k.0, "DelegateExecute"));
+            (de, true)
+        };
         let Some(clsid) = raw_clsid.and_then(|c| normalize_braced_guid(c.trim())) else {
             continue;
         };
-        if !seen.insert(clsid.clone()) {
+        // Merge scopes when the same CLSID is registered under multiple shell roots.
+        if let Some(&idx) = seen.get(&clsid) {
+            out[idx].scope = out[idx].scope.union(scope);
+            if !from_delegate_execute {
+                out[idx].require_com_verified = false;
+            }
             continue;
         }
         let title = read_reg_string(verb_key.0, "MUIVerb")
@@ -147,10 +175,13 @@ fn scan_shell_command_verbs(
             .filter(|t| !t.trim().is_empty())
             .or(Some(sub_name));
         let icon = read_reg_string(verb_key.0, "Icon");
+        seen.insert(clsid.clone(), out.len());
         out.push(VerbCandidate {
             clsid,
             fallback_title: title,
             fallback_icon: icon,
+            scope,
+            require_com_verified: from_delegate_execute,
             probe_com: true,
         });
     }
@@ -160,7 +191,7 @@ fn scan_packaged_com_classes(
     hive: HKEY,
     root_path: &str,
     deadline: Instant,
-    seen: &mut HashSet<String>,
+    seen: &mut HashMap<String, usize>,
     out: &mut Vec<VerbCandidate>,
 ) {
     let Some(pkg_root) = open_subkey_readonly(hive, root_path) else {
@@ -181,7 +212,7 @@ fn scan_packaged_com_classes(
             let Some(clsid) = normalize_braced_guid(&clsid_name) else {
                 continue;
             };
-            if seen.contains(&clsid) {
+            if seen.contains_key(&clsid) {
                 continue;
             }
             let Some(cls_key) = open_subkey_readonly(class_root.0, &clsid_name) else {
@@ -195,17 +226,17 @@ fn scan_packaged_com_classes(
             if !looks_like_explorer_command_dll(&dll_path) {
                 continue;
             }
-            if !seen.insert(clsid.clone()) {
-                continue;
-            }
             let display = read_reg_string(cls_key.0, "DisplayName")
                 .or_else(|| read_reg_string(cls_key.0, "ShortDisplayName"))
                 .filter(|t| !t.trim().is_empty() && !t.starts_with('@'));
             let icon = read_reg_string(cls_key.0, "Icon");
+            seen.insert(clsid.clone(), out.len());
             out.push(VerbCandidate {
                 clsid,
                 fallback_title: display,
                 fallback_icon: icon,
+                scope: ModernVerbScope::ALL,
+                require_com_verified: true,
                 probe_com: true,
             });
         }

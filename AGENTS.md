@@ -35,10 +35,10 @@
 5. **文档、代码、测试必须完全同步（Docs = Code = Tests 铁律）**
    - 任何架构调整、功能增删、性能跑分更新、配置字段/皮肤 Schema 变更、快捷键、多语言键或搜索行为变化，**每次提交前必须逐一核查并同步更新对应文档**（`README.md`、`docs/i18n/README.*.md`、`ARCHITECTURE.md`、`ROADMAP.md`、`CHANGELOG.md`、`AGENTS.md`）与自动化测试，严禁只改代码不更新文档。
    - 增删或升级 Cargo 依赖后，必须运行 `pwsh -File scripts/notices.ps1`（或 Windows PowerShell 5.1 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/notices.ps1`）并同步提交 `THIRD-PARTY-NOTICES.txt`。
-6. **Codex 漏洞评审与 3 轮终审收敛铁律**
-   - 每完成一个独立功能或阶段性里程碑，必须提交 **Codex** 进行深度防御性评审（并发安全、内存/句柄泄漏、Win32/COM 边界与安全隐患）。
-   - **独立思考与反驳义务**：禁止盲从评审报告。对每条上报（尤其是 P0/P1）必须结合真实代码与运行边界独立核实；对过度防御、脱离实际攻击面或纯理论臆想的无用告警，必须有理有据直接反驳并驳回，只修复真正成立的缺陷。
-   - **严格轮次上限**：每个功能的「评审 -> 修复/反驳 -> 复审」循环**最多仅允许 3 轮**；**第 3 轮即为终审，必须彻底收敛落地**，严禁陷入无限往复评审。
+6. **Codex + 自动化红队双路漏洞评审与 3 轮终审收敛铁律**
+   - 每完成一个独立功能或阶段性里程碑，必须**并行启动两路审计**：一路提交 **Codex** 进行深度防御性代码评审（并发安全、内存/句柄泄漏、Win32/COM 边界与正确性），**同时并行启动一路自动化红队漏洞审查**（对抗性攻击面验证：命令/参数注入、Unicode 绕过、路径/重解析点逃逸、多用户 ACL/Named Pipe 隔离、CWD/PATH 二进制劫持、IPC/协议边界 DoS）。
+   - **独立思考与反驳义务**：禁止盲从评审报告。对每条上报（尤其是 P0/P1 与高/中危红队告警）必须结合真实代码与运行边界独立核实；对过度防御、脱离实际攻击面或纯理论臆想的无用告警，必须有理有据直接反驳并驳回，只修复真正成立的缺陷。
+   - **严格轮次上限**：每个功能的「双路评审 -> 修复/反驳 -> 复审」循环**最多仅允许 3 轮**；**第 3 轮即为终审，必须彻底收敛落地**，严禁陷入无限往复评审。
 7. **原样保留用户原生 Windows 配置、痕迹与外部 JSON 多语言**
    - 所有界面文案与文件夹内提示必须全部存放在 `crates/rs-explorer-core/locales/*.json`（7 种语言外置 JSON 词典），**严禁在 Rust 源码中写死双语或硬编码 UI 文案**，并按 `GetUserDefaultUILanguage` / `RS_EXPLORER_LANG` 自动匹配。
    - 必须原样继承、只读呈现并完整保留用户原本在 Windows 文件资源管理器中的全部配置（`HKCU\...\Explorer\Advanced` 含 `Hidden`/`ShowSuperHidden`/`HideFileExt`/`UseCompactMode`/`LaunchTo`）、快速访问固定/常用目录、收藏夹、最近使用的文件、WSL 发行版、每目录视图记录（ShellBags）与 `desktop.ini` 自定义痕迹，严禁覆盖、清空或破坏系统原生用户数据。
@@ -49,6 +49,11 @@
 9. **CodeGraph 优先探索与源码原创合规**
    - 本地开发仓维护 `.codegraph/` 索引（已忽略不入库）；检索调用链与跨文件符号前优先使用 `codegraph explore` / `codegraph sync`。
    - 所有提交代码必须原创或遵循兼容许可证并完整保留上游版权与 `THIRD-PARTY-NOTICES.txt` 声明，禁止抄袭或未经署名搬运他人代码。
+10. **历史缺陷与红队漏洞永久防回归门禁铁律（Bug/Vuln-to-Gate）**
+    - 任何用户反馈的真实缺陷（界面错位、图标缺失、排序偏差、`.lnk` 跳转回退原生、`$` 排序、中文路径/剪贴板/拖拽异常等）以及每轮 Codex 与红队审查确认成立的安全/并发缺陷，**在修复的同时必须沉淀为永久自动化验证门禁**：
+      - 功能与平台防回归：`crates/rs-explorer-e2e/tests/e2e_regression_gates.rs` 与 `e2e_platform_gates.rs`；
+      - 红队安全防回归：`crates/rs-explorer-e2e/tests/e2e_redteam_gates.rs` 自动化红队攻击载荷单测 + `.semgrep/rs-explorer-security.yml`（Semgrep 规则）+ `scripts/check-redteam-rules.ps1`（本地/CI 离线门禁）+ `.github/workflows/security-sast.yml`（CodeQL Rust + Semgrep 工作流）。
+    - 后续任何新功能、问题修复与安全加固均遵循同等铁律：严禁仅做人工一次性验证而不留自动化回归断言与 SAST 规则，确保已修问题与漏洞永不回退。
 
 ## 3. Workspace 分层与依赖边界
 

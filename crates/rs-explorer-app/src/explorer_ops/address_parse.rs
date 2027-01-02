@@ -8,6 +8,7 @@ use rs_explorer_view::TabLocation;
 pub enum AddressAction {
     NavigateLocation(TabLocation),
     OpenTerminal,
+    OpenApplet(String),
     OpenTarget(String),
     NavigatePath,
 }
@@ -62,9 +63,9 @@ pub fn classify_address_input(raw: &str) -> AddressAction {
         return AddressAction::OpenTarget(format!("https://{trimmed}"));
     }
 
-    // 5. Native Windows applets & control-panel tools
+    // 5. Native Windows applets & control-panel tools (strictly resolved under %SystemRoot%)
     if is_windows_applet(&low) {
-        return AddressAction::OpenTarget(trimmed.to_string());
+        return AddressAction::OpenApplet(trimmed.to_string());
     }
 
     AddressAction::NavigatePath
@@ -207,7 +208,7 @@ mod tests {
         );
         assert_eq!(
             classify_address_input("services.msc"),
-            AddressAction::OpenTarget("services.msc".to_string())
+            AddressAction::OpenApplet("services.msc".to_string())
         );
         assert_eq!(
             classify_address_input("README.md"),

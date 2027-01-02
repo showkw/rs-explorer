@@ -53,6 +53,8 @@ pub(crate) fn is_mutating_request(req: &crate::worker::ShellRequest) -> bool {
             | ShellRequest::CreateEmptyZip { .. }
             | ShellRequest::CreateShellNew(_)
             | ShellRequest::CreateShortcut { .. }
+            | ShellRequest::CreateShortcutInDir { .. }
+            | ShellRequest::InvokeModernVerb { .. }
             | ShellRequest::PinQuickAccess { .. }
             | ShellRequest::CompressToZip { .. }
             | ShellRequest::ExtractArchive { .. }

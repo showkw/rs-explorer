@@ -207,6 +207,53 @@ impl ExplorerApp {
         self.dismiss_context_menu(cx);
         let session_id = self.next_menu_session_id;
         self.next_menu_session_id = self.next_menu_session_id.wrapping_add(1);
+        let modern_verbs = if self.integrations.modern_verbs.is_empty() {
+            Vec::new()
+        } else {
+            match &target {
+                ContextMenuTarget::Entries {
+                    paths,
+                    primary_is_dir,
+                    ..
+                } => {
+                    let (all_files, all_dirs) = if paths.len() <= 1 {
+                        (!*primary_is_dir, *primary_is_dir)
+                    } else {
+                        // Single linear O(N) scan with early exit once both files & dirs are seen.
+                        let (mut has_file, mut has_dir) = (false, false);
+                        for entry in self.workspace.active_tab().selected_entries() {
+                            if entry.is_dir() {
+                                has_dir = true;
+                            } else {
+                                has_file = true;
+                            }
+                            if has_file && has_dir {
+                                break;
+                            }
+                        }
+                        if !has_file && !has_dir {
+                            (!*primary_is_dir, *primary_is_dir)
+                        } else {
+                            (has_file && !has_dir, has_dir && !has_file)
+                        }
+                    };
+                    self.integrations
+                        .modern_verbs
+                        .iter()
+                        .filter(|v| v.scope.matches_selection(false, all_files, all_dirs))
+                        .cloned()
+                        .collect()
+                }
+                ContextMenuTarget::Background { .. } => self
+                    .integrations
+                    .modern_verbs
+                    .iter()
+                    .filter(|v| v.scope.matches_selection(true, false, false))
+                    .cloned()
+                    .collect(),
+                _ => Vec::new(),
+            }
+        };
         self.context_menu = Some(ContextMenuState {
             session_id,
             position,
@@ -215,6 +262,7 @@ impl ExplorerApp {
             show_extended: false,
             native_items: None,
             native_error: None,
+            modern_verbs,
             hovered_submenu: None,
             scroll_handle: ScrollHandle::new(),
         });

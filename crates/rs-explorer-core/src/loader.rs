@@ -76,6 +76,7 @@ pub enum LoadEvent {
         children: Vec<(String, PathBuf)>,
     },
     SkinsUpdated(Vec<ThemeSkin>),
+    HighContrastUpdated(Option<Box<ThemeSkin>>),
 }
 
 enum LoaderCommand {
@@ -90,6 +91,7 @@ enum LoaderCommand {
 
 enum SidebarCommand {
     Refresh,
+    RefreshHighContrast,
     LoadTreeChildren {
         generation: u64,
         parent: PathBuf,
@@ -157,8 +159,13 @@ impl DirectoryLoader {
         {
             let dev_tx = sidebar_tx.clone();
             crate::device_watch::spawn_device_change_watcher(
-                move || {
-                    let _ = dev_tx.send(SidebarCommand::Refresh);
+                move |kind| match kind {
+                    crate::device_watch::OsBroadcastKind::DeviceChange => {
+                        let _ = dev_tx.send(SidebarCommand::Refresh);
+                    }
+                    crate::device_watch::OsBroadcastKind::SystemColors => {
+                        let _ = dev_tx.send(SidebarCommand::RefreshHighContrast);
+                    }
                 },
                 Arc::clone(&shutdown),
                 Arc::clone(&device_watch_hwnd),
@@ -339,6 +346,15 @@ fn run_sidebar_loop(
                     })
                     .is_err()
                 {
+                    break;
+                }
+            }
+            SidebarCommand::RefreshHighContrast => {
+                if shutdown.load(Ordering::Acquire) {
+                    break;
+                }
+                let hc = crate::skin::high_contrast::system_high_contrast_skin().map(Box::new);
+                if event_tx.send(LoadEvent::HighContrastUpdated(hc)).is_err() {
                     break;
                 }
             }

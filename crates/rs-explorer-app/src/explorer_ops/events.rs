@@ -18,11 +18,18 @@ struct LiveChannels {
     icon: bool,
     watch: bool,
     transfer: bool,
+    ole_drop: bool,
 }
 
 impl LiveChannels {
     fn any(self) -> bool {
-        self.load || self.search || self.shell || self.icon || self.watch || self.transfer
+        self.load
+            || self.search
+            || self.shell
+            || self.icon
+            || self.watch
+            || self.transfer
+            || self.ole_drop
     }
 }
 
@@ -36,6 +43,7 @@ impl ExplorerApp {
         let icon_rx = self.icon_cache.receiver().clone();
         let watch_rx = self.watcher.as_ref().map(|w| w.receiver().clone());
         let xfer_rx = self.transfer.manager.receiver().clone();
+        let ole_rx = self.integrations.ole_drop_rx.clone();
 
         if let Some(ref server) = self.ipc_server {
             self.spawn_ipc_listener(server.receiver().clone(), cx);
@@ -48,17 +56,19 @@ impl ExplorerApp {
             icon: true,
             watch: watch_rx.is_some(),
             transfer: true,
+            ole_drop: ole_rx.is_some(),
         };
 
         cx.spawn(async move |this, cx| {
             while live.any() {
-                let (l, sr, sh, ic, w, xf) = (
+                let (l, sr, sh, ic, w, xf, od) = (
                     load_rx.clone(),
                     search_rx.clone(),
                     shell_rx.clone(),
                     icon_rx.clone(),
                     watch_rx.clone(),
                     xfer_rx.clone(),
+                    ole_rx.clone(),
                 );
                 let mask = live;
                 cx.background_executor()
@@ -83,6 +93,11 @@ impl ExplorerApp {
                         }
                         if mask.transfer {
                             sel.recv(&xf);
+                        }
+                        if mask.ole_drop
+                            && let Some(ref orx) = od
+                        {
+                            sel.recv(orx);
                         }
                         let _ = sel.ready();
                     })
@@ -395,6 +410,8 @@ impl ExplorerApp {
             }
         }
 
+        self.drain_ole_drop_events(&mut live.ole_drop, &mut dirty, cx);
+
         if dirty {
             cx.notify();
         }
@@ -547,6 +564,10 @@ impl ExplorerApp {
                 }
             }
             LoadEvent::SkinsUpdated(skins) => self.skins = skins,
+            LoadEvent::HighContrastUpdated(hc) => {
+                self.integrations.hc_rev = self.integrations.hc_rev.wrapping_add(1);
+                self.integrations.high_contrast_skin = hc.map(|b| *b);
+            }
         }
     }
 

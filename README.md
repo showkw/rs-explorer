@@ -51,12 +51,12 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 <td width="50%" valign="top"><b>1:1 还原 Windows 11 与原生痕迹只读继承</b><br>原样只读继承你的 Windows 资源管理器偏好（隐藏文件、受保护系统文件、扩展名显隐、紧凑视图、默认启动位置、自动展开树、导航窗格「显示库」）、全部快速访问固定与常用目录、原生「库 (Libraries)」（<code>*.library-ms</code>）、<code>Links\*.lnk</code> 收藏夹、最近使用的文件、<code>desktop.ini</code> 本地化名称与自定义文件夹图标、零开销 OneDrive 云端同步状态徽标（<code>☁</code>/<code>✓</code>）、每目录独立视图/排序/分组记忆与 Linux (WSL) 发行版，绝不覆盖或清空原生数据。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>全自绘双层 Windows 11 Fluent 右键菜单与 `.lnk` 直达</b><br>覆盖文件/目录、目录空白、「此电脑」（含映射/断开网络驱动器）与各磁盘右键菜单；一层菜单 0ms 瞬开并自动前置高频第三方扩展，「显示更多选项」在 GPUI 内完整渲染全部 Windows <code>IContextMenu</code> 扩展（BitLocker、7-Zip、Defender、Git、格式化等）与级联子菜单；点击文件夹 <code>.lnk</code> 快捷方式直接在应用内跳转，不再误拉起系统 <code>explorer.exe</code>。</td>
+<td width="50%" valign="top"><b>全自绘双层 Windows 11 Fluent 右键菜单与 <code>.lnk</code> 原生直达</b><br>覆盖文件/目录、目录空白、「此电脑」（含映射/断开网络驱动器）与各磁盘右键菜单；一层菜单 0ms 瞬开并自动前置高频第三方扩展，「显示更多选项」在 GPUI 内完整渲染全部 Windows <code>IContextMenu</code> 扩展（BitLocker、7-Zip、Defender、Git、格式化等）与级联子菜单；原生解析文件夹与系统虚拟位置（含「此电脑」）<code>.lnk</code> 快捷方式，直接在应用内丝滑跳转。</td>
 <td width="50%" valign="top"><b>超越 Everything + 融合 Flow Launcher 的四层极速搜索</b><br>内置纯 Rust <b>四层自动级联引擎</b>（无需管理员权限、无需安装第三方软件）：① NTFS <code>$MFT</code> + USN 增量；② 可选 Everything IPC 零提权直连；③ <b>内置扁平内存池 + 3-Gram 倒排索引</b>（单盘 ≤25 万常用项、仅占约 10 MB 磁盘且优先存放非 C 盘固定卷隐藏缓存目录，热搜 <b>&lt; 1 ms</b>，首次冷搜自动建索引并带友好实时提示）；④ 2–4 线程低优先级零分配优先扫描（首条 <b>4 ms</b> 直推）。附带独立可折叠<b>高阶查询面板</b>（<kbd>Ctrl+Shift+F</kbd>/<kbd>Ctrl+K</kbd>）：范围切换（当前目录/当前磁盘/全部磁盘）、一键类型/大小/时间标签、完整 Everything 语法（<code>ext:rs;md</code>、<code>!排除</code>、<code>a|b</code>、<code>size:1mb..50mb</code>、<code>dm:today</code>、<code>path:</code>、<code>regex:</code>）、Flow Launcher 智能模糊首字母排序、结果内联所在路径与 <kbd>Ctrl+Enter</kbd> 直达目录。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>完整导航、`.zip`/`.tar` 零解压直浏览、自定义列、语法高亮与 EXIF 预览</b><br>一体化多标签页（左键拖拽重排 + 窗口位置/最大化与多标签会话记忆）、左侧「展开到当前文件夹」、面包屑 <code>&gt;</code> 子目录菜单、实时路径自动补全地址栏、双击 <code>.zip</code>/<code>.tar</code> 零解压穿透浏览（防 Zip-Slip/Tar-Slip + 顶部「全部解压缩」）、全视图拉框多选、右键列头自定义显示列（创建日期/属性）、<code>SHIL_JUMBO</code> 128px 高清图标 8 视图（原生纵向多列「列表」+「分组依据」+ <kbd>Ctrl+滚轮</kbd> 缩放）、WinUI 3 复选框、20+ 语言代码语法高亮、JPEG EXIF 相机信息、Markdown 渲染与 <kbd>Space</kbd> Quick Look。</td>
-<td width="50%" valign="top"><b>独立双栏设置/关于页、顶部快捷换肤与 7 语免重启切换</b><br>窗口控制按钮紧靠左侧一键切换皮肤与浅/深色主题；命令栏并列呈现「选项 ⌄」与独立「设置」（<kbd>Ctrl+,</kbd>）按钮，在全画幅双栏设置与关于页中集中管理 7 语即时切换、启动行为、文件与视图、非 C 盘索引缓存、快捷键速查、一键同步/唤起 Windows 原生文件夹选项及脱敏诊断信息复制。</td>
+<td width="50%" valign="top"><b>完整导航、多格式压缩包零解压直浏览、媒体元数据、OLE 拖放与进程隔离</b><br>一体化多标签页（左键拖拽重排 + 拖出分离独立窗口 + 单实例 Named Pipe 唤起 + 可逆零 UAC 文件夹接管）、左侧「展开到当前文件夹」、原生 Windows COM OLE 拖放（支持 <code>Ctrl</code>/<code>Shift</code>/<code>Alt</code> 复制/移动/快捷方式与中文 <code>CF_HDROP</code>）、只读导入 Windows ShellBags 视图记录、双击 <code>.zip</code>/<code>.tar</code>/<code>.7z</code>/<code>.tar.gz</code>/<code>.tar.xz</code>/<code>.tar.zst</code>/<code>.rar</code> 零解压穿透浏览（防 Zip-Slip/Tar-Slip + 顶部「全部解压缩」）、一层右键直出 Win11 现代 <code>IExplorerCommand</code> 扩展、独立 <code>--shellguard</code> 沙箱子进程隔离第三方缩略图解码、右键列头自定义列（创建日期/属性）、全视图拉框多选、<code>SHIL_JUMBO</code> 128px 高清图标 8 视图、20+ 语言代码语法高亮、JPEG EXIF 与 WAV/FLAC/MP3/MP4 媒体元数据、系统高对比度无障碍模式自适应与 <kbd>Space</kbd> Quick Look。</td>
+<td width="50%" valign="top"><b>独立双栏设置/关于页、手动零遥测更新检查与 7 语免重启切换</b><br>窗口控制按钮紧靠左侧一键切换皮肤与浅/深色主题；命令栏并列呈现「选项 ⌄」与独立「设置」（<kbd>Ctrl+,</kbd>）按钮，在全画幅双栏设置与关于页中集中管理 7 语即时切换（336 项完整本地化键）、启动与单实例/ShellBags 导入、非 C 盘索引缓存、100% Windows 11 原生快捷键速查、手动按需 GitHub Releases 更新检查（SemVer 防回退 + 官方链接校验）及脱敏诊断信息复制。</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><b>内置高速异步文件传输引擎与原生肌肉记忆</b><br>独立后台线程异步复制/移动引擎（同卷原子秒移、原生 Win32 <code>CopyFileExW</code> 临时文件原子落盘完整保留 NTFS ADS 与属性/时间戳、显式迭代栈免疫深层目录溢出、源/目标 <code>FileIdentity</code> 防覆盖校验、右下角非阻塞进度浮窗与实时 MB/s 速度曲线、协同暂停/继续、取消零残留、替换/跳过/保留两者交互式冲突解决）、系统剪贴板 <code>CF_HDROP</code> 互通、真实回收站与永久删除、5 项原生 + 动态 <code>ShellNew</code>「新建」菜单且新建立即原地重命名、<kbd>F2</kbd> 主文件名智能选中与 <kbd>Tab</kbd> 连续重命名、确认制本地撤销/重做（<kbd>Ctrl+Z</kbd>/<kbd>Ctrl+Y</kbd>）。</td>
@@ -84,20 +84,22 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 
 | 快捷键 | 功能 |
 | --- | --- |
-| <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>Ctrl</kbd>+<kbd>W</kbd> | 新建标签页 / 关闭当前标签页 |
-| <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | 下一个 / 上一个标签页 |
+| <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>Ctrl</kbd>+<kbd>W</kbd> / <kbd>Ctrl</kbd>+<kbd>N</kbd> | 新建标签页 / 关闭标签页（含 `Ctrl+F4`） / 新建独立窗口 |
+| <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>1..9</kbd> / <kbd>F11</kbd> | 循环切标签 / 直达第 1–8 或末标签 / 切换全屏 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1..8</kbd> | 切换全部 8 种视图模式（支持 `Ctrl+Alt+1..8`）；`Ctrl+=` / `Ctrl+Numpad+` 自动适配列宽 |
+| <kbd>↑↓←→</kbd> / <kbd>Ctrl</kbd>+<kbd>Space</kbd> / <kbd>Home</kbd>/<kbd>End</kbd>/<kbd>PgUp</kbd>/<kbd>PgDn</kbd> | 二维方向键移动、`Shift` 连选、`Ctrl+方向键`+`Ctrl+Space` 离散多选与分组感知跳转 |
 | <kbd>Alt</kbd>+<kbd>Left</kbd> / <kbd>Alt</kbd>+<kbd>Right</kbd> / <kbd>Alt</kbd>+<kbd>Up</kbd> / <kbd>Backspace</kbd> | 后退 / 前进 / 返回上级目录 |
-| <kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>Alt</kbd>+<kbd>D</kbd> | 编辑地址栏（支持鼠标拖选、`%ENV%`/`~`/`file:///`、直开网址、`shell:`/`ms-settings:` 与 `cmd`/`wt`/`pwsh`/`control`） |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> / <kbd>Ctrl</kbd>+<kbd>K</kbd> | 聚焦搜索框 / 展开收起 Everything + Flow 高阶查询面板（即输即搜，`Esc` 退出） |
-| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | 在搜索结果中直接跳转到选中文件所在目录 |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>Alt</kbd>+<kbd>D</kbd> / <kbd>F4</kbd> / <kbd>F6</kbd> | 编辑地址栏 / 切换窗格焦点（`Ctrl+Shift+E` 展开左侧目录树） |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>F3</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> / <kbd>Ctrl</kbd>+<kbd>K</kbd> | 聚焦搜索框 / 展开收起 Everything + Flow 高阶查询面板（即输即搜，`Esc` 退出） |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> | 搜索结果直达所在目录 / 以管理员身份运行选中程序 |
 | <kbd>F5</kbd> / <kbd>Ctrl</kbd>+<kbd>R</kbd> | 刷新当前目录、侧边栏与皮肤列表 |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> / <kbd>F2</kbd> | 新建文件夹（自动进入重命名） / 原地重命名（支持 `Tab`/`Shift+Tab` 连续重命名） |
-| <kbd>Enter</kbd> | 进入文件夹或使用系统默认程序打开文件 |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> | 与系统互通的剪贴板复制 / 剪切 / 粘贴（`CF_HDROP`） |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | 撤销 / 重做文件操作 |
+| <kbd>Enter</kbd> / <kbd>Shift</kbd>+<kbd>F10</kbd> | 进入文件夹或默认打开 / 键盘打开 Fluent 右键菜单（支持菜单键） |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | 系统剪贴板复制 / 剪切 / 粘贴（`CF_HDROP`） / 复制文件路径 |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | 全类型身份校验撤销 / 重做（重命名、新建、复制、移动） |
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | 全选当前可见项目 |
-| <kbd>Delete</kbd> / <kbd>Shift</kbd>+<kbd>Delete</kbd> | 移入回收站 / 永久删除 |
-| <kbd>Alt</kbd>+<kbd>Enter</kbd> | 打开 Windows 原生属性弹窗 |
+| <kbd>Delete</kbd> / <kbd>Ctrl</kbd>+<kbd>D</kbd> / <kbd>Shift</kbd>+<kbd>Delete</kbd> | 移入回收站 / 永久删除 |
+| <kbd>Alt</kbd>+<kbd>Enter</kbd> / <kbd>Alt</kbd>+双击 | 打开 Windows 原生属性弹窗 |
 | <kbd>Alt</kbd>+<kbd>P</kbd> / <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>Space</kbd> | 切换预览窗格 / 详细信息窗格 / 居中 Quick Look 快速预览（支持上下键切换） |
 | <kbd>Ctrl</kbd>+<kbd>H</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | 切换隐藏文件显示 / 在当前目录打开终端 |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> / <kbd>Ctrl</kbd>+滚轮 | 打开独立「设置」标签页 / 平滑缩放图标视图模式 |

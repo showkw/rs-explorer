@@ -130,7 +130,7 @@ fn com_data_object_round_trips_hdrop_and_enumerates_formatetc() {
     let invalid_hr = unsafe { data_obj.QueryGetData(&invalid_fmt) };
     assert_eq!(invalid_hr, DV_E_FORMATETC);
 
-    let extracted = hdrop::extract_hdrop_files_from_data_object(&data_obj);
+    let extracted = hdrop::extract_hdrop_files_from_data_object(&data_obj).expect("extract hdrop");
     assert_eq!(extracted, inputs);
 
     // SAFETY: Valid COM `IDataObject`.
@@ -151,9 +151,9 @@ fn com_drop_target_forwards_drag_lifecycle_and_guard_registers_cleanly() {
     use crossbeam_channel::unbounded;
     use windows::Win32::Foundation::{HWND, POINTL};
     use windows::Win32::System::Ole::{
-        DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, IDropTarget,
+        DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE, IDropTarget,
     };
-    use windows::Win32::System::SystemServices::{MK_CONTROL, MODIFIERKEYS_FLAGS};
+    use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT, MODIFIERKEYS_FLAGS};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, WS_EX_TOOLWINDOW, WS_POPUP,
     };
@@ -161,11 +161,13 @@ fn com_drop_target_forwards_drag_lifecycle_and_guard_registers_cleanly() {
 
     let (tx, rx) = unbounded();
     let files = vec![PathBuf::from(r"D:\Contoso\测试文件.txt")];
+    let target_path = PathBuf::from(r"D:\Target");
+    let shared_target = Arc::new(Mutex::new(Some(target_path.clone())));
     let data_obj = data_object::create_file_drop_data_object(files.clone());
 
     let target: IDropTarget = ExplorerDropTarget {
         tx: tx.clone(),
-        target_dir: Arc::new(Mutex::new(Some(PathBuf::from(r"D:\Target")))),
+        target_dir: Arc::clone(&shared_target),
         drag_state: Mutex::new(ActiveDragState::default()),
     }
     .into();
@@ -182,26 +184,46 @@ fn com_drop_target_forwards_drag_lifecycle_and_guard_registers_cleanly() {
         )
     }
     .expect("DragEnter");
-    assert_eq!(eff, DROPEFFECT_MOVE);
+    // Non-rendering hover check does not call `GetData`, returning conservative `Copy`.
+    assert_eq!(eff, DROPEFFECT_COPY);
 
+    // Invalidating target_dir clears the drop effect and notifies listener; restoring recovers it.
+    *shared_target.lock().unwrap() = None;
+    let mut eff_none = all;
+    // SAFETY: Valid COM `IDropTarget`.
+    unsafe { target.DragOver(MK_CONTROL, POINTL { x: 12, y: 22 }, &mut eff_none) }
+        .expect("DragOver invalid");
+    assert_eq!(eff_none, DROPEFFECT_NONE);
+
+    *shared_target.lock().unwrap() = Some(target_path.clone());
     let mut eff_over = all;
     // SAFETY: Valid COM `IDropTarget`.
     unsafe { target.DragOver(MK_CONTROL, POINTL { x: 15, y: 25 }, &mut eff_over) }
-        .expect("DragOver");
+        .expect("DragOver recovered");
     assert_eq!(eff_over, DROPEFFECT_COPY);
 
+    // Explicit Shift drop matches Shift hover -> emits `OleDropEffect::Move` with `target_dir`
+    // snapshot, while returning `DROPEFFECT_NONE` to the COM caller (Optimized Move safety).
     let mut eff_drop = all;
+    // SAFETY: Valid COM `IDropTarget` and `IDataObject`.
+    unsafe { target.Drop(&data_obj, MK_SHIFT, POINTL { x: 30, y: 40 }, &mut eff_drop) }
+        .expect("Drop");
+    assert_eq!(eff_drop, DROPEFFECT_NONE);
+
+    // Invalid target drop must still emit `DragLeave` so the UI clears any hover banner.
+    *shared_target.lock().unwrap() = None;
+    let mut eff_invalid_drop = all;
     // SAFETY: Valid COM `IDropTarget` and `IDataObject`.
     unsafe {
         target.Drop(
             &data_obj,
             MK_CONTROL,
-            POINTL { x: 30, y: 40 },
-            &mut eff_drop,
+            POINTL { x: 35, y: 45 },
+            &mut eff_invalid_drop,
         )
     }
-    .expect("Drop");
-    assert_eq!(eff_drop, DROPEFFECT_COPY);
+    .expect("Drop invalid target");
+    assert_eq!(eff_invalid_drop, DROPEFFECT_NONE);
 
     // SAFETY: Valid COM `IDropTarget`.
     unsafe { target.DragLeave() }.expect("DragLeave");
@@ -209,10 +231,18 @@ fn com_drop_target_forwards_drag_lifecycle_and_guard_registers_cleanly() {
     assert_eq!(
         rx.try_recv().ok(),
         Some(OleDropEvent::DragEnter {
-            files: files.clone(),
-            effect: OleDropEffect::Move,
+            files: Vec::new(),
+            effect: OleDropEffect::Copy,
             x: 10,
             y: 20,
+        })
+    );
+    assert_eq!(
+        rx.try_recv().ok(),
+        Some(OleDropEvent::DragOver {
+            effect: OleDropEffect::None,
+            x: 12,
+            y: 22,
         })
     );
     assert_eq!(
@@ -227,11 +257,14 @@ fn com_drop_target_forwards_drag_lifecycle_and_guard_registers_cleanly() {
         rx.try_recv().ok(),
         Some(OleDropEvent::Drop {
             files,
-            effect: OleDropEffect::Copy,
+            target_dir: target_path,
+            effect: OleDropEffect::Move,
             x: 30,
             y: 40,
+            async_op_id: None,
         })
     );
+    assert_eq!(rx.try_recv().ok(), Some(OleDropEvent::DragLeave));
     assert_eq!(rx.try_recv().ok(), Some(OleDropEvent::DragLeave));
 
     // Verify real `OleInitialize` + `RegisterDragDrop` + `RevokeDragDrop` on a hidden window.

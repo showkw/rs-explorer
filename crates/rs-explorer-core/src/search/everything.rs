@@ -3,6 +3,30 @@ use std::path::{Path, PathBuf};
 use crate::entry::FileEntry;
 use crate::search::query::SearchQuery;
 
+/// Hard upper bound (32 MiB) on `WM_COPYDATA` reply payloads accepted from Everything IPC.
+pub const MAX_EVERYTHING_COPYDATA_BYTES: u32 = 32 * 1024 * 1024;
+
+/// Pure security validation for incoming Everything IPC `WM_COPYDATA` replies:
+/// verifies reply ID, byte-size bounds (`20..=32 MiB`), and sender HWND/PID match.
+#[must_use]
+pub const fn is_valid_everything_copydata(
+    dw_data: usize,
+    expected_id: usize,
+    cb_data: u32,
+    sender_hwnd: usize,
+    expected_hwnd: usize,
+    sender_pid: u32,
+    expected_pid: u32,
+) -> bool {
+    if dw_data != expected_id || cb_data < 20 || cb_data > MAX_EVERYTHING_COPYDATA_BYTES {
+        return false;
+    }
+    if expected_hwnd == 0 {
+        return false;
+    }
+    sender_hwnd == expected_hwnd || (expected_pid != 0 && sender_pid == expected_pid)
+}
+
 /// Try querying a live local Voidtools Everything instance via read-only Win32 `WM_COPYDATA`
 /// (`EVERYTHING_IPC_QUERY2` / `dwData = 18`). Requires **zero UAC elevation** and returns in
 /// ~2–8 ms when Everything is running, or returns `None` in ~0.01 ms when not installed.
@@ -24,9 +48,9 @@ pub fn try_query_everything(
     use windows::Win32::System::DataExchange::COPYDATASTRUCT;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW,
-        HWND_MESSAGE, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, SMTO_ABORTIFHUNG,
-        SendMessageTimeoutW, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COPYDATA,
-        WNDCLASSW,
+        GetWindowThreadProcessId, HWND_MESSAGE, MSG, PM_REMOVE, PeekMessageW, RegisterClassW,
+        SMTO_ABORTIFHUNG, SendMessageTimeoutW, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
+        WM_COPYDATA, WNDCLASSW,
     };
     use windows::core::{PCWSTR, w};
 
@@ -41,6 +65,9 @@ pub fn try_query_everything(
     if target.0.is_null() {
         return None;
     }
+    let mut target_pid = 0u32;
+    // SAFETY: Queries PID owning the discovered Everything IPC window.
+    let _ = unsafe { GetWindowThreadProcessId(target, Some(&mut target_pid)) };
 
     let ev_query = build_everything_query_string(roots, query)?;
     let query_utf16: Vec<u16> = std::ffi::OsStr::new(&ev_query)
@@ -48,7 +75,18 @@ pub fn try_query_everything(
         .chain(Some(0))
         .collect();
 
-    const REPLY_ID: u32 = 0x5253_4558; // "RSEX"
+    // Unpredictable per-query non-zero reply token prevents same-session window spoofing.
+    static REPLY_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let seq = REPLY_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0u64, |d| d.as_nanos() as u64);
+    let mut mixed = nanos
+        ^ (seq.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+        ^ u64::from(std::process::id()).rotate_left(17);
+    mixed ^= mixed >> 33;
+    mixed = mixed.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    let reply_id = ((mixed >> 32) as u32) | 1;
     const EVERYTHING_IPC_COPYDATA_QUERY2W: usize = 18;
     const REQ_FILE_NAME: u32 = 0x0000_0001;
     const REQ_PATH: u32 = 0x0000_0002;
@@ -59,6 +97,7 @@ pub fn try_query_everything(
 
     thread_local! {
         static REPLY_PAYLOAD: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+        static EXPECTED_SENDER: RefCell<(usize, u32, usize)> = const { RefCell::new((0, 0, 0)) };
     }
 
     unsafe extern "system" fn reply_wnd_proc(
@@ -70,8 +109,21 @@ pub fn try_query_everything(
         if msg == WM_COPYDATA && lparam.0 != 0 {
             // SAFETY: Win32 guarantees `lparam` points to a valid `COPYDATASTRUCT` during `WM_COPYDATA`.
             let cds = unsafe { &*(lparam.0 as *const COPYDATASTRUCT) };
-            if cds.dwData == REPLY_ID as usize && !cds.lpData.is_null() && cds.cbData >= 20 {
-                // SAFETY: `lpData` is valid for `cbData` bytes for the duration of `WM_COPYDATA`.
+            let (exp_hwnd, exp_pid, exp_id) = EXPECTED_SENDER.with(|cell| *cell.borrow());
+            let mut sender_pid = 0u32;
+            if wparam.0 != 0 {
+                // SAFETY: Queries PID of the window sending `WM_COPYDATA` (`wparam`).
+                let _ = unsafe {
+                    GetWindowThreadProcessId(HWND(wparam.0 as *mut c_void), Some(&mut sender_pid))
+                };
+            }
+            if !cds.lpData.is_null()
+                && exp_id != 0
+                && is_valid_everything_copydata(
+                    cds.dwData, exp_id, cds.cbData, wparam.0, exp_hwnd, sender_pid, exp_pid,
+                )
+            {
+                // SAFETY: `lpData` is valid for `cbData` bytes (bounded <= 32 MiB) during `WM_COPYDATA`.
                 let slice = unsafe {
                     std::slice::from_raw_parts(cds.lpData.cast::<u8>(), cds.cbData as usize)
                 };
@@ -116,6 +168,7 @@ pub fn try_query_everything(
     struct HwndGuard(HWND);
     impl Drop for HwndGuard {
         fn drop(&mut self) {
+            EXPECTED_SENDER.with(|c| *c.borrow_mut() = (0, 0, 0));
             if !self.0.0.is_null() {
                 // SAFETY: Destroys our temporary message-only window.
                 let _ = unsafe { DestroyWindow(self.0) };
@@ -124,6 +177,7 @@ pub fn try_query_everything(
     }
     let _guard = HwndGuard(reply_hwnd);
 
+    EXPECTED_SENDER.with(|c| *c.borrow_mut() = (target.0 as usize, target_pid, reply_id as usize));
     REPLY_PAYLOAD.with(|c| *c.borrow_mut() = None);
 
     #[repr(C)]
@@ -147,7 +201,7 @@ pub fn try_query_everything(
 
     let hdr = Query2Header {
         reply_hwnd: reply_hwnd.0 as usize as u32,
-        reply_copydata_message: REPLY_ID,
+        reply_copydata_message: reply_id,
         search_flags,
         offset: 0,
         max_results: (max_hits.min(10_000)) as u32,
@@ -195,7 +249,14 @@ pub fn try_query_everything(
     let mut msg = MSG::default();
     while Instant::now() < deadline {
         if let Some(payload) = REPLY_PAYLOAD.with(|c| c.borrow_mut().take()) {
-            return parse_query2_reply(&payload, query, max_hits, show_hidden, show_super_hidden);
+            return parse_query2_reply(
+                &payload,
+                roots,
+                query,
+                max_hits,
+                show_hidden,
+                show_super_hidden,
+            );
         }
         // SAFETY: Standard message pump scoped strictly to our hidden `reply_hwnd`.
         let has = unsafe { PeekMessageW(&mut msg, Some(reply_hwnd), 0, 0, PM_REMOVE) };
@@ -231,6 +292,7 @@ fn build_everything_query_string(roots: &[PathBuf], query: &SearchQuery) -> Opti
 #[cfg(windows)]
 fn parse_query2_reply(
     buf: &[u8],
+    roots: &[PathBuf],
     query: &SearchQuery,
     max_hits: usize,
     show_hidden: bool,
@@ -251,10 +313,24 @@ fn parse_query2_reply(
         Some(u64::from_le_bytes(bytes))
     };
 
-    let num_items = read_u32(4)? as usize;
+    let raw_items = read_u32(4)? as usize;
+    // Cap item count and total decoded bytes to prevent quadratic pointer-aliasing DoS.
+    let num_items = raw_items.min(max_hits.saturating_mul(4).clamp(1_000, 50_000));
     let req_flags = read_u32(12)?;
     let items_base = 20usize;
     let mut hits = Vec::with_capacity(num_items.min(max_hits));
+    let mut decoded_bytes = 0usize;
+    let max_decoded_bytes = MAX_EVERYTHING_COPYDATA_BYTES as usize;
+    let norm_roots: Vec<String> = roots
+        .iter()
+        .map(|r| {
+            let mut s = r.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+            if !s.ends_with('\\') {
+                s.push('\\');
+            }
+            s
+        })
+        .collect();
 
     for idx in 0..num_items {
         let item_off = items_base.checked_add(idx.checked_mul(8)?)?;
@@ -264,6 +340,10 @@ fn parse_query2_reply(
 
         let name = if (req_flags & 0x0000_0001) != 0 {
             let (s, next) = read_len_prefixed_utf16(buf, data_off)?;
+            decoded_bytes = decoded_bytes.saturating_add(s.len());
+            if decoded_bytes > max_decoded_bytes {
+                break;
+            }
             data_off = next;
             s
         } else {
@@ -271,6 +351,10 @@ fn parse_query2_reply(
         };
         let dir_str = if (req_flags & 0x0000_0002) != 0 {
             let (s, next) = read_len_prefixed_utf16(buf, data_off)?;
+            decoded_bytes = decoded_bytes.saturating_add(s.len());
+            if decoded_bytes > max_decoded_bytes {
+                break;
+            }
             data_off = next;
             s
         } else {
@@ -321,6 +405,18 @@ fn parse_query2_reply(
         } else {
             Path::new(&dir_str).join(&name)
         };
+        if !norm_roots.is_empty() {
+            let low_full = full_path
+                .to_string_lossy()
+                .replace('/', "\\")
+                .to_ascii_lowercase();
+            let in_scope = norm_roots.iter().any(|root_prefix| {
+                low_full.starts_with(root_prefix) || low_full == root_prefix.trim_end_matches('\\')
+            });
+            if !in_scope {
+                continue;
+            }
+        }
         let entry = FileEntry::new(
             name,
             full_path,

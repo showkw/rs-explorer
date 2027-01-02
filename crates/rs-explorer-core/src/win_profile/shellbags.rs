@@ -228,25 +228,24 @@ pub fn decode_bag_view_mode(
     logical_view_mode: Option<u32>,
     mode: Option<u32>,
     icon_size: Option<u32>,
-    fflags: Option<u32>,
+    _fflags: Option<u32>,
 ) -> ViewMode {
-    const FWF_SMALLICONS: u32 = 0x0000_0002;
-    let small_icons_flag = fflags.is_some_and(|f| (f & FWF_SMALLICONS) != 0);
-
+    // Only return early on recognized `FOLDERLOGICALVIEWMODE` values (1..=5);
+    // `FLVM_UNSPECIFIED` (0xFFFFFFFF / -1) and unknown values fall through to `Mode`.
     if let Some(lvm) = logical_view_mode {
-        return match lvm {
-            1 => ViewMode::Details,
-            2 => ViewMode::Tiles,
-            3 => icon_mode_from_size(icon_size, small_icons_flag),
-            4 => ViewMode::List,
-            5 => ViewMode::Content,
-            _ => ViewMode::Details,
-        };
+        match lvm {
+            1 => return ViewMode::Details,
+            2 => return ViewMode::Tiles,
+            3 => return icon_mode_from_size(icon_size),
+            4 => return ViewMode::List,
+            5 => return ViewMode::Content,
+            _ => {}
+        }
     }
 
     if let Some(m) = mode {
         return match m {
-            1 => icon_mode_from_size(icon_size, small_icons_flag),
+            1 => icon_mode_from_size(icon_size),
             2 => ViewMode::SmallIcons,
             3 => ViewMode::List,
             4 => ViewMode::Details,
@@ -264,20 +263,15 @@ pub fn decode_bag_view_mode(
         };
     }
 
-    if small_icons_flag {
-        return ViewMode::SmallIcons;
-    }
-
     ViewMode::Details
 }
 
-fn icon_mode_from_size(icon_size: Option<u32>, small_icons_flag: bool) -> ViewMode {
+fn icon_mode_from_size(icon_size: Option<u32>) -> ViewMode {
     match icon_size {
         Some(sz) if sz >= 128 => ViewMode::ExtraLargeIcons,
         Some(sz) if sz >= 64 => ViewMode::LargeIcons,
         Some(sz) if sz >= 32 => ViewMode::MediumIcons,
         Some(_) => ViewMode::SmallIcons,
-        None if small_icons_flag => ViewMode::SmallIcons,
         None => ViewMode::MediumIcons,
     }
 }
@@ -474,9 +468,19 @@ mod tests {
             decode_bag_view_mode(None, Some(5), Some(256), None),
             ViewMode::ExtraLargeIcons
         );
+        // `FFlags & 0x2` is `FWF_ABBREVIATEDNAMES` (not small icons), and `FLVM_UNSPECIFIED`
+        // (`0xFFFF_FFFF`) must fall through to `Mode`.
         assert_eq!(
             decode_bag_view_mode(None, None, None, Some(0x0000_0002)),
-            ViewMode::SmallIcons
+            ViewMode::Details
+        );
+        assert_eq!(
+            decode_bag_view_mode(Some(0xFFFF_FFFF), Some(3), None, None),
+            ViewMode::List
+        );
+        assert_eq!(
+            decode_bag_view_mode(Some(0xFFFF_FFFF), Some(6), None, None),
+            ViewMode::Tiles
         );
     }
 

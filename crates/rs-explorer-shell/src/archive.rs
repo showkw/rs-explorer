@@ -1,10 +1,17 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::ShellError;
+use rs_explorer_core::archive_fs::libarchive::{
+    resolve_system_tar_exe, verify_safe_extracted_file,
+};
+use rs_explorer_core::ipc::win_sec::{has_reparse_point_in_chain, is_reparse_point_path};
 
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use crate::ShellError;
+use crate::worker::archive_dotnet::{
+    ARCHIVE_OP_TIMEOUT, MAX_ARCHIVE_EXTRACT_BYTES, compress_via_dotnet_zip,
+    extract_single_member_via_dotnet_zip, extract_via_dotnet_zip, preflight_verify_tar_archive,
+    run_command_with_timeout, verify_extracted_tree_safe,
+};
 
 /// Compress one or more sibling paths into a `.zip` archive without overwriting existing archives.
 /// Uses Windows' built-in `tar.exe` (`bsdtar`) for pure-ASCII paths and UTF-8 `.NET ZipArchive`
@@ -19,6 +26,13 @@ pub fn compress_to_zip(paths: &[PathBuf]) -> Result<PathBuf, ShellError> {
     if !paths.iter().all(|p| p.parent() == Some(parent)) {
         return Err(ShellError::Validation(
             "压缩项目必须位于同一目录下".to_string(),
+        ));
+    }
+    // Validate top-level inputs BEFORE backend dispatch so reparse points always fail explicitly
+    // rather than falling back and silently producing an empty/incomplete archive.
+    if has_reparse_point_in_chain(parent) || paths.iter().any(|p| is_reparse_point_path(p)) {
+        return Err(ShellError::Validation(
+            "无法压缩符号链接或目录联接（重解析点）".to_string(),
         ));
     }
 
@@ -80,6 +94,13 @@ pub fn compress_to_zip(paths: &[PathBuf]) -> Result<PathBuf, ShellError> {
 /// failed extractions never return stale or partial files, and Unicode member paths extract
 /// ONLY the requested member (never the full archive).
 pub fn open_zip_member(zip_path: &Path, member: &str) -> Result<PathBuf, ShellError> {
+    if matches!(
+        rs_explorer_core::archive_fs::detect_archive_format(zip_path),
+        Some(rs_explorer_core::archive_fs::ArchiveFormat::LibArchive)
+    ) {
+        return rs_explorer_core::archive_fs::extract_archive_member(zip_path, member)
+            .map_err(ShellError::Io);
+    }
     let Some(clean) = rs_explorer_core::archive_fs::sanitize_zip_member_path(member) else {
         return Err(ShellError::Validation("非法的压缩包内部路径".to_string()));
     };
@@ -104,11 +125,15 @@ pub fn open_zip_member(zip_path: &Path, member: &str) -> Result<PathBuf, ShellEr
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
 
-    let dest = std::env::temp_dir()
-        .join("rs-explorer-zip-open")
-        .join(format!("{h:016x}"));
+    let cache_root = std::env::temp_dir().join("rs-explorer-zip-open");
+    let dest = cache_root.join(format!("{h:016x}"));
+    if has_reparse_point_in_chain(&dest) {
+        return Err(ShellError::Validation(
+            "归档缓存目录存在非法重解析点".to_string(),
+        ));
+    }
     let out_file = dest.join(clean.replace('/', "\\"));
-    if out_file.is_file() {
+    if out_file.is_file() && verify_safe_extracted_file(&dest, &out_file).is_ok() {
         return Ok(out_file);
     }
 
@@ -116,10 +141,14 @@ pub fn open_zip_member(zip_path: &Path, member: &str) -> Result<PathBuf, ShellEr
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let stage = std::env::temp_dir()
-        .join("rs-explorer-zip-open")
-        .join(format!(".stage-{pid}-{nonce:x}"));
-    std::fs::create_dir_all(&stage)?;
+    std::fs::create_dir_all(&cache_root)?;
+    if has_reparse_point_in_chain(&cache_root) {
+        return Err(ShellError::Validation(
+            "归档暂存根目录存在非法重解析点".to_string(),
+        ));
+    }
+    let stage = cache_root.join(format!(".stage-{pid}-{nonce:x}"));
+    std::fs::create_dir(&stage)?;
     let staged_file = stage.join(clean.replace('/', "\\"));
 
     let extract_res = (|| -> Result<(), ShellError> {
@@ -137,23 +166,16 @@ pub fn open_zip_member(zip_path: &Path, member: &str) -> Result<PathBuf, ShellEr
             }
             return Err(ShellError::Windows("未能从 TAR 归档提取该文件".to_string()));
         }
-        let ascii_ok = zip_path.to_string_lossy().is_ascii()
-            && stage.to_string_lossy().is_ascii()
-            && clean.is_ascii();
-        if ascii_ok {
-            let status = tar_command()
-                .arg("-x")
-                .arg("-f")
-                .arg(zip_path)
-                .arg("-C")
-                .arg(&stage)
-                .arg("--")
-                .arg(&clean)
-                .status()?;
-            if status.success() && staged_file.is_file() {
-                return Ok(());
-            }
+        if !zip_path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+        {
+            return Err(ShellError::Validation(
+                "不支持单文件提取的归档格式".to_string(),
+            ));
         }
+        // Extract `.zip` single member strictly through our 64 KiB stream-counting extractor
+        // (enforces real <= 2 GiB decompressed stream limit, UTF-8 paths, and zero dirty fallback).
         extract_single_member_via_dotnet_zip(zip_path, &clean, &staged_file)
     })();
 
@@ -161,22 +183,36 @@ pub fn open_zip_member(zip_path: &Path, member: &str) -> Result<PathBuf, ShellEr
         let _ = std::fs::remove_dir_all(&stage);
         return Err(err);
     }
-    if !staged_file.is_file() {
+    if let Err(err) = verify_safe_extracted_file(&stage, &staged_file) {
         let _ = std::fs::remove_dir_all(&stage);
-        return Err(ShellError::Windows("未能从压缩包提取该文件".to_string()));
+        return Err(ShellError::Io(err));
+    }
+    if has_reparse_point_in_chain(&dest) {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(ShellError::Validation(
+            "归档缓存目标存在非法重解析点".to_string(),
+        ));
     }
     if let Some(parent) = out_file.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    if has_reparse_point_in_chain(&out_file) {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(ShellError::Validation(
+            "归档缓存目标路径存在非法重解析点".to_string(),
+        ));
+    }
     match move_no_replace(&staged_file, &out_file) {
         Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && out_file.is_file() => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(e) => {
             let _ = std::fs::remove_dir_all(&stage);
             return Err(ShellError::Io(e));
         }
     }
     let _ = std::fs::remove_dir_all(&stage);
+    // Unconditionally verify the final published/existing cache file before handing it to ShellExecuteW.
+    verify_safe_extracted_file(&dest, &out_file).map_err(ShellError::Io)?;
     Ok(out_file)
 }
 
@@ -185,6 +221,11 @@ pub fn extract_archive(archive: &Path) -> Result<PathBuf, ShellError> {
     let parent = archive
         .parent()
         .ok_or_else(|| ShellError::Validation("无效的压缩包路径".to_string()))?;
+    if has_reparse_point_in_chain(parent) {
+        return Err(ShellError::Validation(
+            "解压父目录链存在非法重解析点".to_string(),
+        ));
+    }
     let stem = archive.file_stem().map_or_else(
         || "Extracted".to_string(),
         |s| s.to_string_lossy().into_owned(),
@@ -208,9 +249,10 @@ pub fn extract_archive(archive: &Path) -> Result<PathBuf, ShellError> {
     let is_zip = archive
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-    let ascii_paths = archive.to_string_lossy().is_ascii() && dest_dir.to_string_lossy().is_ascii();
 
-    if is_zip && !ascii_paths {
+    // Extract `.zip` archives exclusively via our 64 KiB stream-counting `.NET` extractor
+    // (real <= 2 GiB decompressed byte cap, <= 200k entries, UTF-8 safe, zero dirty-dir fallback).
+    if is_zip {
         if let Err(err) = extract_via_dotnet_zip(archive, &dest_dir) {
             let _ = std::fs::remove_dir_all(&dest_dir);
             return Err(err);
@@ -218,33 +260,55 @@ pub fn extract_archive(archive: &Path) -> Result<PathBuf, ShellError> {
         return Ok(dest_dir);
     }
 
-    let output = tar_command()
-        .arg("-x")
-        .arg("-f")
+    // Pre-flight verify non-ZIP archives (`7z`/`tar`/`gz`/`zst`/`rar`) BEFORE writing to disk.
+    if let Err(err) = preflight_verify_tar_archive(archive, tar_command()?) {
+        let _ = std::fs::remove_dir_all(&dest_dir);
+        return Err(err);
+    }
+
+    let mut cmd = tar_command()?;
+    cmd.args(["-x", "--no-same-owner", "--no-same-permissions", "-f"])
         .arg(archive)
         .arg("-C")
-        .arg(&dest_dir)
-        .output()?;
-    if output.status.success() {
+        .arg(&dest_dir);
+    let output = run_command_with_timeout(cmd, ARCHIVE_OP_TIMEOUT);
+    if let Ok(ref out) = output
+        && out.status.success()
+    {
+        if let Err(err) = verify_extracted_tree_safe(&dest_dir, MAX_ARCHIVE_EXTRACT_BYTES) {
+            let _ = std::fs::remove_dir_all(&dest_dir);
+            return Err(err);
+        }
         return Ok(dest_dir);
     }
 
-    if is_zip && extract_via_dotnet_zip(archive, &dest_dir).is_ok() {
-        return Ok(dest_dir);
+    let _ = std::fs::remove_dir_all(&dest_dir);
+    match output {
+        Ok(out) => {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let detail = if !stderr.trim().is_empty() {
+                stderr.trim()
+            } else {
+                stdout.trim()
+            };
+            Err(ShellError::Windows(format!("解压缩失败: {detail}")))
+        }
+        Err(err) => Err(err),
     }
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let detail = if !stderr.trim().is_empty() {
-        stderr.trim()
-    } else {
-        stdout.trim()
-    };
-    Err(ShellError::Windows(format!("解压缩失败: {detail}")))
 }
 
 fn compress_via_tar(parent: &Path, paths: &[PathBuf], tmp_zip: &Path) -> Result<(), ShellError> {
-    let mut cmd = tar_command();
+    if rs_explorer_core::ipc::win_sec::is_reparse_point_path(parent)
+        || paths
+            .iter()
+            .any(|p| rs_explorer_core::ipc::win_sec::is_reparse_point_path(p))
+    {
+        return Err(ShellError::Validation(
+            "压缩跳过符号链接/重解析点以防目录循环或越界".to_string(),
+        ));
+    }
+    let mut cmd = tar_command()?;
     cmd.arg("-a")
         .arg("-c")
         .arg("-f")
@@ -261,7 +325,7 @@ fn compress_via_tar(parent: &Path, paths: &[PathBuf], tmp_zip: &Path) -> Result<
         rel.push(name);
         cmd.arg(rel);
     }
-    let output = cmd.output()?;
+    let output = run_command_with_timeout(cmd, ARCHIVE_OP_TIMEOUT)?;
     if output.status.success() {
         Ok(())
     } else {
@@ -271,205 +335,6 @@ fn compress_via_tar(parent: &Path, paths: &[PathBuf], tmp_zip: &Path) -> Result<
             stderr.trim()
         )))
     }
-}
-
-#[cfg(windows)]
-fn compress_via_dotnet_zip(
-    parent: &Path,
-    paths: &[PathBuf],
-    tmp_zip: &Path,
-) -> Result<(), ShellError> {
-    let pid = std::process::id();
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let list_file = std::env::temp_dir().join(format!("rsexp-zip-list-{pid}-{nonce:x}.txt"));
-    let mut payload = String::new();
-    for p in paths {
-        payload.push_str(&p.to_string_lossy());
-        payload.push('\n');
-    }
-    std::fs::write(&list_file, payload.as_bytes())?;
-
-    let script = r#"
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.IO.Compression
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$root = [System.IO.Path]::GetFullPath($env:RS_ZIP_ROOT).TrimEnd('\')
-$items = [System.IO.File]::ReadAllLines($env:RS_ZIP_LIST, [System.Text.Encoding]::UTF8)
-$fs = [System.IO.File]::Open($env:RS_ZIP_OUT, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write)
-try {
-  $zip = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Create, $false, [System.Text.Encoding]::UTF8)
-  try {
-    foreach ($raw in $items) {
-      if ([string]::IsNullOrWhiteSpace($raw)) { continue }
-      $full = [System.IO.Path]::GetFullPath($raw)
-      if ([System.IO.File]::Exists($full)) {
-        $rel = $full.Substring($root.Length + 1).Replace('\', '/')
-        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $full, $rel, [System.IO.Compression.CompressionLevel]::Optimal)
-      } elseif ([System.IO.Directory]::Exists($full)) {
-        $addedAny = $false
-        foreach ($f in [System.IO.Directory]::EnumerateFiles($full, '*', [System.IO.SearchOption]::AllDirectories)) {
-          $rel = $f.Substring($root.Length + 1).Replace('\', '/')
-          [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f, $rel, [System.IO.Compression.CompressionLevel]::Optimal)
-          $addedAny = $true
-        }
-        if (-not $addedAny -and $full.Length -gt ($root.Length + 1)) {
-          $relDir = $full.Substring($root.Length + 1).Replace('\', '/').TrimEnd('/') + '/'
-          [void]$zip.CreateEntry($relDir)
-        }
-      }
-    }
-  } finally { $zip.Dispose() }
-} finally { $fs.Dispose() }
-"#;
-
-    let output = hidden_powershell()
-        .env("RS_ZIP_ROOT", parent)
-        .env("RS_ZIP_LIST", &list_file)
-        .env("RS_ZIP_OUT", tmp_zip)
-        .arg("-Command")
-        .arg(script)
-        .output();
-    let _ = std::fs::remove_file(&list_file);
-    let output = output?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        Err(ShellError::Windows(format!(
-            "压缩 ZIP 失败: {}",
-            stderr.trim()
-        )))
-    }
-}
-
-#[cfg(not(windows))]
-fn compress_via_dotnet_zip(
-    _parent: &Path,
-    _paths: &[PathBuf],
-    _tmp_zip: &Path,
-) -> Result<(), ShellError> {
-    Err(ShellError::Windows("Unsupported platform".to_string()))
-}
-
-#[cfg(windows)]
-fn extract_single_member_via_dotnet_zip(
-    archive: &Path,
-    member_norm: &str,
-    dest_file: &Path,
-) -> Result<(), ShellError> {
-    if let Some(parent) = dest_file.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let script = r#"
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.IO.Compression
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$want = ($env:RS_ZIP_MEMBER -split '[/\\]' | Where-Object { $_ -and $_ -ne '.' }) -join '/'
-$zip = [System.IO.Compression.ZipFile]::Open($env:RS_ZIP_SRC, [System.IO.Compression.ZipArchiveMode]::Read, [System.Text.Encoding]::UTF8)
-try {
-  $found = $null
-  foreach ($entry in $zip.Entries) {
-    $norm = ($entry.FullName -split '[/\\]' | Where-Object { $_ -and $_ -ne '.' }) -join '/'
-    if ($norm.Equals($want, [System.StringComparison]::OrdinalIgnoreCase)) {
-      $found = $entry
-      break
-    }
-  }
-  if ($null -eq $found) { throw "Member not found: $want" }
-  [System.IO.Compression.ZipFileExtensions]::ExtractToFile($found, $env:RS_ZIP_OUT, $true)
-} finally { $zip.Dispose() }
-"#;
-    let output = hidden_powershell()
-        .env("RS_ZIP_SRC", archive)
-        .env("RS_ZIP_MEMBER", member_norm)
-        .env("RS_ZIP_OUT", dest_file)
-        .arg("-Command")
-        .arg(script)
-        .output()?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        Err(ShellError::Windows(format!(
-            "提取单个压缩包成员失败: {}",
-            stderr.trim()
-        )))
-    }
-}
-
-#[cfg(not(windows))]
-fn extract_single_member_via_dotnet_zip(
-    _archive: &Path,
-    _member_norm: &str,
-    _dest_file: &Path,
-) -> Result<(), ShellError> {
-    Err(ShellError::Windows("Unsupported platform".to_string()))
-}
-
-#[cfg(windows)]
-fn extract_via_dotnet_zip(archive: &Path, dest_dir: &Path) -> Result<(), ShellError> {
-    let script = r#"
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.IO.Compression
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$destRoot = [System.IO.Path]::GetFullPath($env:RS_ZIP_DST).TrimEnd('\') + '\'
-$zip = [System.IO.Compression.ZipFile]::Open($env:RS_ZIP_SRC, [System.IO.Compression.ZipArchiveMode]::Read, [System.Text.Encoding]::UTF8)
-try {
-  foreach ($entry in $zip.Entries) {
-    $target = [System.IO.Path]::GetFullPath((Join-Path $destRoot $entry.FullName))
-    if (-not $target.StartsWith($destRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
-      throw "Blocked Zip-Slip entry: $($entry.FullName)"
-    }
-    if ($entry.FullName.EndsWith('/') -or $entry.FullName.EndsWith('\')) {
-      [void][System.IO.Directory]::CreateDirectory($target)
-    } else {
-      $dir = [System.IO.Path]::GetDirectoryName($target)
-      if ($dir) { [void][System.IO.Directory]::CreateDirectory($dir) }
-      [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
-    }
-  }
-} finally { $zip.Dispose() }
-"#;
-
-    let output = hidden_powershell()
-        .env("RS_ZIP_SRC", archive)
-        .env("RS_ZIP_DST", dest_dir)
-        .arg("-Command")
-        .arg(script)
-        .output()?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        Err(ShellError::Windows(format!(
-            "解压缩失败: {}",
-            stderr.trim()
-        )))
-    }
-}
-
-#[cfg(not(windows))]
-fn extract_via_dotnet_zip(_archive: &Path, _dest_dir: &Path) -> Result<(), ShellError> {
-    Err(ShellError::Windows("Unsupported platform".to_string()))
-}
-
-#[cfg(windows)]
-fn hidden_powershell() -> Command {
-    use std::os::windows::process::CommandExt;
-    let mut cmd = Command::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
-    cmd.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-    ])
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .creation_flags(CREATE_NO_WINDOW);
-    cmd
 }
 
 #[cfg(windows)]
@@ -509,19 +374,8 @@ fn move_no_replace(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn tar_command() -> Command {
-    #[cfg(windows)]
-    let exe = {
-        let sys_tar = PathBuf::from(r"C:\Windows\System32\tar.exe");
-        if sys_tar.exists() {
-            sys_tar
-        } else {
-            PathBuf::from("tar.exe")
-        }
-    };
-    #[cfg(not(windows))]
-    let exe = PathBuf::from("tar");
-
+fn tar_command() -> Result<Command, ShellError> {
+    let exe = resolve_system_tar_exe().map_err(ShellError::Io)?;
     let mut cmd = Command::new(exe);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -529,9 +383,10 @@ fn tar_command() -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    cmd
+    Ok(cmd)
 }
 
 #[cfg(test)]
@@ -552,6 +407,21 @@ mod tests {
         assert_eq!(
             std::fs::read(&restored).expect("read restored"),
             b"rs-explorer zip payload"
+        );
+        // Streaming ZIP extraction must preserve member LastWriteTime (within DOS 2s granularity).
+        let orig_mtime = std::fs::metadata(tmp.path().join("hello_中文.txt"))
+            .and_then(|m| m.modified())
+            .expect("orig mtime");
+        let rest_mtime = std::fs::metadata(&restored)
+            .and_then(|m| m.modified())
+            .expect("restored mtime");
+        let diff = orig_mtime
+            .duration_since(rest_mtime)
+            .or_else(|e| Ok::<_, std::time::SystemTimeError>(e.duration()))
+            .expect("mtime diff");
+        assert!(
+            diff <= std::time::Duration::from_secs(4),
+            "ZIP streaming extraction must preserve LastWriteTime (diff={diff:?})"
         );
 
         // `@`-prefixed files must never be treated by bsdtar as archive inclusion directives,

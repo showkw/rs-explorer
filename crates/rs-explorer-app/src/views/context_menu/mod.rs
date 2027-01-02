@@ -13,8 +13,8 @@ use rs_explorer_core::i18n::current_strings;
 
 use self::special::{build_drive_rows, build_this_pc_rows};
 use self::widgets::{
-    QUICK_BAR_H, build_background_rows, menu_divider, menu_row, menu_row_with_opt_icon,
-    render_quick_bar,
+    QUICK_BAR_H, build_background_rows, build_modern_verb_rows, menu_divider, menu_row,
+    menu_row_with_opt_icon, render_quick_bar,
 };
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
@@ -60,6 +60,7 @@ pub struct ContextMenuState {
     pub show_extended: bool,
     pub native_items: Option<Vec<UiNativeMenuItem>>,
     pub native_error: Option<String>,
+    pub modern_verbs: Vec<rs_explorer_shell::ModernExplorerVerb>,
     pub hovered_submenu: Option<usize>,
     pub scroll_handle: ScrollHandle,
 }
@@ -266,7 +267,7 @@ pub fn render_context_menu(
                 && single
                 && matches!(
                     ext_lower.as_str(),
-                    "zip" | "7z" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "zst"
+                    "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "zst"
                 )
             {
                 let p_extract = primary.clone();
@@ -451,6 +452,23 @@ pub fn render_context_menu(
             );
             content_h += EXT_ROW_H;
         }
+    }
+
+    let (modern_rows, modern_h) = build_modern_verb_rows(
+        &state.modern_verbs,
+        &state.target,
+        &promoted,
+        &icon_font,
+        theme,
+        cx,
+    );
+    if !modern_rows.is_empty() {
+        if promoted.is_empty() {
+            rows.push(menu_divider(theme).into_any_element());
+            content_h += EXT_SEP_H;
+        }
+        rows.extend(modern_rows);
+        content_h += modern_h;
     }
 
     rows.push(menu_divider(theme).into_any_element());

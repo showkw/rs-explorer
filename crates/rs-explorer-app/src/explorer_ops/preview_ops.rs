@@ -1,27 +1,77 @@
 use std::io::Read;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use rs_explorer_core::preview::{
-    CodeSpan, CodeTokenKind, ExifMetadata, detect_code_language, highlight_code_lines,
-    read_jpeg_exif,
+    CodeSpan, CodeTokenKind, ExifMetadata, MediaMetadata, detect_code_language,
+    highlight_code_lines, parse_media_metadata, read_jpeg_exif,
 };
+use rs_explorer_shell::{IconPixels, ShellGuardClient};
 
 const MAX_PREVIEW_BYTES: u64 = 64 * 1024;
 const MAX_IMAGE_HDR_BYTES: u64 = 64 * 1024;
 
+static SHELLGUARD_CLIENT: OnceLock<Mutex<Option<ShellGuardClient>>> = OnceLock::new();
+
+fn shellguard_slot() -> &'static Mutex<Option<ShellGuardClient>> {
+    SHELLGUARD_CLIENT.get_or_init(|| Mutex::new(None))
+}
+
+/// Gracefully terminate the isolated `--shellguard` thumbnail worker on application exit.
+pub(crate) fn shutdown_shellguard() {
+    if let Some(slot) = SHELLGUARD_CLIENT.get()
+        && let Ok(mut guard) = slot.lock()
+        && let Some(mut client) = guard.take()
+    {
+        client.shutdown();
+    }
+}
+
+/// Extract a Windows Shell thumbnail inside the crash-isolated `--shellguard` child process.
+/// Never falls back to executing a crashed/timed-out third-party codec inside the main UI process
+/// (in-process extraction runs ONLY when the caller explicitly sets `RS_EXPLORER_NO_SHELLGUARD=1`).
+fn extract_thumbnail_isolated(path: &Path, size_px: i32) -> Option<IconPixels> {
+    if std::env::var("RS_EXPLORER_NO_SHELLGUARD").as_deref() == Ok("1") {
+        return rs_explorer_shell::extract_file_thumbnail(path, size_px);
+    }
+    let mut guard = shellguard_slot().lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        match ShellGuardClient::new() {
+            Ok(client) => *guard = Some(client),
+            Err(err) => {
+                log::warn!("shellguard init failed for {}: {err}", path.display());
+                return None;
+            }
+        }
+    }
+    let client = guard.as_mut()?;
+    match client.extract_thumbnail(path, size_px) {
+        Ok(opt) => opt,
+        Err(err) => {
+            log::warn!(
+                "shellguard thumbnail suppressed (isolation preserved) for {}: {err}",
+                path.display()
+            );
+            None
+        }
+    }
+}
+
 pub(crate) enum PreviewPayload {
     Image {
-        pixels: rs_explorer_shell::IconPixels,
+        pixels: IconPixels,
         source_dimensions: Option<(u32, u32)>,
         exif: Option<ExifMetadata>,
+        media_meta: Option<MediaMetadata>,
     },
     Text {
         text: String,
         is_markdown: bool,
         highlighted_lines: Option<Arc<Vec<Vec<CodeSpan>>>>,
     },
-    Unsupported,
+    Unsupported {
+        media_meta: Option<MediaMetadata>,
+    },
 }
 
 pub(crate) fn load_preview_payload(path: &Path, text_enabled: bool) -> PreviewPayload {
@@ -58,13 +108,16 @@ pub(crate) fn load_preview_payload(path: &Path, text_enabled: bool) -> PreviewPa
             | "pptx"
     );
 
-    if is_visual && let Some(pixels) = rs_explorer_shell::extract_file_thumbnail(path, 1024) {
-        let source_dimensions = read_image_dimensions(path);
+    if is_visual && let Some(pixels) = extract_thumbnail_isolated(path, 1024) {
+        let media_meta = parse_media_metadata(path);
+        let source_dimensions =
+            read_image_dimensions(path).or_else(|| media_meta.as_ref().and_then(|m| m.dimensions));
         let exif = read_jpeg_exif(path);
         return PreviewPayload::Image {
             pixels,
             source_dimensions,
             exif,
+            media_meta,
         };
     }
     if text_enabled && let Some(text) = read_text_preview(path) {
@@ -91,16 +144,19 @@ pub(crate) fn load_preview_payload(path: &Path, text_enabled: bool) -> PreviewPa
             highlighted_lines,
         };
     }
-    if !is_visual && let Some(pixels) = rs_explorer_shell::extract_file_thumbnail(path, 1024) {
-        let source_dimensions = read_image_dimensions(path);
+    let media_meta = parse_media_metadata(path);
+    if !is_visual && let Some(pixels) = extract_thumbnail_isolated(path, 1024) {
+        let source_dimensions =
+            read_image_dimensions(path).or_else(|| media_meta.as_ref().and_then(|m| m.dimensions));
         let exif = read_jpeg_exif(path);
         return PreviewPayload::Image {
             pixels,
             source_dimensions,
             exif,
+            media_meta,
         };
     }
-    PreviewPayload::Unsupported
+    PreviewPayload::Unsupported { media_meta }
 }
 
 /// Zero-dependency header-only pixel dimension reader for PNG, GIF, BMP, WebP, and JPEG.

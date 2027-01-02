@@ -1,0 +1,302 @@
+//! Permanent automated regression gate suite — Core, UI, Transfer, Archive & IPC (Gates 01–07).
+//!
+//! Codifies historical user-reported bugs and Codex-confirmed defects into deterministic,
+//! non-destructive CI gates so fixed issues can NEVER regress across future refactors.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use rs_explorer_core::archive_fs::{
+    ArchiveFormat, detect_archive_format, is_browsable_archive_name, sanitize_zip_member_path,
+};
+use rs_explorer_core::entry::{EntryAttributes, FileEntry, FileKind};
+use rs_explorer_core::i18n::{UiLocale, strings_for};
+use rs_explorer_core::ipc::{IpcCommand, IpcServer, parse_startup_args};
+use rs_explorer_core::sort::{SortColumn, SortDirection, compute_pinyin_initials, sort_entries};
+use rs_explorer_core::transfer::{
+    TransferEvent, TransferKind, TransferManager, query_path_identity,
+};
+use rs_explorer_shell::shell_ext::is_navigable_shortcut_target;
+use tempfile::tempdir;
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates dir")
+        .parent()
+        .expect("repo root")
+        .to_path_buf()
+}
+
+fn mk_entry(name: &str, kind: FileKind, modified: Option<i64>, size: Option<u64>) -> FileEntry {
+    FileEntry::new(
+        name.to_string(),
+        PathBuf::from(format!(r"C:\Contoso\{name}")),
+        kind,
+        size,
+        modified,
+        EntryAttributes::default(),
+    )
+}
+
+/// Gate 01 — User bugs #13 & #28: `$`-prefixed names sort first (Explorer parity), Modified
+/// descending sorts strictly by timestamp, and Chinese Pinyin initials resolve accurately.
+#[test]
+fn gate_01_sort_dollar_prefix_strict_modified_and_pinyin() {
+    let mut name_items = vec![
+        mk_entry("Alpha", FileKind::Directory, Some(100), None),
+        mk_entry("$Recycle.Bin", FileKind::Directory, Some(100), None),
+        mk_entry("item2.txt", FileKind::File, Some(100), Some(10)),
+        mk_entry("item10.txt", FileKind::File, Some(100), Some(10)),
+        mk_entry("$SysReset", FileKind::Directory, Some(100), None),
+    ];
+    sort_entries(&mut name_items, SortColumn::Name, SortDirection::Asc);
+    assert!(name_items[0].name.starts_with('$'));
+    assert!(name_items[1].name.starts_with('$'));
+    let file_names: Vec<&str> = name_items
+        .iter()
+        .filter(|e| !e.is_dir())
+        .map(|e| e.name.as_str())
+        .collect();
+    assert_eq!(file_names, vec!["item2.txt", "item10.txt"]);
+
+    let mut date_items = vec![
+        mk_entry("old.txt", FileKind::File, Some(1_700_000_000), Some(10)),
+        mk_entry("newest.txt", FileKind::File, Some(1_700_009_000), Some(10)),
+        mk_entry("mid.txt", FileKind::File, Some(1_700_005_000), Some(10)),
+    ];
+    sort_entries(&mut date_items, SortColumn::Modified, SortDirection::Desc);
+    assert_eq!(date_items[0].name, "newest.txt");
+    assert_eq!(date_items[1].name, "mid.txt");
+    assert_eq!(date_items[2].name, "old.txt");
+
+    assert_eq!(compute_pinyin_initials("新建文件夹"), "xjwjj");
+}
+
+/// Gate 02 — User bugs #11, #26, #71: Embedded multi-res `.ico` and About PNG branding logo
+/// remain valid, non-empty, and match their exact binary headers.
+#[test]
+fn gate_02_embedded_branding_assets_valid() {
+    let root = repo_root();
+    let ico = std::fs::read(root.join("assets/rs-explorer.ico")).expect("read .ico");
+    assert!(ico.len() > 256);
+    assert_eq!(&ico[0..4], &[0x00, 0x00, 0x01, 0x00], "valid ICO header");
+    let count = u16::from_le_bytes([ico[4], ico[5]]);
+    assert!(count >= 3, "multi-resolution .ico expected, got {count}");
+
+    let png = std::fs::read(root.join("assets/rs-explorer.png")).expect("read .png");
+    assert!(png.len() > 512);
+    assert_eq!(&png[0..8], b"\x89PNG\r\n\x1a\n", "valid PNG signature");
+    let w = u32::from_be_bytes([png[16], png[17], png[18], png[19]]);
+    let h = u32::from_be_bytes([png[20], png[21], png[22], png[23]]);
+    assert!(w >= 128 && h >= 128, "logo must be high-res ({w}x{h})");
+}
+
+/// Gate 03 — User bugs #2 & #21: All 7 external JSON locale dictionaries deserialize cleanly,
+/// share identical key sets, and contain zero empty strings.
+#[test]
+fn gate_03_all_seven_locales_complete_and_non_empty() {
+    let locales_dir = repo_root().join("crates/rs-explorer-core/locales");
+    let mut reference_keys: Option<HashSet<String>> = None;
+    for loc in UiLocale::ALL {
+        let s = strings_for(loc);
+        assert!(!s.home.is_empty());
+        assert!(!s.dnd_drop_copy.is_empty());
+        assert!(!s.set_import_shellbags.is_empty());
+        assert!(!s.media_duration.is_empty());
+        assert!(!s.upd_checking.is_empty());
+        assert!(!s.sc_undo_redo.is_empty());
+
+        let raw = std::fs::read_to_string(locales_dir.join(format!("{}.json", loc.tag())))
+            .expect("read locale json");
+        let map: HashMap<String, String> = serde_json::from_str(&raw).expect("valid locale json");
+        for (k, v) in &map {
+            assert!(!v.trim().is_empty(), "empty value for {k} in {}", loc.tag());
+        }
+        let keys: HashSet<String> = map.into_keys().collect();
+        if let Some(ref expected) = reference_keys {
+            assert_eq!(&keys, expected, "key mismatch in {}", loc.tag());
+        } else {
+            reference_keys = Some(keys);
+        }
+    }
+}
+
+/// Gate 04 — User bugs #62 & #74: Virtual `.lnk` PIDLs (`此电脑.lnk`, Home, Network, Linux)
+/// navigate internally instead of launching stock `explorer.exe`; regular executables are rejected.
+#[test]
+fn gate_04_virtual_lnk_navigation_never_falls_back_to_explorer() {
+    let dir = tempdir().expect("tempdir");
+    assert!(is_navigable_shortcut_target(dir.path()));
+    assert!(is_navigable_shortcut_target(Path::new(
+        "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+    )));
+    assert!(is_navigable_shortcut_target(Path::new(
+        "::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}"
+    )));
+    assert!(is_navigable_shortcut_target(Path::new(
+        "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"
+    )));
+    assert!(is_navigable_shortcut_target(Path::new(
+        "::{B2B4A4D1-2754-4140-A2EB-9A76D9D7CDC6}"
+    )));
+    let file = dir.path().join("app.exe");
+    std::fs::write(&file, b"MZ").expect("write dummy exe");
+    assert!(!is_navigable_shortcut_target(&file));
+}
+
+/// Gate 05 — User bug #47 & Milestones F/I: Multi-format archive recognition and strict
+/// Zip-Slip / Tar-Slip path sanitization across `.zip`, `.tar`, `.7z`, `.tar.gz`, `.rar`.
+#[test]
+fn gate_05_archive_formats_and_slip_defense() {
+    for name in [
+        "a.zip",
+        "b.tar",
+        "c.7z",
+        "d.tar.gz",
+        "e.tgz",
+        "f.tar.xz",
+        "g.tar.zst",
+        "h.rar",
+    ] {
+        assert!(
+            is_browsable_archive_name(name),
+            "expected browsable: {name}"
+        );
+    }
+    assert!(!is_browsable_archive_name(".zip"));
+    assert!(!is_browsable_archive_name("notes.txt"));
+    assert_eq!(
+        detect_archive_format(Path::new("x.zip")),
+        Some(ArchiveFormat::Zip)
+    );
+    assert_eq!(
+        detect_archive_format(Path::new("x.tar")),
+        Some(ArchiveFormat::Tar)
+    );
+    assert_eq!(
+        detect_archive_format(Path::new("x.7z")),
+        Some(ArchiveFormat::LibArchive)
+    );
+    assert_eq!(
+        detect_archive_format(Path::new("x.tar.gz")),
+        Some(ArchiveFormat::LibArchive)
+    );
+
+    for evil in [
+        "../evil.txt",
+        r"..\..\Windows\System32\cmd.exe",
+        "/etc/passwd",
+        r"C:\evil.dll",
+        "ok/../escape.txt",
+        "",
+    ] {
+        assert!(
+            sanitize_zip_member_path(evil).is_none(),
+            "must reject unsafe member path: {evil}"
+        );
+    }
+    assert_eq!(
+        sanitize_zip_member_path("docs/中文/readme.md").as_deref(),
+        Some("docs/中文/readme.md")
+    );
+}
+
+/// Gate 06 — Codex M-F & M-G P1s: Transfer engine rejects self-cycle copy and rejects
+/// identity-guarded moves when a source file has been swapped externally.
+#[test]
+fn gate_06_transfer_self_cycle_and_identity_guard() {
+    let tmp = tempdir().expect("tempdir");
+    let mgr = TransferManager::spawn();
+
+    let parent = tmp.path().join("cycle_parent");
+    let child = parent.join("child");
+    std::fs::create_dir_all(&child).expect("mkdir cycle");
+    let job_cycle = mgr.enqueue(TransferKind::Copy, vec![parent], child);
+    let mut cycle_failed = false;
+    while let Ok(evt) = mgr.receiver().recv_timeout(Duration::from_secs(5)) {
+        if let TransferEvent::Finished { job_id, errors, .. } = evt
+            && job_id == job_cycle
+        {
+            cycle_failed = !errors.is_empty();
+            break;
+        }
+    }
+    assert!(cycle_failed, "self-cycle copy must be rejected with error");
+
+    let src_dir = tmp.path().join("id_src");
+    let dst_dir = tmp.path().join("id_dst");
+    std::fs::create_dir_all(&src_dir).expect("mkdir src");
+    std::fs::create_dir_all(&dst_dir).expect("mkdir dst");
+    let target = src_dir.join("note.txt");
+    std::fs::write(&target, b"original-version").expect("write original");
+    let old_id = query_path_identity(&target).expect("capture identity");
+
+    let replacement = src_dir.join("replacement.tmp");
+    std::fs::write(&replacement, b"swapped-longer-content-different-file").expect("write swap");
+    std::fs::remove_file(&target).expect("rm original");
+    std::fs::rename(&replacement, &target).expect("swap file");
+
+    let mut expected = HashMap::new();
+    expected.insert(target.clone(), old_id);
+    let job_id = mgr.enqueue_with_identities(
+        TransferKind::Move,
+        vec![target.clone()],
+        dst_dir.clone(),
+        expected,
+    );
+    let mut move_rejected = false;
+    while let Ok(evt) = mgr.receiver().recv_timeout(Duration::from_secs(5)) {
+        if let TransferEvent::Finished {
+            job_id: done_id,
+            completed_items,
+            errors,
+            ..
+        } = evt
+            && done_id == job_id
+        {
+            move_rejected = !errors.is_empty() && completed_items == 0;
+            break;
+        }
+    }
+    assert!(move_rejected, "swapped file must not be moved by undo/redo");
+    assert!(target.is_file(), "swapped file must stay untouched");
+    assert!(!dst_dir.join("note.txt").exists());
+}
+
+/// Gate 07 — Codex M-G P1s: Named Pipe primary election rejects duplicate servers, forwards paths
+/// with ACK, and parses CLI flags (`--new-window`, `--loc=...`) deterministically.
+#[test]
+fn gate_07_named_pipe_election_and_cli_arg_parsing() {
+    let (_, force_new, vloc) =
+        parse_startup_args(["rs-explorer.exe", "--new-window", "--loc=this_pc"]);
+    assert!(force_new);
+    assert_eq!(vloc.as_deref(), Some("this_pc"));
+
+    #[cfg(windows)]
+    {
+        let pipe_name = format!(
+            r"\\.\pipe\rs-explorer-gate07-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        );
+        let server = IpcServer::start_named(pipe_name.clone()).expect("primary pipe must bind");
+        assert!(
+            IpcServer::start_named(pipe_name.clone()).is_none(),
+            "second server on same pipe must fail atomically"
+        );
+        let sample = PathBuf::from(r"C:\Contoso\测试目录");
+        assert!(
+            rs_explorer_core::ipc::try_forward_to_pipe(&pipe_name, Some(&sample)),
+            "client forward must succeed with ACK"
+        );
+        let cmd = server
+            .receiver()
+            .recv_timeout(Duration::from_secs(2))
+            .expect("primary must receive forwarded path");
+        assert_eq!(cmd, IpcCommand::OpenPath(Some(sample)));
+    }
+}

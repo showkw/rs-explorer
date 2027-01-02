@@ -149,7 +149,8 @@ pub fn open_new_window(exe: &Path, dir: &Path) -> Result<(), ShellError> {
 pub fn open_folder_options() -> Result<(), ShellError> {
     #[cfg(windows)]
     {
-        let mut cmd = Command::new("rundll32.exe");
+        let rundll = crate::ops::resolve_system32_exe("rundll32.exe")?;
+        let mut cmd = Command::new(rundll);
         cmd.arg("shell32.dll,Options_RunDLL")
             .arg("0")
             .stdin(Stdio::null())
@@ -170,7 +171,8 @@ pub fn open_network_drive_dialog(connect: bool) -> Result<(), ShellError> {
         } else {
             "shell32.dll,SHHelpShortcuts_RunDLL Disconnect"
         };
-        let mut cmd = Command::new("rundll32.exe");
+        let rundll = crate::ops::resolve_system32_exe("rundll32.exe")?;
+        let mut cmd = Command::new(rundll);
         for arg in entry.split(' ') {
             cmd.arg(arg);
         }
@@ -319,7 +321,8 @@ pub fn resolve_shortcut_target(_lnk_path: &Path) -> Option<PathBuf> {
 pub fn open_new_shortcut_wizard(dir: &Path) -> Result<(), ShellError> {
     #[cfg(windows)]
     {
-        let mut cmd = Command::new("rundll32.exe");
+        let rundll = crate::ops::resolve_system32_exe("rundll32.exe")?;
+        let mut cmd = Command::new(rundll);
         cmd.arg("appwiz.cpl,NewLinkHere")
             .arg(dir)
             .stdin(Stdio::null())
@@ -362,21 +365,28 @@ fn create_new_file_with_bytes(
 /// Create a real Windows `.lnk` shortcut beside `target` via COM `IShellLinkW` + `IPersistFile`.
 #[cfg(windows)]
 pub fn create_shortcut(target: &Path) -> Result<PathBuf, ShellError> {
+    let parent = target
+        .parent()
+        .ok_or_else(|| ShellError::Validation("无法为根目录创建快捷方式".to_string()))?;
+    create_shortcut_in_dir(target, parent)
+}
+
+/// Create a real Windows `.lnk` shortcut inside `dest_dir` pointing to `target`.
+#[cfg(windows)]
+pub fn create_shortcut_in_dir(target: &Path, dest_dir: &Path) -> Result<PathBuf, ShellError> {
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
     use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
     use windows::core::{Interface, PCWSTR};
 
-    let parent = target
-        .parent()
-        .ok_or_else(|| ShellError::Validation("无法为根目录创建快捷方式".to_string()))?;
+    let work_dir = target.parent().unwrap_or(dest_dir);
     let stem = target
         .file_stem()
         .or_else(|| target.file_name())
         .map_or_else(|| "item".to_string(), |s| s.to_string_lossy().into_owned());
-    let mut lnk_path = parent.join(format!("{stem} - Shortcut.lnk"));
+    let mut lnk_path = dest_dir.join(format!("{stem} - Shortcut.lnk"));
     let mut suffix = 2u32;
     while lnk_path.exists() {
-        lnk_path = parent.join(format!("{stem} - Shortcut ({suffix}).lnk"));
+        lnk_path = dest_dir.join(format!("{stem} - Shortcut ({suffix}).lnk"));
         suffix = suffix.saturating_add(1);
     }
 
@@ -387,7 +397,7 @@ pub fn create_shortcut(target: &Path) -> Result<PathBuf, ShellError> {
     // SAFETY: `target_w` is NUL-terminated UTF-16.
     unsafe { link.SetPath(PCWSTR(target_w.as_ptr())) }
         .map_err(|e| ShellError::Windows(format!("设置快捷方式目标失败: {e}")))?;
-    let parent_w = crate::ops::to_utf16_nul(parent);
+    let parent_w = crate::ops::to_utf16_nul(work_dir);
     // SAFETY: `parent_w` is NUL-terminated UTF-16.
     let _ = unsafe { link.SetWorkingDirectory(PCWSTR(parent_w.as_ptr())) };
 
@@ -403,6 +413,11 @@ pub fn create_shortcut(target: &Path) -> Result<PathBuf, ShellError> {
 
 #[cfg(not(windows))]
 pub fn create_shortcut(_target: &Path) -> Result<PathBuf, ShellError> {
+    Err(ShellError::Windows("仅支持 Windows 快捷方式".to_string()))
+}
+
+#[cfg(not(windows))]
+pub fn create_shortcut_in_dir(_target: &Path, _dest_dir: &Path) -> Result<PathBuf, ShellError> {
     Err(ShellError::Windows("仅支持 Windows 快捷方式".to_string()))
 }
 

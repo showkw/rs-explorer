@@ -8,7 +8,7 @@ use gpui::{
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
 use crate::views::ContextMenuTarget;
-use crate::views::menu_geom::{EXT_ROW_H, EXT_SEP_H};
+use crate::views::menu_geom::{EXT_ROW_H, EXT_SEP_H, UiNativeMenuItem};
 
 pub(super) const QUICK_BAR_H: f32 = 38.0;
 
@@ -358,4 +358,85 @@ pub(super) fn build_background_rows(
         )
         .into_any_element(),
     ]
+}
+
+/// Build up to 3 Layer-1 rows for discovered Windows 11 modern `IExplorerCommand` verbs,
+/// deduplicating case-insensitively against classic promoted Shell extensions.
+pub(super) fn build_modern_verb_rows(
+    verbs: &[rs_explorer_shell::ModernExplorerVerb],
+    target: &ContextMenuTarget,
+    promoted: &[(usize, &UiNativeMenuItem)],
+    icon_font: &SharedString,
+    theme: &ExplorerTheme,
+    cx: &mut Context<ExplorerApp>,
+) -> (Vec<gpui::AnyElement>, f32) {
+    if verbs.is_empty() {
+        return (Vec::new(), 0.0);
+    }
+    let invoke_paths = match target {
+        ContextMenuTarget::Entries { paths, .. } => paths.clone(),
+        ContextMenuTarget::Background { dir } => vec![dir.clone()],
+        _ => return (Vec::new(), 0.0),
+    };
+    let mut out = Vec::new();
+    let mut added = 0usize;
+    for (ix, verb) in verbs.iter().enumerate() {
+        if added >= 3 {
+            break;
+        }
+        let dup = promoted
+            .iter()
+            .any(|(_, item)| item.label.eq_ignore_ascii_case(&verb.title));
+        if dup {
+            continue;
+        }
+        let clsid = verb.clsid.clone();
+        let paths = invoke_paths.clone();
+        let title = verb.title.clone();
+        let font = icon_font.clone();
+        out.push(
+            div()
+                .id(("ctx-modern-verb", ix))
+                .h(px(EXT_ROW_H))
+                .w_full()
+                .flex_none()
+                .px_2p5()
+                .rounded(px(5.0))
+                .flex()
+                .items_center()
+                .gap_2()
+                .cursor_pointer()
+                .hover(|st| st.bg(theme.row_hover_bg))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.invoke_modern_verb(clsid.clone(), paths.clone(), cx);
+                }))
+                .child(
+                    div()
+                        .w(px(16.0))
+                        .h(px(16.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .font_family(font)
+                        .text_size(px(12.0))
+                        .text_color(theme.accent)
+                        .child(fluent_icons::OPEN_NEW_TAB),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_size(px(12.0))
+                        .text_color(theme.text_primary)
+                        .child(title),
+                )
+                .into_any_element(),
+        );
+        added += 1;
+    }
+    let h = added as f32 * EXT_ROW_H;
+    (out, h)
 }

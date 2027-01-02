@@ -17,6 +17,9 @@ use crate::views::ActivePopover;
 
 impl ExplorerApp {
     pub fn active_skin(&self) -> &ThemeSkin {
+        if let Some(ref hc) = self.integrations.high_contrast_skin {
+            return hc;
+        }
         self.skins
             .iter()
             .find(|s| s.id == self.config.skin_id)
@@ -30,6 +33,7 @@ impl ExplorerApp {
             ThemePreference::Dark => ThemePreference::Light,
             ThemePreference::Light => ThemePreference::System,
         };
+        self.refresh_high_contrast_async(cx);
         self.persist_config();
         cx.notify();
     }

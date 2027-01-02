@@ -317,5 +317,22 @@
   "msg_undone_move": "Undid move operation",
   "msg_undone_copy": "Undid copy (copies moved to Recycle Bin)",
   "msg_redone_move": "Redid move operation",
-  "msg_redone_copy": "Redid copy operation"
+  "msg_redone_copy": "Redid copy operation",
+  "dnd_drop_copy": "Drop to copy to this folder",
+  "dnd_drop_move": "Drop to move to this folder",
+  "dnd_drop_link": "Drop to create shortcut here",
+  "set_import_shellbags": "Import Windows Folder Views (ShellBags)",
+  "set_import_shellbags_desc": "Read-only import of per-folder view modes remembered by File Explorer without overwriting overrides",
+  "msg_shellbags_imported": "Imported Windows folder views",
+  "media_duration": "Duration",
+  "media_bitrate": "Bitrate",
+  "media_title": "Title",
+  "media_artist": "Artist",
+  "media_album": "Album",
+  "upd_checking": "Checking for updates...",
+  "upd_up_to_date": "You're up to date",
+  "upd_available": "Update available",
+  "upd_no_releases": "No official releases yet",
+  "upd_failed": "Update check failed",
+  "upd_open_release": "Download"
 }

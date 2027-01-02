@@ -317,5 +317,22 @@
   "msg_undone_move": "Перемещение отменено",
   "msg_undone_copy": "Копирование отменено (копии в корзине)",
   "msg_redone_move": "Перемещение повторено",
-  "msg_redone_copy": "Копирование повторено"
+  "msg_redone_copy": "Копирование повторено",
+  "dnd_drop_copy": "Отпустите, чтобы скопировать сюда",
+  "dnd_drop_move": "Отпустите, чтобы переместить сюда",
+  "dnd_drop_link": "Отпустите, чтобы создать ярлык",
+  "set_import_shellbags": "Импорт видов папок Windows (ShellBags)",
+  "set_import_shellbags_desc": "Импорт только для чтения режимов просмотра Проводника без перезаписи ваших настроек",
+  "msg_shellbags_imported": "Виды папок Windows импортированы",
+  "media_duration": "Длительность",
+  "media_bitrate": "Битрейт",
+  "media_title": "Название",
+  "media_artist": "Исполнитель",
+  "media_album": "Альбом",
+  "upd_checking": "Проверка обновлений...",
+  "upd_up_to_date": "Установлена последняя версия",
+  "upd_available": "Доступно обновление",
+  "upd_no_releases": "Официальных релизов пока нет",
+  "upd_failed": "Не удалось проверить обновления",
+  "upd_open_release": "Скачать"
 }

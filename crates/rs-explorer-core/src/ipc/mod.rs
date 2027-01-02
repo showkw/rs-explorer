@@ -1,9 +1,13 @@
 mod pipe;
 pub mod win_e;
+pub mod win_sec;
+mod win_sec_acl;
 
 use std::path::{Path, PathBuf};
 
-pub use pipe::{IpcServer, default_pipe_name, try_forward_to_running_instance};
+pub use pipe::{
+    IpcServer, default_pipe_name, try_forward_to_pipe, try_forward_to_running_instance,
+};
 
 pub(crate) const MAX_IPC_FRAME_BYTES: usize = 32 * 1024;
 pub(crate) const IPC_ACK_FRAME: &[u8] = b"OK\n";

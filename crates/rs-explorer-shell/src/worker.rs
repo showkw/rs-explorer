@@ -1,3 +1,5 @@
+pub(crate) mod archive_dotnet;
+pub(crate) mod terminal;
 mod undo;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
@@ -22,9 +24,10 @@ use crate::ops::{
 };
 use crate::shell_ext::{
     CreateShellNewArgs, compress_to_zip, create_bmp_file, create_empty_zip, create_shell_new_file,
-    create_shortcut, create_text_file, extract_archive, is_navigable_shortcut_target,
-    open_folder_options, open_network_drive_dialog, open_new_shortcut_wizard, open_with_dialog,
-    pin_quick_access, resolve_shortcut_target, run_as_admin,
+    create_shortcut, create_shortcut_in_dir, create_text_file, extract_archive,
+    is_navigable_shortcut_target, open_folder_options, open_network_drive_dialog,
+    open_new_shortcut_wizard, open_with_dialog, pin_quick_access, resolve_shortcut_target,
+    run_as_admin,
 };
 
 /// Requests executed on the dedicated Windows COM STA worker thread.
@@ -45,6 +48,10 @@ pub enum ShellRequest {
         hwnd: isize,
         target: String,
         work_dir: Option<PathBuf>,
+    },
+    OpenApplet {
+        hwnd: isize,
+        applet: String,
     },
     OpenWith {
         hwnd: isize,
@@ -105,6 +112,15 @@ pub enum ShellRequest {
     },
     CreateShortcut {
         target: PathBuf,
+    },
+    CreateShortcutInDir {
+        target: PathBuf,
+        dest_dir: PathBuf,
+    },
+    InvokeModernVerb {
+        clsid: String,
+        paths: Vec<PathBuf>,
+        refresh_dir: PathBuf,
     },
     PinQuickAccess {
         path: PathBuf,
@@ -295,6 +311,14 @@ fn handle_request(
             target,
             work_dir,
         } => err_only(crate::ops::open_target(hwnd, &target, work_dir.as_deref())),
+        ShellRequest::OpenApplet { hwnd, applet } => {
+            match terminal::resolve_windows_applet_path(&applet) {
+                Ok(abs) => err_only(crate::ops::open_target(hwnd, &abs.to_string_lossy(), None)),
+                Err(e) => Some(ShellEvent::Error {
+                    message: e.to_string(),
+                }),
+            }
+        }
         ShellRequest::OpenWith { hwnd, path } => err_only(open_with_dialog(hwnd, &path)),
         ShellRequest::RunAsAdmin { hwnd, path } => err_only(run_as_admin(hwnd, &path)),
         ShellRequest::ShowProperties { hwnd, path } => err_only(show_properties(hwnd, &path)),
@@ -364,6 +388,38 @@ fn handle_request(
                 }),
             }
         }
+        ShellRequest::CreateShortcutInDir { target, dest_dir } => {
+            match create_shortcut_in_dir(&target, &dest_dir) {
+                Ok(created) => Some(ShellEvent::Info {
+                    message: created
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                    refresh_dir: Some(dest_dir),
+                    select_path: Some(created),
+                    auto_rename: false,
+                }),
+                Err(e) => Some(ShellEvent::Error {
+                    message: e.to_string(),
+                }),
+            }
+        }
+        ShellRequest::InvokeModernVerb {
+            clsid,
+            paths,
+            refresh_dir,
+        } => match crate::explorer_cmd::invoke_modern_explorer_command(&clsid, &paths) {
+            Ok(()) => Some(ShellEvent::Info {
+                message: s.msg_context_cmd_done.to_string(),
+                refresh_dir: Some(refresh_dir),
+                select_path: None,
+                auto_rename: false,
+            }),
+            Err(e) => Some(ShellEvent::Error {
+                message: e.to_string(),
+            }),
+        },
         ShellRequest::PinQuickAccess { path, pin } => match pin_quick_access(&path, pin) {
             Ok(()) => Some(ShellEvent::QuickAccessChanged {
                 message: if pin {
@@ -517,12 +573,7 @@ fn handle_request(
                 .map(|(_, sess)| sess)?;
             let refresh_dir = session.refresh_dir.clone();
             match session.invoke(cmd_id) {
-                Ok(true) => Some(ShellEvent::Info {
-                    message: s.msg_context_cmd_done.to_string(),
-                    refresh_dir: Some(refresh_dir),
-                    select_path: None,
-                    auto_rename: false,
-                }),
+                Ok(true) => info_evt(s.msg_context_cmd_done.to_string(), Some(refresh_dir)),
                 Ok(false) => None,
                 Err(e) => Some(ShellEvent::Error {
                     message: e.to_string(),

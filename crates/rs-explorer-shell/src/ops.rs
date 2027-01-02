@@ -107,7 +107,14 @@ pub fn open_target(
         .encode_wide()
         .chain(Some(0))
         .collect();
-    let dir_w: Option<Vec<u16>> = work_dir.map(to_utf16_nul);
+    let safe_default_dir = if work_dir.is_none() {
+        rs_explorer_core::ipc::win_sec::windows_root_dir()
+    } else {
+        None
+    };
+    let dir_w: Option<Vec<u16>> = work_dir
+        .map(to_utf16_nul)
+        .or_else(|| safe_default_dir.as_deref().map(to_utf16_nul));
     let dir_ptr = dir_w
         .as_ref()
         .map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr()));
@@ -177,28 +184,10 @@ pub fn show_properties(_hwnd_raw: isize, _path: &Path) -> Result<(), ShellError>
     Ok(())
 }
 
-/// Open Windows Terminal (falling back to PowerShell) rooted in `dir`.
-pub fn open_in_terminal(dir: &Path) -> Result<(), ShellError> {
-    if std::process::Command::new("wt.exe")
-        .arg("-d")
-        .arg(dir)
-        .spawn()
-        .is_ok()
-    {
-        return Ok(());
-    }
-
-    std::process::Command::new("powershell.exe")
-        .arg("-NoExit")
-        .arg("-Command")
-        .arg(format!(
-            "Set-Location -LiteralPath '{}'",
-            dir.to_string_lossy().replace('\'', "''")
-        ))
-        .spawn()
-        .map_err(|e| ShellError::Windows(format!("启动终端失败: {e}")))?;
-    Ok(())
-}
+pub use crate::worker::terminal::{
+    TerminalLaunchPlan, build_terminal_launch_plan, open_in_terminal, resolve_system32_exe,
+    resolve_windows_applet_path,
+};
 
 /// Result of a Windows Shell file operation distinguishing full completion from user abort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

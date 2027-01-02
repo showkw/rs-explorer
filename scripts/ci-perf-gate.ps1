@@ -126,13 +126,12 @@ function Evaluate-PerfGate {
         }
     )
 
-    if ($PeakMemoryMb -ge 0) {
-        $rows += [pscustomobject]@{
-            Name = "Peak Working Set (MB)"
-            Measured = $PeakMemoryMb
-            Threshold = $LimitPeakMemoryMb
-            Passed = ($PeakMemoryMb -le $LimitPeakMemoryMb)
-        }
+    $memMeasured = ($PeakMemoryMb -ge 0)
+    $rows += [pscustomobject]@{
+        Name = "Peak Working Set (MB)"
+        Measured = $PeakMemoryMb
+        Threshold = $LimitPeakMemoryMb
+        Passed = ($memMeasured -and ($PeakMemoryMb -le $LimitPeakMemoryMb))
     }
 
     $failures = @($rows | Where-Object { -not $_.Passed })
@@ -152,7 +151,7 @@ function Format-SummaryTable {
     )
     foreach ($row in $Rows) {
         $status = if ($row.Passed) { "PASS" } else { "FAIL" }
-        $m = Format-MetricNumber $row.Measured
+        $m = if ($row.Measured -lt 0) { "N/A" } else { Format-MetricNumber $row.Measured }
         $t = Format-MetricNumber $row.Threshold
         $lines += "| $($row.Name) | $m | <= $t | $status |"
     }
@@ -234,10 +233,12 @@ function Invoke-SelfTest {
     Assert-True (-not $evalPinyinFail.Passed) "Expected Pinyin100k regression to fail"
     $assertions += 1
 
-    # 5. Peak memory regression must fail.
+    # 5. Peak memory regression and unavailable peak memory must both fail.
     $evalMemFail = Evaluate-PerfGate -Metrics $parsed.Metrics -PeakMemoryMb 600.0 -LimitSystem32Ms 250 -LimitSort100kMs 1500 -LimitPinyin100kMs 250 -LimitPeakMemoryMb 512
     Assert-True (-not $evalMemFail.Passed) "Expected PeakWorkingSet regression to fail"
-    $assertions += 1
+    $evalMemMissing = Evaluate-PerfGate -Metrics $parsed.Metrics -PeakMemoryMb -1.0 -LimitSystem32Ms 250 -LimitSort100kMs 1500 -LimitPinyin100kMs 250 -LimitPeakMemoryMb 512
+    Assert-True (-not $evalMemMissing.Passed) "Expected unavailable PeakWorkingSet (-1) to fail gate"
+    $assertions += 2
 
     # 6. Malformed or incomplete output must fail.
     $badMissing = "=== rs-explorer bench-probe ===`n[real-dir] path=C:\Windows\System32 entries=10 batches=1 elapsed=1.00ms"

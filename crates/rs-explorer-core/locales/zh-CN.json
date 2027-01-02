@@ -317,5 +317,22 @@
   "msg_undone_move": "已撤销移动操作",
   "msg_undone_copy": "已撤销复制（副本已移入回收站）",
   "msg_redone_move": "已重做移动操作",
-  "msg_redone_copy": "已重做复制操作"
+  "msg_redone_copy": "已重做复制操作",
+  "dnd_drop_copy": "释放以复制到当前文件夹",
+  "dnd_drop_move": "释放以移动到当前文件夹",
+  "dnd_drop_link": "释放以在此创建快捷方式",
+  "set_import_shellbags": "导入 Windows 文件夹视图记录 (ShellBags)",
+  "set_import_shellbags_desc": "只读导入原生文件资源管理器记住的每目录视图模式，不覆盖已有自定义",
+  "msg_shellbags_imported": "已导入 Windows 文件夹视图记录",
+  "media_duration": "时长",
+  "media_bitrate": "比特率",
+  "media_title": "标题",
+  "media_artist": "艺术家",
+  "media_album": "唱片集",
+  "upd_checking": "正在检查更新...",
+  "upd_up_to_date": "已是最新版本",
+  "upd_available": "发现新版本",
+  "upd_no_releases": "尚未发布正式版本",
+  "upd_failed": "检查更新失败",
+  "upd_open_release": "前往下载"
 }

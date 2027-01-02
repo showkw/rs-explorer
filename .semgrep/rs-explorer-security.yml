@@ -1,0 +1,111 @@
+rules:
+  - id: rs-explorer.redteam.terminal-powershell-set-location-injection
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Never interpolate filesystem paths into PowerShell `-Command` / `Set-Location` strings
+      (PowerShell treats Unicode curly quotes U+2018/U+2019/U+201A/U+201B as `'`). Pass the
+      directory strictly via `Command::current_dir(dir)` with `-NoExit`.
+    paths:
+      exclude:
+        - crates/rs-explorer-e2e/**
+    pattern-regex: '(?i)Set-Location\s+-LiteralPath'
+    metadata:
+      category: security
+      cwe: "CWE-78: OS Command Injection"
+      confidence: HIGH
+
+  - id: rs-explorer.redteam.bare-system-command-name
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Do not invoke bare Windows system executable names via `Command::new(...)` (vulnerable to
+      CWD/PATH binary hijacking). Resolve an absolute path via `GetSystemDirectoryW`
+      (`resolve_system32_exe` or `resolve_system_tar_exe`).
+    paths:
+      exclude:
+        - crates/rs-explorer-e2e/**
+    pattern-regex: '(?i)Command::new\(\s*r?"(powershell(\.exe)?|pwsh(\.exe)?|rundll32(\.exe)?|tar(\.exe)?|wt(\.exe)?|cmd(\.exe)?)"\s*\)'
+    metadata:
+      category: security
+      cwe: "CWE-427: Uncontrolled Search Path Element"
+      confidence: HIGH
+
+  - id: rs-explorer.redteam.hardcoded-c-windows-system32-command
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Avoid hardcoding `C:\Windows\System32` in `Command::new(...)`; resolve dynamically via
+      `GetSystemDirectoryW` (`resolve_system32_exe` / `resolve_system_tar_exe`).
+    paths:
+      exclude:
+        - crates/rs-explorer-e2e/**
+    pattern-regex: '(?i)Command::new\(\s*r?"C:\\+Windows\\+System32'
+    metadata:
+      category: security
+      cwe: "CWE-427: Uncontrolled Search Path Element"
+      confidence: HIGH
+
+  - id: rs-explorer.redteam.dotnet-alldirectories-reparse-traversal
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Forbidden `[System.IO.SearchOption]::AllDirectories` follows NTFS junctions/symlinks
+      unboundedly (archive circular DoS / external file exfiltration). Use an iterative stack that
+      skips `FileAttributes::ReparsePoint`.
+    paths:
+      exclude:
+        - crates/rs-explorer-e2e/**
+    pattern-regex: '(?i)SearchOption\]::AllDirectories'
+    metadata:
+      category: security
+      cwe: "CWE-59: Improper Link Resolution Before File Access"
+      confidence: HIGH
+
+  - id: rs-explorer.redteam.named-pipe-default-dacl
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      `CreateNamedPipeW`/`CreateNamedPipeA` must pass an explicit private non-inherited
+      `SECURITY_ATTRIBUTES` (`PrivateSecurityDescriptor::for_current_user_pipe()`), never `None`
+      or a null pointer.
+    paths:
+      exclude:
+        - crates/rs-explorer-e2e/**
+    pattern-regex: 'CreateNamedPipe[AW]\s*\((?:[^;{}]*?),\s*(?:Option::)?None\s*\)|CreateNamedPipe[AW]\s*\((?:[^;{}]*?),\s*Some\(\s*(?:std::ptr::)?null'
+    metadata:
+      category: security
+      cwe: "CWE-732: Incorrect Permission Assignment for Critical Resource"
+      confidence: HIGH
+
+  - id: rs-explorer.redteam.unverified-shared-index-cache-path
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Non-C index cache directories must use a top-level per-user SID-hashed private directory
+      (`\.rs-explorer-cache-<sid_hash>\indexes`) with `create_private_directory`, never a shared
+      `.rs-explorer-cache\indexes` root.
+    paths:
+      exclude:
+        - crates/rs-explorer-e2e/**
+    pattern-regex: '(?i)\.join\("\.rs-explorer-cache"\)\s*\.join\("indexes"\)|\\\.rs-explorer-cache\\+indexes'
+    metadata:
+      category: security
+      cwe: "CWE-377: Insecure Temporary File"
+      confidence: HIGH
+
+  - id: rs-explorer.redteam.panic-abort-forbidden
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      Release and workspace Cargo profiles must never set `panic = "abort"` (violates Never Freeze
+      & worker fault-isolation invariant).
+    paths:
+      include:
+        - Cargo.toml
+        - "**/Cargo.toml"
+    pattern-regex: '(?m)^\s*panic\s*=\s*["'']abort["'']'
+    metadata:
+      category: security
+      cwe: "CWE-248: Uncaught Exception"
+      confidence: HIGH

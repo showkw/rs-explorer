@@ -171,13 +171,18 @@ impl ExplorerApp {
                 let dir = self.workspace.active_tab().current_path.clone();
                 self.shell_worker.send(ShellRequest::OpenTerminal { dir });
             }
+            AddressAction::OpenApplet(applet) => {
+                self.shell_worker.send(ShellRequest::OpenApplet {
+                    hwnd: super::extract_hwnd(window),
+                    applet,
+                });
+            }
             AddressAction::OpenTarget(target) => {
-                let work_dir = (!self.workspace.active_tab().is_virtual())
-                    .then(|| self.workspace.active_tab().current_path.clone());
+                // Never pass the untrusted active folder as `lpDirectory` for URLs/URIs.
                 self.shell_worker.send(ShellRequest::OpenTarget {
                     hwnd: super::extract_hwnd(window),
                     target,
-                    work_dir,
+                    work_dir: None,
                 });
             }
             AddressAction::NavigatePath => {
@@ -201,8 +206,7 @@ impl ExplorerApp {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            // Match native Windows Explorer: clearing the entire name (or deleting the entire
-            // stem of a non-dotfile so only `.txt` remains) cleanly preserves the default name!
+            // Clearing the entire name (or non-dotfile stem) preserves the default name.
             let empty_stem_only = !orig_name.starts_with('.')
                 && trimmed.starts_with('.')
                 && trimmed.len() > 1
@@ -478,6 +482,7 @@ impl ExplorerApp {
                             pixels,
                             source_dimensions,
                             exif,
+                            media_meta,
                         } => {
                             let w = pixels.width;
                             let h = pixels.height;
@@ -486,6 +491,7 @@ impl ExplorerApp {
                                     .map(|img| (img, w, h));
                             app.preview_state.source_dimensions = source_dimensions;
                             app.preview_state.exif = exif;
+                            app.preview_state.media_meta = media_meta;
                             app.preview_state.text_snippet = None;
                             app.preview_state.highlighted_lines = None;
                             app.preview_state.is_markdown = false;
@@ -499,15 +505,18 @@ impl ExplorerApp {
                             app.preview_state.image_preview = None;
                             app.preview_state.source_dimensions = None;
                             app.preview_state.exif = None;
+                            app.preview_state.media_meta = None;
                             app.preview_state.text_snippet = Some(text);
                             app.preview_state.highlighted_lines = highlighted_lines;
                             app.preview_state.is_markdown = is_markdown;
                             app.preview_state.is_binary = false;
                         }
-                        PreviewPayload::Unsupported => {
+                        PreviewPayload::Unsupported { media_meta } => {
                             app.preview_state.image_preview = None;
-                            app.preview_state.source_dimensions = None;
+                            app.preview_state.source_dimensions =
+                                media_meta.as_ref().and_then(|m| m.dimensions);
                             app.preview_state.exif = None;
+                            app.preview_state.media_meta = media_meta;
                             app.preview_state.text_snippet = None;
                             app.preview_state.highlighted_lines = None;
                             app.preview_state.is_markdown = false;

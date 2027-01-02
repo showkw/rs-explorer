@@ -8,11 +8,11 @@ use chrono::{Datelike, Local, TimeZone};
 use crate::CoreError;
 use crate::entry::{EntryAttributes, FileEntry, FileKind};
 
-pub use super::libarchive_io::resolve_system_tar_exe;
 use super::libarchive_io::{
     TempDirGuard, atomic_publish_no_replace, build_tar_command, create_unique_dir,
-    decode_platform_bytes, run_bounded_command, verify_safe_extracted_file,
+    decode_platform_bytes, run_bounded_command,
 };
+pub use super::libarchive_io::{resolve_system_tar_exe, verify_safe_extracted_file};
 use super::sanitize_zip_member_path;
 
 /// Maximum bytes accepted from `tar.exe -tvf` stdout (16 MiB).
@@ -474,9 +474,10 @@ fn extract_into_stage(archive: &Path, clean: &str, stage: &Path) -> io::Result<P
     ))
 }
 
-/// Escape `bsdtar` fnmatch metacharacters (`[`, `*`, `?`) so literal bracket filenames like
-/// `[2026] report.txt` extract reliably and wildcard injection is impossible.
-fn escape_bsdtar_glob(path: &str) -> String {
+/// Escape `bsdtar` fnmatch metacharacters (`[`, `*`, `?`) using bracket classes so literal
+/// filenames like `[2026] report.txt` extract safely on Windows and wildcard injection fails.
+#[must_use]
+pub fn escape_bsdtar_glob(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for ch in path.chars() {
         match ch {

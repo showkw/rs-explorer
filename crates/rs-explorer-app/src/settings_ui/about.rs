@@ -6,6 +6,7 @@ use gpui::{
 };
 use rs_explorer_core::i18n::current_strings;
 
+use crate::actions::integrations::UpdateUiState;
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
 
@@ -120,6 +121,14 @@ pub(super) fn render_about_page(
                                         .text_size(px(11.0))
                                         .text_color(theme.text_muted)
                                         .child("© 2026 rs-explorer contributors · Rust + GPUI + windows-rs"),
+                                )
+                                .when_some(
+                                    render_update_status_badge(
+                                        &app.integrations.update_state,
+                                        theme,
+                                        cx,
+                                    ),
+                                    |el, badge| el.child(badge),
                                 ),
                         ),
                 )
@@ -140,11 +149,15 @@ pub(super) fn render_about_page(
                         ))
                         .child(action_btn(
                             "about-updates-btn",
-                            s.about_check_updates,
+                            if matches!(app.integrations.update_state, UpdateUiState::Checking) {
+                                s.upd_checking
+                            } else {
+                                s.about_check_updates
+                            },
                             false,
                             theme,
-                            cx.listener(|this, _, window, _| {
-                                this.open_external_url(RELEASES_URL, window);
+                            cx.listener(|this, _, _, cx| {
+                                this.check_github_updates_async(cx);
                             }),
                         ))
                         .child(action_btn(
@@ -361,6 +374,83 @@ pub(super) fn render_about_page(
             theme,
         ))
         .into_any_element()
+}
+
+fn render_update_status_badge(
+    state: &UpdateUiState,
+    theme: &ExplorerTheme,
+    cx: &mut Context<ExplorerApp>,
+) -> Option<AnyElement> {
+    let s = current_strings();
+    match state {
+        UpdateUiState::Idle => None,
+        UpdateUiState::Checking => Some(
+            div()
+                .mt_1()
+                .text_xs()
+                .text_color(theme.text_secondary)
+                .child(s.upd_checking)
+                .into_any_element(),
+        ),
+        UpdateUiState::UpToDate { latest } => Some(
+            div()
+                .mt_1()
+                .text_xs()
+                .text_color(theme.accent)
+                .child(format!("{} ({latest})", s.upd_up_to_date))
+                .into_any_element(),
+        ),
+        UpdateUiState::NoReleases => Some(
+            div()
+                .mt_1()
+                .text_xs()
+                .text_color(theme.text_muted)
+                .child(s.upd_no_releases)
+                .into_any_element(),
+        ),
+        UpdateUiState::Failed(err) => Some(
+            div()
+                .mt_1()
+                .text_xs()
+                .text_color(theme.danger)
+                .child(format!("{}: {err}", s.upd_failed))
+                .into_any_element(),
+        ),
+        UpdateUiState::Available(info) => {
+            let url = info.html_url.clone();
+            let tag = info.tag_name.clone();
+            Some(
+                div()
+                    .mt_1()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.accent)
+                            .child(format!("{}: {tag}", s.upd_available)),
+                    )
+                    .child(
+                        div()
+                            .id("about-open-release-btn")
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(4.0))
+                            .bg(theme.accent)
+                            .text_xs()
+                            .text_color(theme.surface_bg)
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, _| {
+                                this.open_external_url(&url, window);
+                            }))
+                            .child(s.upd_open_release),
+                    )
+                    .into_any_element(),
+            )
+        }
+    }
 }
 
 fn link_chip(

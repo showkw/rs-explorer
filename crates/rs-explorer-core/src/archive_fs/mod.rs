@@ -404,8 +404,39 @@ where
     Ok(emitted)
 }
 
+fn is_windows_reserved_device_name(seg: &str) -> bool {
+    let stem = seg.split('.').next().unwrap_or(seg);
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 /// Sanitize an archive member path against Zip-Slip / Tar-Slip (`..` traversal, leading
-/// absolute slash/UNC, drive letters/ADS `:`, and NUL/control bytes).
+/// absolute slash/UNC, drive letters/ADS `:`, NUL/control bytes, Win32 reserved device names,
+/// and trailing dots/spaces).
 #[must_use]
 pub fn sanitize_zip_member_path(raw: &str) -> Option<String> {
     if raw.is_empty()
@@ -420,7 +451,11 @@ pub fn sanitize_zip_member_path(raw: &str) -> Option<String> {
         if seg.is_empty() || seg == "." {
             continue;
         }
-        if seg == ".." || seg.contains(':') {
+        if seg == ".."
+            || seg.contains(':')
+            || seg.ends_with(['.', ' '])
+            || is_windows_reserved_device_name(seg)
+        {
             return None;
         }
         parts.push(seg);

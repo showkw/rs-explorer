@@ -32,10 +32,9 @@ fn e2e_shell_worker_ops_clipboard_and_real_icons() {
             base_name: "新建文件夹".to_string(),
         });
         match wait_shell_event(&worker, Duration::from_secs(5)) {
-            ShellEvent::Info {
-                select_path: Some(p),
-                ..
-            } => assert!(p.is_dir()),
+            ShellEvent::Created {
+                path, is_dir: true, ..
+            } => assert!(path.is_dir()),
             other => panic!("unexpected CreateFolder event: {other:?}"),
         }
     }
@@ -290,17 +289,21 @@ fn e2e_shell_worker_ops_clipboard_and_real_icons() {
         }
         worker.send(ShellRequest::DismissContextMenu { session_id: 99 });
 
-        // 8. Real New-menu creators (Text, BMP, empty ZIP) emit `auto_rename: true` + Compress/Extract.
+        // 8. Real New-menu creators (Text, BMP, empty ZIP) emit `ShellEvent::Created` with file identity.
         worker.send(ShellRequest::CreateTextFile {
             dir: src_dir.path().to_path_buf(),
             base_stem: "e2e_note".to_string(),
         });
         match wait_shell_event(&worker, Duration::from_secs(5)) {
-            ShellEvent::Info {
-                select_path: Some(p),
-                auto_rename: true,
+            ShellEvent::Created {
+                path,
+                is_dir: false,
+                identity,
                 ..
-            } => assert!(p.is_file() && p.extension().is_some_and(|e| e == "txt")),
+            } => {
+                assert!(path.is_file() && path.extension().is_some_and(|e| e == "txt"));
+                assert!(identity.is_some(), "created file must capture FileIdentity");
+            }
             other => panic!("unexpected CreateTextFile event: {other:?}"),
         }
         worker.send(ShellRequest::CreateBmpFile {
@@ -308,11 +311,15 @@ fn e2e_shell_worker_ops_clipboard_and_real_icons() {
             base_stem: "e2e_img".to_string(),
         });
         match wait_shell_event(&worker, Duration::from_secs(5)) {
-            ShellEvent::Info {
-                select_path: Some(p),
-                auto_rename: true,
+            ShellEvent::Created {
+                path,
+                is_dir: false,
+                identity,
                 ..
-            } => assert_eq!(fs::read(&p).expect("read bmp").len(), 58),
+            } => {
+                assert_eq!(fs::read(&path).expect("read bmp").len(), 58);
+                assert!(identity.is_some());
+            }
             other => panic!("unexpected CreateBmpFile event: {other:?}"),
         }
         worker.send(ShellRequest::CreateEmptyZip {
@@ -320,11 +327,15 @@ fn e2e_shell_worker_ops_clipboard_and_real_icons() {
             base_stem: "e2e_empty".to_string(),
         });
         match wait_shell_event(&worker, Duration::from_secs(5)) {
-            ShellEvent::Info {
-                select_path: Some(p),
-                auto_rename: true,
+            ShellEvent::Created {
+                path,
+                is_dir: false,
+                identity,
                 ..
-            } => assert_eq!(&fs::read(&p).expect("read zip")[0..4], b"PK\x05\x06"),
+            } => {
+                assert_eq!(&fs::read(&path).expect("read zip")[0..4], b"PK\x05\x06");
+                assert!(identity.is_some());
+            }
             other => panic!("unexpected CreateEmptyZip event: {other:?}"),
         }
 

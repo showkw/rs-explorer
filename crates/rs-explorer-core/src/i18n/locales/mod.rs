@@ -368,6 +368,23 @@ fn parse_locale_json(locale: UiLocale, raw: &str) -> UiStrings {
         msg_undone_copy: take(&mut m, "msg_undone_copy"),
         msg_redone_move: take(&mut m, "msg_redone_move"),
         msg_redone_copy: take(&mut m, "msg_redone_copy"),
+        dnd_drop_copy: take(&mut m, "dnd_drop_copy"),
+        dnd_drop_move: take(&mut m, "dnd_drop_move"),
+        dnd_drop_link: take(&mut m, "dnd_drop_link"),
+        set_import_shellbags: take(&mut m, "set_import_shellbags"),
+        set_import_shellbags_desc: take(&mut m, "set_import_shellbags_desc"),
+        msg_shellbags_imported: take(&mut m, "msg_shellbags_imported"),
+        media_duration: take(&mut m, "media_duration"),
+        media_bitrate: take(&mut m, "media_bitrate"),
+        media_title: take(&mut m, "media_title"),
+        media_artist: take(&mut m, "media_artist"),
+        media_album: take(&mut m, "media_album"),
+        upd_checking: take(&mut m, "upd_checking"),
+        upd_up_to_date: take(&mut m, "upd_up_to_date"),
+        upd_available: take(&mut m, "upd_available"),
+        upd_no_releases: take(&mut m, "upd_no_releases"),
+        upd_failed: take(&mut m, "upd_failed"),
+        upd_open_release: take(&mut m, "upd_open_release"),
     };
 
     assert!(

@@ -29,6 +29,15 @@ use crate::actions::bind_keys;
 use crate::explorer_view::ExplorerApp;
 
 fn main() {
+    // Out-of-process crash-isolated thumbnail worker (`current_exe --shellguard`):
+    // exit immediately before initializing GPUI, D3D11, or logging.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == rs_explorer_shell::SHELLGUARD_ARG)
+    {
+        std::process::exit(rs_explorer_shell::run_shellguard_worker());
+    }
+
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     let (initial_path, force_new_window, initial_virtual) = parse_startup_args(std::env::args_os());
@@ -130,8 +139,9 @@ fn main() {
         .detach_and_log_err(cx);
     });
 
-    // Window is already closed; wait cleanly for any in-flight file transfers or shell mutations
-    // to finish cancelling/cleaning staging files before process termination.
+    // Window is already closed; shut down the isolated thumbnail sandbox and wait cleanly for
+    // any in-flight file transfers or shell mutations before process termination.
+    crate::explorer_ops::preview_ops::shutdown_shellguard();
     rs_explorer_core::transfer::wait_for_in_flight_transfers(std::time::Duration::from_secs(5));
     rs_explorer_shell::wait_for_in_flight_mutations(std::time::Duration::from_secs(30));
 }

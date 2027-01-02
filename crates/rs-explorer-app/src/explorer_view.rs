@@ -20,6 +20,7 @@ use rs_explorer_core::win_profile::{OneDriveFolder, ShellNewEntry, WslDistro};
 use rs_explorer_shell::ShellWorker;
 use rs_explorer_view::{ExplorerWorkspace, TabLocation};
 
+use crate::actions::integrations::IntegrationState;
 use crate::actions::wire_explorer_actions;
 use crate::explorer_ops::folder_prefs::restore_startup_tabs;
 use crate::explorer_ops::marquee_ops::DragUiState;
@@ -53,6 +54,7 @@ pub struct ExplorerApp {
     pub watcher: Option<DirectoryWatcher>,
     pub shell_worker: ShellWorker,
     pub transfer: TransferUiState,
+    pub integrations: IntegrationState,
     pub ipc_server: Option<IpcServer>,
     pub pending_ipc_opens: Vec<Option<PathBuf>>,
     pub pending_close_tab_ids: Vec<u64>,
@@ -268,6 +270,7 @@ impl ExplorerApp {
             watcher,
             shell_worker,
             transfer: TransferUiState::spawn(),
+            integrations: IntegrationState::default(),
             ipc_server,
             pending_ipc_opens: Vec::new(),
             pending_close_tab_ids: Vec::new(),
@@ -336,6 +339,8 @@ impl ExplorerApp {
         }
         app.sync_sidebar_expand_to_current();
         app.sync_watcher_and_title(window);
+        let appearance_sub = app.init_integrations(window, cx);
+        app._subscriptions.push(appearance_sub);
         app.spawn_event_bridge(cx);
         app.refresh_default_folder_handler_async(cx);
         app.focus_handle.focus(window, cx);
@@ -457,6 +462,7 @@ impl Render for ExplorerApp {
             )
             .child(statusbar)
             .when_some(marquee_overlay, |el, mq| el.child(mq))
+            .when_some(self.render_ole_drop_banner(&theme), |el, dnd| el.child(dnd))
             .when_some(render_transfer_panel(self, &theme, cx), |el, tp| {
                 el.child(tp)
             })

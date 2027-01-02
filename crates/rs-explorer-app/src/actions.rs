@@ -1,3 +1,4 @@
+pub mod integrations;
 mod nav_ops;
 mod wiring;
 

@@ -317,5 +317,22 @@
   "msg_undone_move": "移動を元に戻しました",
   "msg_undone_copy": "コピーを元に戻しました（複製をごみ箱へ移動）",
   "msg_redone_move": "移動をやり直しました",
-  "msg_redone_copy": "コピーをやり直しました"
+  "msg_redone_copy": "コピーをやり直しました",
+  "dnd_drop_copy": "ドロップしてこのフォルダーにコピー",
+  "dnd_drop_move": "ドロップしてこのフォルダーに移動",
+  "dnd_drop_link": "ドロップしてショートカットを作成",
+  "set_import_shellbags": "Windows フォルダー表示設定をインポート (ShellBags)",
+  "set_import_shellbags_desc": "エクスプローラーのフォルダー別表示を読み取り専用で取り込みます（既存設定は上書きしません）",
+  "msg_shellbags_imported": "Windows フォルダー表示設定をインポートしました",
+  "media_duration": "長さ",
+  "media_bitrate": "ビットレート",
+  "media_title": "タイトル",
+  "media_artist": "アーティスト",
+  "media_album": "アルバム",
+  "upd_checking": "更新を確認しています...",
+  "upd_up_to_date": "最新バージョンです",
+  "upd_available": "新しいバージョンがあります",
+  "upd_no_releases": "公式リリースはまだありません",
+  "upd_failed": "更新の確認に失敗しました",
+  "upd_open_release": "ダウンロード"
 }

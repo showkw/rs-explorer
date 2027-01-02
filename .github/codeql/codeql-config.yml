@@ -1,0 +1,11 @@
+name: "rs-explorer Rust CodeQL Security Config"
+
+queries:
+  - uses: security-and-quality
+
+paths:
+  - crates
+  - tools
+
+paths-ignore:
+  - crates/rs-explorer-e2e/**

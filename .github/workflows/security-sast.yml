@@ -1,0 +1,107 @@
+# Automated Red-Team SAST (Semgrep + CodeQL + Offline Security Invariant Gate).
+name: Security SAST
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  schedule:
+    - cron: '17 19 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-sast-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  redteam-rules:
+    name: Red-Team Invariant Rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Self-test Red-Team SAST gate script
+        shell: pwsh
+        run: ./scripts/check-redteam-rules.ps1 -SelfTest
+
+      - name: Run Red-Team SAST gate against production crates
+        shell: pwsh
+        run: ./scripts/check-redteam-rules.ps1
+
+  semgrep:
+    name: Semgrep Red-Team Ruleset
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Semgrep CLI (pinned)
+        run: python3 -m pip install --no-cache-dir semgrep==1.190.0
+
+      - name: Run Semgrep with rs-explorer Red-Team rules
+        run: |
+          semgrep scan \
+            --config .semgrep/rs-explorer-security.yml \
+            --error \
+            --metrics=off \
+            --sarif \
+            --output semgrep.sarif \
+            crates tools Cargo.toml
+
+      - name: Upload Semgrep SARIF to GitHub Code Scanning
+        if: always() && hashFiles('semgrep.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep-redteam
+
+  codeql-rust:
+    name: CodeQL (Rust / Windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $toolchain = "$((Get-Content .rust-version -Raw).Trim())-x86_64-pc-windows-msvc"
+          rustup toolchain install $toolchain --profile minimal --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default $toolchain
+
+      - name: Initialize CodeQL for Rust
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: rust
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: "/language:rust"

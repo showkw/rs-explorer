@@ -17,7 +17,7 @@
 - [x] 读取并保留目录 `desktop.ini` 自定义文件夹图标（零额外普通目录 I/O，基于 `READONLY`/`SYSTEM` 标记异步加载原生路径图标）与每目录独立视图/排序/分组记忆（本地有界 128 目录持久化，绝不篡改系统 ShellBags）
 - [x] 零开销解码 Windows Cloud Files / OneDrive 云端同步状态徽标（直接从 `FindFirstFileExW` 属性位识别仅云端 `☁` / 本地可用 `✓` / 始终保留 `●✓`，0 额外系统调用）
 - [x] 只读原样继承 Windows 原生「库 (Libraries)」(`%APPDATA%\Microsoft\Windows\Libraries\*.library-ms` 与注册表 `System.IsPinnedToNameSpaceTree` 显示偏好) 及 `%USERPROFILE%\Links\*.lnk` 原生收藏夹链接
-- [ ] 导入系统原生二进制 ShellBags 注册表视图记录
+- [x] 只读导入系统原生二进制 ShellBags 注册表视图记录（`BagMRU`/`Bags\*\Shell` 完整解析 `0xBEEF0004` 长文件名与视图模式，设置页一键只读导入且绝不覆盖用户已有配置）
 
 ## 一、窗口、标题栏与多标签页 (Window, Titlebar & Tabs)
 - [x] 原生 Windows 11 DWM 材质（`MicaAlt` / `Mica` / 纯色）、浅色/深色/跟随系统切换，以及零依赖嵌入原生多分辨率应用图标（`.ico` 资源 + `WM_SETICON` 任务栏/窗口图标）
@@ -25,8 +25,9 @@
 - [x] 标准原生窗口控制按钮（最小化/最大化/还原/关闭）、无边框标题栏拖拽区，以及窗口按钮紧靠左侧的快捷皮肤选择与浅/深色主题切换按钮
 - [x] 标签页右键菜单（复制标签页、关闭其他标签页、关闭右侧标签页、关闭标签页）、标签页栏左键拖拽平滑重排顺序与可选「启动时恢复上次打开的标签页」会话恢复开关
 - [x] 窗口位置、尺寸与最大化状态持久化（含多显示器安全可见性校验，最大化时不覆盖窗口还原几何）
-- [ ] 标签页拖出分离为独立窗口、拖入另一窗口合并
-- [ ] 单实例进程唤起与可选、可逆、无侵入的 `Win+E` 快捷键接管
+- [x] 标签页垂直拖出分离为独立窗口与标签右键「移至新窗口」
+- [ ] 跨窗口拖拽合并标签页
+- [x] 单实例 Named Pipe 进程唤起（SID+Session 隔离与 `FILE_FLAG_FIRST_PIPE_INSTANCE` 原子选主）与零 UAC 可选、可逆、无侵入的 HKCU 默认文件夹接管（设置页一键切换与崩溃可恢复还原）
 
 ## 二、导航栏、面包屑地址栏与路径解析 (Navigation & Address Bar)
 - [x] 后退 / 前进 / 向上（支持 `子目录 -> 父目录 -> 此电脑 -> 主文件夹`）/ 刷新（`F5`）与鼠标侧键 4/5 导航
@@ -60,8 +61,10 @@
 ## 五、选择、键盘交互与拖放 (Selection, Keyboard & Drag-and-Drop)
 - [x] 单击选择、点击空白取消选择、Ctrl 反选、`Shift` 范围连选、全选（`Ctrl+A`）、反选、方向键导航与排序翻转保持焦点
 - [x] 中文拼音首字母与英文前缀连续循环快速定位（`Explorer && !TextField` 上下文隔离，绝不拦截输入框按键）
+- [x] 原生 Windows 11 100% 快捷键全覆盖（`Ctrl+Shift+1..8`/`Ctrl+Alt+1..8` 全 8 视图、二维方向键与 `Ctrl+方向键`/`Ctrl+Space` 离散多选、`Home`/`End`/`PageUp`/`PageDown`、`Ctrl+1..9`、`Ctrl+PageUp/Down`、`Ctrl+N`/`Ctrl+F4`/`Ctrl+D`、`Ctrl+Shift+C`/`E`/`Enter`、`Shift+F10`/菜单键、`F3`/`F4`/`F6`/`Shift+F6`/`F11`、`Alt+双击`、`Ctrl+=`/`Ctrl+Numpad+` 自动适配列宽，含 7 语分类快捷键页）
 - [x] 鼠标空白处拉框多选（Rubber-band Selection，基于 GPUI 真实视口几何精确支持详细信息/分组/纵向列表/图标网格全部视图、`Ctrl` 增量反选与滚屏防越界）
-- [ ] 完整 Windows OLE 拖放（窗口内/跨标签/跨进程移动复制、Ctrl/Shift/Alt 修饰符、悬停标签/目录自动展开、7-Zip 虚拟文件）
+- [x] 原生 Windows COM OLE 拖放接收（窗口级 `IDropTarget` 接收跨进程 `CF_HDROP` UTF-16 中文路径、非阻塞 `QueryGetData` 悬停、同卷 Optimized Move / 跨卷复制 / `Ctrl`/`Shift`/`Alt` 修饰符反馈、虚拟目录禁放保护与 Fluent 悬浮提示条；底层 `IDataObject`/`IDropSource`/`DoDragDrop` 已在 `rs-explorer-shell` 实现并验证）
+- [ ] 文件列表向外部窗口拖出手势（安全延迟触发 `DoDragDrop`）、悬停标签/目录自动展开与 7-Zip 虚拟文件拖出
 - [x] `Ctrl+滚轮` 平滑切换图标缩放尺寸与 `Ctrl+X` 剪切项目半透明视觉标识
 
 ## 六、文件操作、剪贴板与撤销栈 (File Operations, Clipboard & Undo)
@@ -69,20 +72,21 @@
 - [x] 原地 `F2` 重命名（智能仅选不含扩展名的主文件名、完整 IME/UTF-8 边界安全、鼠标拖选与点空白处失焦自动保存、删空/仅剩扩展名自动还原默认名、Windows 非法字符与保留设备名校验、`Tab`/`Shift+Tab` 连续重命名下一项）
 - [x] 系统剪贴板 `CF_HDROP` 互通（复制/剪切/粘贴）与「复制文件地址」
 - [x] 真实 Windows 回收站删除（`Delete`）与永久删除（`Shift+Delete`）
-- [x] 本地操作撤销/重做栈（`Ctrl+Z` / `Ctrl+Y`：重命名撤销/重做）
+- [x] 本地全类型操作撤销/重做栈（`Ctrl+Z` / `Ctrl+Y`：重命名、新建安全回收入回收站、复制副本撤销、移动还原，基于 `FileIdentity` 预校验与单在途锁严防误删误覆）
 - [x] 「新建」菜单动态读取系统 `ShellNew` 注册表扩展类型（后台只读解析 `PostSetup\ShellNew` 与 `HKCR\.ext\ShellNew` 的 `TemplateFile`/`Data`/`NullFile`，拒绝 `Command` 注入，带系统真实扩展名图标且创建后自动触发原地重命名）
-- [x] 剪切项目半透明视觉标识（0.46 不透明度）与本地重命名撤销/重做；持续扩展更多操作类型撤销支持
-- [x] 内置高速多线程异步文件传输引擎（独立后台线程零阻塞、同卷原子秒级移动、1 MiB 分块临时文件原子落盘、实时 MB/s 速度曲线、协同暂停/继续、即时取消零残留、交互式冲突解决：替换/跳过/保留两者 + 应用于所有剩余冲突、防循环子目录拷贝）
+- [x] 剪切项目半透明视觉标识（0.46 不透明度）
+- [x] 内置高速多线程异步文件传输引擎（独立后台线程零阻塞、同卷原子秒级移动、原生 Win32 `CopyFileExW` 临时文件原子落盘完整保留 NTFS ADS 与属性/时间戳、显式迭代栈免疫深层目录溢出、实时 MB/s 速度曲线、协同暂停/继续、即时取消零残留、交互式冲突解决：替换/跳过/保留两者 + 应用于所有剩余冲突、防循环子目录拷贝）
 
 ## 七、右键上下文菜单与系统集成 (Context Menus & Shell Integration)
 - [x] 全自绘双层 Windows 11 Fluent 右键菜单：一层瞬开菜单（含快捷图标条、打开/打开方式/以管理员运行/固定到快速访问/收藏/压缩 ZIP/解压缩全部/复制路径/终端/属性，并自动前置多达 7 项常用第三方应用扩展）+「显示更多选项」在 GPUI 自绘浮层中完整渲染所有 Windows `IContextMenu` 扩展、真实 64 位 GDI/DIB 图标、像素级对齐级联子菜单与安全底部边距防裁切
 - [x] 顶部原生命令栏：并列「新建 ⌄ / 排序 ⌄ / 查看 ⌄ / 选项 ⌄」下拉菜单（含唤起 Windows 原生文件夹选项与关于入口）、右侧独立「预览」与「设置」（`Ctrl+,`）按钮，以及「此电脑」与各磁盘独立右键菜单（映射/断开网络驱动器、展开/折叠及完整系统扩展「显示更多选项」）
 - [x] 默认程序打开、`.lnk` 文件夹快捷方式 COM 解析直达应用内导航（不拉起 `explorer.exe`）、「打开方式 (Open With)」弹窗、「以管理员身份运行」、系统属性弹窗（`Alt+Enter`）、在 Windows Terminal / PowerShell 中打开、在新窗口中打开
 - [x] 压缩为 ZIP / 解压缩全部（调用系统内置 `tar.exe` / libarchive，支持中文路径）
-- [ ] 一层右键菜单直出 Windows 11 现代 MSIX/Appx `IExplorerCommand` 扩展项
+- [x] 一层右键菜单直出 Windows 11 现代 MSIX/Appx `IExplorerCommand` 扩展项（严格 `{GUID}` 校验与去重，COM STA 线程安全调用）
 - [x] 只读穿透浏览 `.zip` 压缩包如同普通文件夹（纯 Rust 零解压读取 ZIP/ZIP64 中央目录、防 Zip-Slip、双击内部单文件安全提取打开、顶部自动显示「全部解压缩」）
-- [x] 扩展只读穿透浏览至 `.tar` 归档格式（纯 Rust 零解压读取 POSIX USTAR / GNU LongName / PAX、防 Tar-Slip、双击单文件零外部进程纯 Rust 提取打开）；持续扩展至 7z 归档格式
-- [ ] 独立 `shellguard` 沙箱子进程隔离高危第三方 Shell 缩略图与右键扩展
+- [x] 扩展只读穿透浏览至 `.tar` / `.7z` / `.tar.gz` / `.tgz` / `.tar.xz` / `.tar.zst` / `.rar` 多格式归档（纯 Rust USTAR/GNU/PAX + 系统内置 `bsdtar`/`libarchive` 零解压读取、防 Tar-Slip/通配符注入与安全单成员提取打开）
+- [x] 独立 `shellguard` 沙箱子进程隔离第三方 Shell 缩略图解码（`--shellguard` 二进制帧通信、超时强杀、连续崩溃熔断与干净退出回收）
+- [ ] 扩展 `shellguard` 隔离高危第三方 `IContextMenu` 右键扩展
 
 ## 八、极速搜索与筛选 (Everything + Flow Launcher 超越级搜索)
 - [x] 普通目录、主文件夹与「此电脑」全覆盖实时筛选（支持中文拼音首字母与快捷清除/深度搜索按钮）
@@ -96,7 +100,7 @@
 - [x] 右侧「预览窗格 (Preview Pane, `Alt+P`)」：支持左边缘拖拽调宽持久化、后台异步原生缩略图预览（`IShellItemImageFactory` 支持 PNG/JPG/WEBP/BMP/GIF/HEIC/视频/PDF）、零依赖图片头真实像素分辨率读取（PNG/JPEG/GIF/BMP/WebP）、Markdown 富文本渲染（标题/表格/代码块/列表/加粗/行内代码）与带行号的等宽纯文本/代码预览
 - [x] 右侧「详细信息窗格 (Details Pane, `Alt+Shift+P`)」（顶部缩略图预览、真实图片分辨率、文件类型、大小、时间、路径、属性摘要）
 - [x] 空格键 **Quick Look 快速预览浮层**（`Space` 瞬开，复用异步 `PreviewState` 零重复解码，支持图片/视频/PDF/Markdown/纯文本及上下键连续切图、`Esc`/`Space` 关闭）
-- [x] 预览窗格与 Quick Look 零依赖纯 Rust 20+ 语言代码语法高亮（浅/深色自适应）及详细信息窗格零依赖 JPEG EXIF 相机元数据读取（相机型号、拍摄日期、快门/光圈/ISO 曝光参数、焦距）；持续扩展 PDF 翻页与音视频播放
+- [x] 预览窗格与 Quick Look 零依赖纯 Rust 20+ 语言代码语法高亮（浅/深色自适应）、详细信息窗格零依赖 JPEG EXIF 相机元数据与纯 Rust 音视频媒体元数据解析（WAV/FLAC/MP3/MP4 时长、比特率、标题、艺术家、唱片集，总 I/O ≤ 256 KiB）；持续扩展 PDF 翻页与音视频播放
 
 ## 十、多语言、皮肤、开源治理、性能与发布 (i18n, Skins, Governance & Release)
 - [x] 全部界面文案外置为 7 语独立 JSON 词典（`crates/rs-explorer-core/locales/*.json`，零代码内嵌翻译），自动跟随 Windows 系统显示语言（`GetUserDefaultUILanguage` / `RS_EXPLORER_LANG`）并支持在独立「设置」页内免重启即时切换语言，由 CI 自动校验键一致性
@@ -105,6 +109,8 @@
 - [x] 原子配置持久化（`.tmp` + `sync_all` + `.bak` + `MoveFileExW`）与损坏自动恢复
 - [x] 全量真实 E2E 自动化验证工程（`crates/rs-explorer-e2e` / `cargo e2e`）与 `bench-probe` 性能基准探针
 - [x] 自由开源 `AGPL-3.0-or-later` 协议、自动生成与校验 `THIRD-PARTY-NOTICES.txt`、`PRIVACY.md`、`docs/CODE_SIGNING.md`、`docs/guide/settings/updates.md` 及全套 CI/CD 工作流（`Check` / `Package x64+ARM64` / `Release` / `Signing` / `Nightly` / `Comment Guard` / `Issue & PR Triage`）
-- [ ] 接入 SignPath Foundation 免费开源 Authenticode 代码签名、应用内自动更新器与 WinGet / MSIX 多渠道分发
-- [ ] 自动化冷启动 / 帧率 / 内存回归门禁接入 CI
-- [ ] 完整无障碍支持（Windows UI Automation / 屏幕阅读器 / 高对比度模式）
+- [x] 应用内零遥测手动 GitHub Releases 更新检查（关于页按需触发、SemVer 2.0.0 防回退校验、官方仓库 HTTPS 链接防劫持与 WinHTTP TLS 1.2+ 直连）
+- [ ] 接入 SignPath Foundation 免费开源 Authenticode 代码签名与 WinGet / MSIX 多渠道分发
+- [x] 自动化性能/内存与全历史缺陷防回归门禁接入 CI（`scripts/ci-perf-gate.ps1` + `crates/rs-explorer-e2e/tests/e2e_regression_gates.rs` + `AGENTS.md` 铁律第 10 条）
+- [x] 系统高对比度无障碍模式自动检测与 WCAG ≥ 4.5:1 系统色自适应皮肤（`SPI_GETHIGHCONTRAST` + `GetSysColor`）
+- [ ] Windows UI Automation 树与屏幕阅读器完整语义标注

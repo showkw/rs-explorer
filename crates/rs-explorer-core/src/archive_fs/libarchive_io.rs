@@ -14,22 +14,27 @@ const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
 const MAX_TAR_STDERR_BYTES: usize = 64 * 1024;
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// Resolve Windows' built-in `%SystemRoot%\System32\tar.exe` strictly via `SystemRoot`
-/// (NEVER bare `"tar"` from untrusted `PATH`).
+/// Resolve Windows' built-in `System32\tar.exe` strictly via Win32 `GetSystemDirectoryW`
+/// and non-reparse verification (NEVER bare `"tar"` or mutable `%SystemRoot%`).
 pub fn resolve_system_tar_exe() -> io::Result<PathBuf> {
     #[cfg(windows)]
     {
-        let sys_root = std::env::var_os("SystemRoot")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-        let candidate = sys_root.join("System32").join("tar.exe");
-        if candidate.is_file() {
+        let sys32 = crate::ipc::win_sec::windows_system32_dir().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "Failed to query trusted Windows System32 directory",
+            )
+        })?;
+        let candidate = sys32.join("tar.exe");
+        if candidate.is_file() && !crate::ipc::win_sec::is_reparse_point_path(&candidate) {
             Ok(candidate)
         } else {
             Err(io::Error::new(
                 io::ErrorKind::NotFound,
-                format!("System tar.exe not found at {}", candidate.display()),
+                format!(
+                    "Trusted system tar.exe not found at {}",
+                    candidate.display()
+                ),
             ))
         }
     }
@@ -118,8 +123,12 @@ where
         thread::sleep(Duration::from_millis(8));
     };
 
-    let stdout = out_handle.join().unwrap_or_default();
-    let stderr = err_handle.join().unwrap_or_default();
+    let stdout = out_handle
+        .join()
+        .map_err(|_| io::Error::other("tar.exe stdout reader thread panicked"))??;
+    let stderr = err_handle
+        .join()
+        .map_err(|_| io::Error::other("tar.exe stderr reader thread panicked"))??;
 
     if overflowed.load(Ordering::Acquire) {
         return Err(io::Error::new(
@@ -145,12 +154,14 @@ fn read_bounded_stream<R: Read>(
     mut reader: R,
     limit: usize,
     overflow_flag: Option<&AtomicBool>,
-) -> Vec<u8> {
+) -> io::Result<Vec<u8>> {
     let mut buf = Vec::with_capacity(limit.min(8192));
     let mut chunk = [0u8; 8192];
     loop {
         match reader.read(&mut chunk) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => break,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
             Ok(n) => {
                 if buf.len().saturating_add(n) > limit {
                     if let Some(flag) = overflow_flag {
@@ -164,7 +175,7 @@ fn read_bounded_stream<R: Read>(
             }
         }
     }
-    buf
+    Ok(buf)
 }
 
 pub(crate) fn decode_platform_bytes(bytes: &[u8]) -> String {
@@ -217,7 +228,7 @@ fn decode_windows_acp(bytes: &[u8]) -> Option<String> {
 
 /// Verify that `extracted` and every intermediate ancestor inside `stage_root` is free of symlinks
 /// and NTFS reparse points, and that the canonical path stays strictly inside `stage_root`.
-pub(crate) fn verify_safe_extracted_file(stage_root: &Path, extracted: &Path) -> io::Result<()> {
+pub fn verify_safe_extracted_file(stage_root: &Path, extracted: &Path) -> io::Result<()> {
     let stage_meta = std::fs::symlink_metadata(stage_root)?;
     if is_symlink_or_reparse(&stage_meta) {
         return Err(io::Error::new(
@@ -242,11 +253,18 @@ pub(crate) fn verify_safe_extracted_file(stage_root: &Path, extracted: &Path) ->
             ));
         }
     }
+    const MAX_EXTRACTED_MEMBER_BYTES: u64 = 2 * 1024 * 1024 * 1024;
     let file_meta = std::fs::symlink_metadata(extracted)?;
     if !file_meta.file_type().is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "Extracted archive member is not a regular file",
+        ));
+    }
+    if file_meta.len() > MAX_EXTRACTED_MEMBER_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Extracted archive member exceeds 2 GiB safety limit",
         ));
     }
     let canon_root = std::fs::canonicalize(stage_root)?;

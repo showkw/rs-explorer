@@ -43,8 +43,8 @@
    - 后台线程使用 `FindFirstFileExW`（`FindExInfoBasic` + `FIND_FIRST_EX_LARGE_FETCH`，对正/反斜杠规范化后支持 `\\?\` 超长路径）流式分批投递；配置原子写入、皮肤扫描、预览文本读取及 `DirectoryWatcher` 尾防抖（trailing-edge debounce）全部在后台执行，主线程零磁盘 I/O。
 2. **COM STA 隔离工作线程**
    - Windows Shell API（`IContextMenu`、`SHFileOperationW`、`ShellExecuteExW`、`SHOpenWithDialog`、剪贴板 `CF_HDROP`）强依赖 STA 套间且可能被第三方不良扩展阻塞。
-   - `rs-explorer-shell` 在独立 STA 线程异步处理 Shell 命令并通过事件通道回传结果；`menu_bitmap.rs` 使用无符号 `usize` 校验 64 位 GDI `HBITMAP`、兼容 `MIIM_CHECKMARKS` 与 `HBMMENU_CALLBACK` DIB 绘制，彻底杜绝半数系统菜单图标丢失；应用启动时通过 `apply_embedded_window_icon` 同步窗口与任务栏大/小图标。
-   - 后续阶段将把第三方缩略图/右键扩展进一步迁入独立短命子进程（`shellguard`），实现崩溃级物理隔离。
+   - `rs-explorer-shell` 在独立 STA 线程异步处理 Shell 命令并通过事件通道回传结果（含 Windows 11 现代 `IExplorerCommand` 严格 `{GUID}` 校验调用与原生 COM OLE `IDropTarget`/`IDataObject`/`IDropSource` 拖放）；`menu_bitmap.rs` 使用无符号 `usize` 校验 64 位 GDI `HBITMAP`、兼容 `MIIM_CHECKMARKS` 与 `HBMMENU_CALLBACK` DIB 绘制，彻底杜绝半数系统菜单图标丢失；应用启动时通过 `apply_embedded_window_icon` 同步窗口与任务栏大/小图标。
+   - **独立 `shellguard` 进程级沙箱**：`crates/rs-explorer-shell/src/shellguard/` 以 `current_exe --shellguard` 独立子进程隔离第三方 Shell 缩略图解码（8 MiB 二进制帧协议、4s 超时强杀、连续崩溃熔断与干净退出回收），防止缺陷编解码器拖垮主界面。
 3. **无 `panic = "abort"` 容错策略**
    - Release 构建显式保留 `panic = "unwind"`，确保单个后台 I/O 或解析线程异常不会导致整个资源管理器闪退。
 4. **原子配置持久化**
@@ -64,4 +64,5 @@
   3. **L3 纯 Rust 单区 UTF-8 扁平池 + 3-Gram 倒排索引**（`search/instant_index.rs` + `index_io.rs`）：单盘严格上限 25 万用户/应用项（跳过 `WinSxS`/浏览器缓存防内存与磁盘膨胀，单盘快照约 10 MB 且**优先存放在非 C 盘固定卷隐藏目录** `<Drive>:\.rs-explorer-cache\indexes\`，仅单盘主机回退 `%LOCALAPPDATA%`，支持 `RS_EXPLORER_INDEX_DIR` 覆盖，内存最多保留最近 2 盘 LRU），热搜 `< 1 ms` 且自带真实大小与修改时间支持秒查 `size:`/`dm:`，叠加 Flow Launcher 模糊首字母相关性打分。
   4. **L4 2–4 线程 `THREAD_PRIORITY_BELOW_NORMAL` 零分配优先级扫描**（`search/walker.rs` + `walker_scan.rs`）：无 `desktop.ini` I/O，ASCII 栈小写匹配零堆分配，用户/浅层目录优先于 `WinSxS`/缓存，**首条命中 0ms 立即推送**，首次全盘扫完同步构建并原子落盘 L3 快照并给出友好实时进度提示。
 - **高阶搜索查询面板与原生输入体验**：`search_ui/mod.rs` 提供零显存额外占用的极薄纯平查询工作室面板（`Ctrl+Shift+F`/`Ctrl+K`），支持范围切换、模糊/路径/大小写/正则开关、一键类型/大小/时间标签及 `Ctrl+Enter` 直达父目录；`input/mod.rs` 支持鼠标左键拖选、双击选词、三击全选、失焦自动保存重命名（空/仅剩扩展名还原默认名）及地址栏直开网址、`shell:`/`ms-settings:` 与系统工具命令。
-- **零空转事件驱动主循环**：后台加载器、搜索器、目录监听、异步文件传输引擎与 COM STA 线程统一经 `crossbeam_channel::Select::ready()` 唤醒 UI，空闲时 0 轮询、0% CPU。
+- **纯 Rust 多格式归档穿透、媒体元数据、单实例 IPC、ShellBags、高对比度与手动更新器**：`crates/rs-explorer-core/src/archive_fs/` 支持 `.zip`/`.tar` 纯 Rust 与 `.7z`/`.tar.gz`/`.tgz`/`.tar.xz`/`.tar.zst`/`.rar` 系统 `bsdtar` 零解压直浏览及安全单成员提取；`crates/rs-explorer-core/src/preview/` 提供 20+ 语言语法高亮、JPEG EXIF 与 ≤256 KiB 有界 I/O 的 WAV/FLAC/MP3/MP4 媒体元数据解析；`crates/rs-explorer-core/src/ipc/` 提供 SID+Session 隔离 Named Pipe 单实例选主与零 UAC 可逆 HKCU 文件夹接管；`crates/rs-explorer-core/src/win_profile/shellbags.rs` 只读解析 Windows `BagMRU`/`0xBEEF0004` 视图记录；`crates/rs-explorer-core/src/skin/high_contrast.rs` 自动感知系统高对比度无障碍主题（WCAG ≥ 4.5:1）；`crates/rs-explorer-core/src/updater/` 提供严格按需、零遥测的 GitHub Releases 更新检查（WinHTTP TLS 1.2+ + SemVer 防回退 + 官方仓库 URL 校验）。
+- **自动化性能、全历史缺陷防回归与红队 SAST 纵深防线**：CI 工作流集成 `scripts/ci-perf-gate.ps1` 性能/内存阈值卡点、`scripts/check-redteam-rules.ps1` 离线安全不变量检测、`.semgrep/rs-explorer-security.yml`（Semgrep 红队规则集）与 `.github/workflows/security-sast.yml`（Windows 平台 CodeQL Rust + Semgrep），并配套 `crates/rs-explorer-e2e/tests/{e2e_regression_gates.rs, e2e_platform_gates.rs, e2e_redteam_gates.rs}`（15 项全历史问题门禁 + 6 项红队对抗载荷单测），覆盖终端零注入（`current_dir` 替代 `-Command` 与 `wt.exe` `;` 隔离）、归档重解析点/通配符/超时与脏目录清理、非 C 盘索引每用户 SID 哈希私有 DACL 与 `FLAG_NON_ASCII` 完整性校验、单实例 Named Pipe 私有 DACL + `SECURITY_ANONYMOUS` SQOS + 双向 PID/SID 认证、System32 绝对路径解析防 CWD 劫持以及 Everything `WM_COPYDATA` 32 MiB 上限与发送方校验。

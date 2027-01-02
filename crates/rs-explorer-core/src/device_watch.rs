@@ -5,21 +5,29 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 #[cfg(windows)]
 use std::thread;
 
-/// Spawn a zero-polling hidden Win32 `WM_DEVICECHANGE` listener thread that invokes `on_change`
-/// whenever a USB drive, removable volume, or network drive arrives or is removed.
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OsBroadcastKind {
+    DeviceChange,
+    SystemColors,
+}
+
+/// Spawn a zero-polling hidden Win32 listener thread invoking `on_change` on drive hot-plug
+/// (`WM_DEVICECHANGE`) and OS theme/high-contrast broadcasts (`WM_SETTINGCHANGE` /
+/// `WM_SYSCOLORCHANGE` / `WM_THEMECHANGED`, catching Dark -> Dark High-Contrast switches).
 #[cfg(windows)]
 pub(crate) fn spawn_device_change_watcher<F>(
     on_change: F,
     shutdown: Arc<AtomicBool>,
     hwnd_slot: Arc<AtomicIsize>,
 ) where
-    F: Fn() + Send + 'static,
+    F: Fn(OsBroadcastKind) + Send + 'static,
 {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, MSG,
         PostQuitMessage, RegisterClassW, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-        WM_DEVICECHANGE, WNDCLASSW,
+        WM_DEVICECHANGE, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WNDCLASSW,
     };
     use windows::core::{PCWSTR, w};
 
@@ -29,8 +37,9 @@ pub(crate) fn spawn_device_change_watcher<F>(
     let _ = thread::Builder::new()
         .name("rs-explorer-device-watch".to_string())
         .spawn(move || {
+            type BroadcastCallback = Box<dyn Fn(OsBroadcastKind)>;
             thread_local! {
-                static CB_SLOT: std::cell::RefCell<Option<Box<dyn Fn()>>> =
+                static CB_SLOT: std::cell::RefCell<Option<BroadcastCallback>> =
                     const { std::cell::RefCell::new(None) };
             }
             CB_SLOT.with(|c| *c.borrow_mut() = Some(Box::new(on_change)));
@@ -46,12 +55,19 @@ pub(crate) fn spawn_device_change_watcher<F>(
                     unsafe { PostQuitMessage(0) };
                     return LRESULT(0);
                 }
-                if msg == WM_DEVICECHANGE
+                let kind = if msg == WM_DEVICECHANGE
                     && (wparam.0 == DBT_DEVICEARRIVAL || wparam.0 == DBT_DEVICEREMOVECOMPLETE)
                 {
+                    Some(OsBroadcastKind::DeviceChange)
+                } else if matches!(msg, WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED) {
+                    Some(OsBroadcastKind::SystemColors)
+                } else {
+                    None
+                };
+                if let Some(kind) = kind {
                     CB_SLOT.with(|c| {
                         if let Some(ref cb) = *c.borrow() {
-                            cb();
+                            cb(kind);
                         }
                     });
                 }

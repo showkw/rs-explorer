@@ -4,13 +4,65 @@
 #[cfg(windows)]
 mod discovery;
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 
 use crate::ShellError;
 
 /// Upper bound on discovered modern Explorer command verbs per scan.
 pub const MAX_DISCOVERED_VERBS: usize = 64;
+
+/// Bitmask registration scope of a Windows 11 modern `IExplorerCommand` context menu verb.
+/// Allows merging multiple registry roots (e.g., `*\shell` + `Directory\shell`) for the same CLSID
+/// and strictly separates `AllFilesystemObjects` from `Directory\Background`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModernVerbScope(u8);
+
+impl ModernVerbScope {
+    pub const FILES: Self = Self(0b0001);
+    pub const DIRECTORIES: Self = Self(0b0010);
+    pub const BACKGROUND: Self = Self(0b0100);
+    pub const FILESYSTEM_OBJECTS: Self = Self(0b0011);
+    pub const ALL: Self = Self(0b0111);
+
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    #[must_use]
+    pub const fn contains(self, flag: Self) -> bool {
+        (self.0 & flag.0) == flag.0
+    }
+
+    /// Filter verb applicability against the COMPLETE selection set:
+    /// - Background menu requires `BACKGROUND`.
+    /// - Pure file selection requires `FILES`.
+    /// - Pure directory selection requires `DIRECTORIES`.
+    /// - Mixed file+directory selection requires BOTH `FILES` and `DIRECTORIES`.
+    #[must_use]
+    pub const fn matches_selection(
+        self,
+        is_background: bool,
+        all_files: bool,
+        all_dirs: bool,
+    ) -> bool {
+        if is_background {
+            self.contains(Self::BACKGROUND)
+        } else if all_files {
+            self.contains(Self::FILES)
+        } else if all_dirs {
+            self.contains(Self::DIRECTORIES)
+        } else {
+            self.contains(Self::FILESYSTEM_OBJECTS)
+        }
+    }
+}
+
+impl Default for ModernVerbScope {
+    fn default() -> Self {
+        Self::ALL
+    }
+}
 
 /// Discovered Windows 11 modern `IExplorerCommand` verb metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +71,7 @@ pub struct ModernExplorerVerb {
     pub clsid: String,
     pub title: String,
     pub icon_spec: Option<String>,
+    pub scope: ModernVerbScope,
 }
 
 /// Strictly validate `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}` GUID syntax (exact length 38,
@@ -61,28 +114,34 @@ pub fn deduplicate_modern_verbs(
     if cap == 0 {
         return Vec::new();
     }
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut out: Vec<ModernExplorerVerb> = Vec::new();
     for verb in verbs {
         let Some(canonical) = normalize_braced_guid(&verb.clsid) else {
             continue;
         };
+        if let Some(&idx) = seen.get(&canonical) {
+            out[idx].scope = out[idx].scope.union(verb.scope);
+            continue;
+        }
         let title = verb.title.trim().to_string();
-        if title.is_empty() || !seen.insert(canonical.clone()) {
+        if title.is_empty() {
+            continue;
+        }
+        if out.len() >= cap {
             continue;
         }
         let icon_spec = verb
             .icon_spec
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        seen.insert(canonical.clone(), out.len());
         out.push(ModernExplorerVerb {
             clsid: canonical,
             title,
             icon_spec,
+            scope: verb.scope,
         });
-        if out.len() >= cap {
-            break;
-        }
     }
     out
 }
@@ -205,6 +264,7 @@ pub fn invoke_modern_explorer_command(clsid: &str, paths: &[PathBuf]) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     #[test]
     fn validates_strict_braced_guid_syntax() {
@@ -241,31 +301,37 @@ mod tests {
                 clsid: "{aaaa1111-2222-3333-4444-555566667777}".to_string(),
                 title: "Open in Contoso".to_string(),
                 icon_spec: Some("contoso.dll,0".to_string()),
+                scope: ModernVerbScope::FILES,
             },
             ModernExplorerVerb {
                 clsid: "{AAAA1111-2222-3333-4444-555566667777}".to_string(),
                 title: "Duplicate".to_string(),
                 icon_spec: None,
+                scope: ModernVerbScope::DIRECTORIES,
             },
             ModernExplorerVerb {
                 clsid: "not-a-guid".to_string(),
                 title: "Invalid".to_string(),
                 icon_spec: None,
+                scope: ModernVerbScope::ALL,
             },
             ModernExplorerVerb {
                 clsid: "{bbbb1111-2222-3333-4444-555566667777}".to_string(),
                 title: "   ".to_string(),
                 icon_spec: None,
+                scope: ModernVerbScope::ALL,
             },
             ModernExplorerVerb {
                 clsid: "{cccc1111-2222-3333-4444-555566667777}".to_string(),
                 title: "Inspect with Contoso".to_string(),
                 icon_spec: Some(" ".to_string()),
+                scope: ModernVerbScope::BACKGROUND,
             },
             ModernExplorerVerb {
                 clsid: "{dddd1111-2222-3333-4444-555566667777}".to_string(),
                 title: "Third".to_string(),
                 icon_spec: None,
+                scope: ModernVerbScope::DIRECTORIES,
             },
         ];
 
@@ -274,8 +340,18 @@ mod tests {
         assert_eq!(deduped[0].clsid, "{AAAA1111-2222-3333-4444-555566667777}");
         assert_eq!(deduped[0].title, "Open in Contoso");
         assert_eq!(deduped[0].icon_spec.as_deref(), Some("contoso.dll,0"));
+        // Merged `FILES | DIRECTORIES` matches files, dirs, and mixed selections, but NOT background.
+        assert_eq!(deduped[0].scope, ModernVerbScope::FILESYSTEM_OBJECTS);
+        assert!(deduped[0].scope.matches_selection(false, true, false));
+        assert!(deduped[0].scope.matches_selection(false, false, true));
+        assert!(deduped[0].scope.matches_selection(false, false, false));
+        assert!(!deduped[0].scope.matches_selection(true, false, false));
         assert_eq!(deduped[1].clsid, "{CCCC1111-2222-3333-4444-555566667777}");
         assert_eq!(deduped[1].icon_spec, None);
+        assert!(deduped[1].scope.matches_selection(true, false, false));
+        assert!(!deduped[1].scope.matches_selection(false, true, false));
+        assert!(!ModernVerbScope::FILES.matches_selection(false, false, false));
+        assert!(!ModernVerbScope::DIRECTORIES.matches_selection(false, false, false));
     }
 
     #[test]

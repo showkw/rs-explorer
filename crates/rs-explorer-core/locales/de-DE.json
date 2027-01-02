@@ -317,5 +317,22 @@
   "msg_undone_move": "Verschieben rückgängig gemacht",
   "msg_undone_copy": "Kopieren rückgängig gemacht (Kopien im Papierkorb)",
   "msg_redone_move": "Verschieben wiederholt",
-  "msg_redone_copy": "Kopieren wiederholt"
+  "msg_redone_copy": "Kopieren wiederholt",
+  "dnd_drop_copy": "Hier ablegen zum Kopieren",
+  "dnd_drop_move": "Hier ablegen zum Verschieben",
+  "dnd_drop_link": "Hier ablegen für Verknüpfung",
+  "set_import_shellbags": "Windows-Ordneransichten importieren (ShellBags)",
+  "set_import_shellbags_desc": "Schreibgeschützter Import der im Explorer gespeicherten Ordneransichten ohne Überschreiben",
+  "msg_shellbags_imported": "Windows-Ordneransichten importiert",
+  "media_duration": "Dauer",
+  "media_bitrate": "Bitrate",
+  "media_title": "Titel",
+  "media_artist": "Künstler",
+  "media_album": "Album",
+  "upd_checking": "Suche nach Updates...",
+  "upd_up_to_date": "Auf dem neuesten Stand",
+  "upd_available": "Update verfügbar",
+  "upd_no_releases": "Noch keine offiziellen Releases",
+  "upd_failed": "Update-Prüfung fehlgeschlagen",
+  "upd_open_release": "Herunterladen"
 }
