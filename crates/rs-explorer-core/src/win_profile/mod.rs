@@ -1,6 +1,9 @@
 mod extras;
 mod libraries;
 mod shell_new;
+mod shellbags;
+#[cfg(windows)]
+mod shellbags_reg;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -19,6 +22,10 @@ pub use libraries::{
 pub use shell_new::{
     ShellNewEntry, ShellNewKind, normalize_shell_new_ext, read_windows_shell_new_entries,
     sanitize_shell_new_stem,
+};
+pub use shellbags::{
+    MAX_SHELLBAG_DEPTH, MAX_SHELLBAG_ENTRIES, ShItemSegment, decode_bag_view_mode,
+    import_windows_shellbags, parse_shitemid_segment,
 };
 
 /// Read-only snapshot of native Windows File Explorer settings from
