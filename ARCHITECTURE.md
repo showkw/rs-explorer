@@ -63,7 +63,7 @@ The core architectural goals of `rs-explorer` are: **zero UI main-thread blockin
 - **Read-Only Windows Trace Inheritance & External 7-Language JSON**: Reads `HKCU\...\Explorer\Advanced`, `Quick Access`, `Recent`, `Libraries` (`*.library-ms`), `Links\*.lnk`, `OneDrive` cloud sync flags (zero extra syscalls), `WSL Lxss`, `desktop.ini` localized names/icons, and `BagMRU` ShellBags strictly read-only. All 375 UI strings live in `crates/rs-explorer-core/locales/*.json` and bind shortcuts under `Explorer && !TextField`.
 - **4-Tier Everything + Flow Launcher Search Engine (Zero UAC, Zero External Dependencies)**:
 
-  <img src="docs/assets/search-architecture.jpg" width="840" alt="4-Tier Instant Search Architecture">
+  <img src="docs/assets/search-architecture.jpg" width="780" alt="4-Tier Instant Search Architecture">
 
   1. **L1 NTFS `$MFT` + USN Journal** (`search_mft.rs`) for whole-volume and subdirectory incremental search when volume read access is present.
   2. **L2 Everything IPC** (`search/everything.rs`) zero-elevation `WM_COPYDATA` bridge (0.01 ms no-op when Everything is not installed).
@@ -71,6 +71,6 @@ The core architectural goals of `rs-explorer` are: **zero UI main-thread blockin
   4. **L4 2–4 Thread `THREAD_PRIORITY_BELOW_NORMAL` Zero-Alloc Walker** (`search/walker.rs` + `walker_scan.rs`): skips deep junk subtrees on cold volume crawls, streams first hit in **4.00 ms**, persists cold snapshots automatically, and pairs with collapsible one-click beginner Search Tips in `search_ui/`.
 - **4-Layer Automated Security & Anti-Regression Defense**:
 
-  <img src="docs/assets/security-architecture.jpg" width="840" alt="4-Layer Security Architecture">
+  <img src="docs/assets/security-architecture.jpg" width="780" alt="4-Layer Security Architecture">
 
   CI (`.github/workflows/{ci.yml, security-sast.yml}`) and `scripts/security-suite.ps1` enforce: (1) Static rules + Semgrep + Windows CodeQL Rust; (2) `scripts/check-unsafe-inventory.ps1` (locking `app`/`view`/`bench-probe` & pure parsers to 0 `unsafe`), Linux **Miri** UB checks, and 5 **Kani** bounded model-checking proofs (`verify/mod.rs`); (3) Windows-native **LibAFL** coverage-guided fuzzer (`fuzz/`); and (4) isolated Windows Red-Team adversarial corpus + `EnumProcessModules` DLL-hijack tests (`e2e_redteam_gates.rs`, `e2e_redteam_corpus.rs`, `scripts/procmon/analyze-procmon-csv.ps1`), alongside `scripts/ci-perf-gate.ps1` and `e2e_regression_gates.rs`.

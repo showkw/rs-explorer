@@ -8,16 +8,16 @@
 
 [English](../../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **한국어** · [Deutsch](README.de.md) · [Русский](README.ru.md)
 
-[![Release](https://img.shields.io/github/v/release/showkw/rs-explorer?include_prereleases&sort=semver&label=Release&color=2f80ed)](https://github.com/showkw/rs-explorer/releases)
 [![CI](https://github.com/showkw/rs-explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/showkw/rs-explorer/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64%20%C2%B7%20ARM64)-0078D4)](../../README.md#-system-requirements)
 [![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](../../LICENSE)
+[![Follow @ishowkw](https://img.shields.io/badge/Build%20in%20Public-%40ishowkw-000000?logo=x&logoColor=white)](https://x.com/ishowkw)
 
 <br><br>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/hero-dark.png">
-  <img src="../images/hero-light.png" width="900" alt="rs-explorer 화면 미리보기">
+  <img src="../images/hero-light.png" width="820" alt="rs-explorer 화면 미리보기">
 </picture>
 
 </div>
@@ -40,19 +40,19 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="420" alt="9.8ms 로드 및 부드러운 스크롤"><br><b>⚡ 절대 멈추지 않는 응답성</b><br>디렉터리·썸네일·Shell 확장을 백그라운드 처리해 System32 4,726개 항목을 9.80 ms 만에 표시합니다.</td>
-<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="420" alt="0.35ms 고속 검색"><br><b>🔍 0.35 ms 전체 드라이브 검색</b><br>관리자 권한·Everything 없이 내장 3-Gram 인덱스와 Everything 문법, 원클릭 검색 팁을 제공합니다.</td>
+<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="380" alt="9.8ms 로드 및 부드러운 스크롤"><br><b>⚡ 절대 멈추지 않는 응답성</b><br>디렉터리·썸네일·Shell 확장을 백그라운드 처리해 System32 4,726개 항목을 9.80 ms 만에 표시합니다.</td>
+<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="380" alt="0.35ms 고속 검색"><br><b>🔍 0.35 ms 전체 드라이브 검색</b><br>관리자 권한·Everything 없이 내장 3-Gram 인덱스와 Everything 문법, 원클릭 검색 팁을 제공합니다.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="420" alt="Space 퀵룩 미리보기"><br><b>👁️ 퀵룩 &amp; 샌드박스 실시간 썸네일</b><br>격리된 이미지/동영상/PDF 썸네일, EXIF, 20+ 언어 코드 강조, Markdown과 <kbd>Space</kbd> 퀵룩 지원.</td>
-<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="420" alt="압축 해제 없는 탐색"><br><b>📦 압축 해제 없는 다중 아카이브 탐색</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code>를 일반 폴더처럼 탐색하고 안전하게 단일 파일을 엽니다.</td>
+<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="380" alt="Space 퀵룩 미리보기"><br><b>👁️ 퀵룩 &amp; 샌드박스 실시간 썸네일</b><br>격리된 이미지/동영상/PDF 썸네일, EXIF, 20+ 언어 코드 강조, Markdown과 <kbd>Space</kbd> 퀵룩 지원.</td>
+<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="380" alt="압축 해제 없는 탐색"><br><b>📦 압축 해제 없는 다중 아카이브 탐색</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code>를 일반 폴더처럼 탐색하고 안전하게 단일 파일을 엽니다.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="420" alt="밀림 없는 Fluent 메뉴"><br><b>🖱️ 0px 밀림 없는 메뉴 &amp; 창 간 OLE 드래그</b><br>0ms 앵커 고정 Fluent 우클릭 메뉴, 8가지 네이티브 보기 및 창 간 파일 드래그 앤 드롭을 지원합니다.</td>
-<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="420" alt="휴지통 Ctrl+Z 복원"><br><b>♻️ 휴지통 <code>Ctrl+Z</code> 복원 &amp; 트레이 상주</b><br>원자적 휴지통 복원, 비동기 고속 전송, 시스템 트레이 상주 및 무-UAC 자동 시작을 제공합니다.</td>
+<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="380" alt="밀림 없는 Fluent 메뉴"><br><b>🖱️ 0px 밀림 없는 메뉴 &amp; 창 간 OLE 드래그</b><br>0ms 앵커 고정 Fluent 우클릭 메뉴, 8가지 네이티브 보기 및 창 간 파일 드래그 앤 드롭을 지원합니다.</td>
+<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="380" alt="휴지통 Ctrl+Z 복원"><br><b>♻️ 휴지통 <code>Ctrl+Z</code> 복원 &amp; 트레이 상주</b><br>원자적 휴지통 복원, 비동기 고속 전송, 시스템 트레이 상주 및 무-UAC 자동 시작을 제공합니다.</td>
 </tr>
 <tr>
-<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="840" alt="설정·스킨·7개 언어 즉시 전환"><br><b>🎨 스킨·전용 설정 탭·7개 언어 즉시 전환·제로 텔레메트리</b><br>재시작 없이 7개 언어와 JSON 스킨을 전환하며 기존 Windows 설정을 읽기 전용으로 보존합니다(<a href="../../PRIVACY.md">개인정보 처리방침</a>).</td>
+<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="780" alt="설정·스킨·7개 언어 즉시 전환"><br><b>🎨 스킨·전용 설정 탭·7개 언어 즉시 전환·제로 텔레메트리</b><br>재시작 없이 7개 언어와 JSON 스킨을 전환하며 기존 Windows 설정을 읽기 전용으로 보존합니다(<a href="../../PRIVACY.md">개인정보 처리방침</a>).</td>
 </tr>
 </table>
 

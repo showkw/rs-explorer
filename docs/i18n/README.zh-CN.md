@@ -8,10 +8,10 @@
 
 [English](../../README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Русский](README.ru.md)
 
-[![最新版本](https://img.shields.io/github/v/release/showkw/rs-explorer?include_prereleases&sort=semver&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2f80ed)](https://github.com/showkw/rs-explorer/releases)
 [![CI](https://github.com/showkw/rs-explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/showkw/rs-explorer/actions/workflows/ci.yml)
 [![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%2F%2011%20(x64%20%C2%B7%20ARM64)-0078D4)](#-系统要求)
 [![许可证](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](../../LICENSE)
+[![Follow @ishowkw](https://img.shields.io/badge/Build%20in%20Public-%40ishowkw-000000?logo=x&logoColor=white)](https://x.com/ishowkw)
 
 [性能对比](#-与系统文件资源管理器对比) · [核心特性](#-特性) · [下载](#-下载) · [快捷键](#-快捷键) · [中文文档](#-文档) · [参与贡献](#-参与贡献)
 
@@ -19,7 +19,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/hero-dark.png">
-  <img src="../images/hero-light.png" width="900" alt="rs-explorer 真机界面：原汁原味 Windows 11 布局、高清图标与右侧预览窗格">
+  <img src="../images/hero-light.png" width="820" alt="rs-explorer 真机界面：原汁原味 Windows 11 布局、高清图标与右侧预览窗格">
 </picture>
 
 </div>
@@ -36,7 +36,7 @@
 ## ⚡ 与系统文件资源管理器对比
 
 <div align="center">
-  <img src="../assets/benchmark-card.jpg" width="880" alt="rs-explorer Windows 11 性能基准">
+  <img src="../assets/benchmark-card.jpg" width="820" alt="rs-explorer Windows 11 性能基准">
 </div>
 
 以下数据由仓库内可复现基准工具 [`bench-probe`](../../tools/bench-probe) 发布版（`opt-level = 3`，`lto = "thin"`）与全量桌面 E2E 套件在 Windows 11 (x64) 实测得出：
@@ -63,19 +63,19 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="420" alt="9.8ms 瞬开 System32 与丝滑滚屏"><br><b>⚡ 永不卡死（9.80 ms 瞬开 System32）</b><br>目录枚举、缩略图、预览与 Shell 扩展全后台异步执行，按标签代际号瞬时取消过期任务，4,726 项 System32 满帧滚屏零卡顿。</td>
-<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="420" alt="0.35ms 全盘搜索与高阶查询面板"><br><b>🔍 0.35 ms 全盘搜索与高阶查询面板</b><br>无需安装 Everything 或管理员权限，内置 3-Gram 索引热搜 0.35 ms；支持 Everything 语法、Flow 模糊首字母、中文拼音与一键小白「搜索技巧」。</td>
+<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="380" alt="9.8ms 瞬开 System32 与丝滑滚屏"><br><b>⚡ 永不卡死（9.80 ms 瞬开 System32）</b><br>目录枚举、缩略图、预览与 Shell 扩展全后台异步执行，按标签代际号瞬时取消过期任务，4,726 项 System32 满帧滚屏零卡顿。</td>
+<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="380" alt="0.35ms 全盘搜索与高阶查询面板"><br><b>🔍 0.35 ms 全盘搜索与高阶查询面板</b><br>无需安装 Everything 或管理员权限，内置 3-Gram 索引热搜 0.35 ms；支持 Everything 语法、Flow 模糊首字母、中文拼音与一键小白「搜索技巧」。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="420" alt="空格键 Quick Look 快速预览"><br><b>👁️ 空格 Quick Look 与实时缩略图预览</b><br>按 <kbd>Space</kbd> 秒看 Markdown 表格、20+ 语言代码高亮、沙箱隔离图标视图实时缩略图与 EXIF/媒体元数据，支持 <kbd>↑</kbd>/<kbd>↓</kbd> 连续切换。</td>
-<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="420" alt="免解压直接浏览压缩包内部"><br><b>📦 零解压直览多格式归档</b><br>双击直接穿透浏览 <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> 如同普通文件夹，严防 Zip-Slip，顶栏自动浮现「全部解压缩」。</td>
+<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="380" alt="空格键 Quick Look 快速预览"><br><b>👁️ 空格 Quick Look 与实时缩略图预览</b><br>按 <kbd>Space</kbd> 秒看 Markdown 表格、20+ 语言代码高亮、沙箱隔离图标视图实时缩略图与 EXIF/媒体元数据，支持 <kbd>↑</kbd>/<kbd>↓</kbd> 连续切换。</td>
+<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="380" alt="免解压直接浏览压缩包内部"><br><b>📦 零解压直览多格式归档</b><br>双击直接穿透浏览 <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> 如同普通文件夹，严防 Zip-Slip，顶栏自动浮现「全部解压缩」。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="420" alt="零跳动双层 Fluent 右键菜单与 8 种视图"><br><b>🖱️ 零跳动双层右键与 8 种原生视图</b><br>一层常用菜单 0ms 瞬开且锚点锁定 0px 绝不移位（BitLocker、7-Zip、Git、VS、Zed）；支持分组依据、纵向多列列表、拉框多选与 128px 高清图标/缩略图。</td>
-<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="420" alt="真实回收站 Ctrl+Z 还原与新建自动重命名"><br><b>♻️ 真实回收站 <code>Ctrl+Z</code> 与异步传输引擎</b><br>支持从真实 Windows 回收站原子还原删除项、新建自动进入原地重命名，以及带实时 MB/s 速度曲线、暂停续传与冲突解决的异步文件传输引擎。</td>
+<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="380" alt="零跳动双层 Fluent 右键菜单与 8 种视图"><br><b>🖱️ 零跳动双层右键与 8 种原生视图</b><br>一层常用菜单 0ms 瞬开且锚点锁定 0px 绝不移位（BitLocker、7-Zip、Git、VS、Zed）；支持分组依据、纵向多列列表、拉框多选与 128px 高清图标/缩略图。</td>
+<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="380" alt="真实回收站 Ctrl+Z 还原与新建自动重命名"><br><b>♻️ 真实回收站 <code>Ctrl+Z</code> 与异步传输引擎</b><br>支持从真实 Windows 回收站原子还原删除项、新建自动进入原地重命名，以及带实时 MB/s 速度曲线、暂停续传与冲突解决的异步文件传输引擎。</td>
 </tr>
 <tr>
-<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="840" alt="独立双栏设置页、自由换肤与 7 语免重启热切"><br><b>🎨 独立双栏设置、自由换肤与 7 语免重启切换</b><br>标题栏一键切换浅/深色主题与自定义 JSON 皮肤，自动适配高对比度；全画幅设置页免重启即时切换 7 种语言（375 键），并原样只读保留系统原生配置。</td>
+<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="780" alt="独立双栏设置页、自由换肤与 7 语免重启热切"><br><b>🎨 独立双栏设置、自由换肤与 7 语免重启切换</b><br>标题栏一键切换浅/深色主题与自定义 JSON 皮肤，自动适配高对比度；全画幅设置页免重启即时切换 7 种语言（375 键），并原样只读保留系统原生配置。</td>
 </tr>
 </table>
 

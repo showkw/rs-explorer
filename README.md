@@ -8,10 +8,10 @@
 
 **English** · [简体中文](docs/i18n/README.zh-CN.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Deutsch](docs/i18n/README.de.md) · [Русский](docs/i18n/README.ru.md)
 
-[![Release](https://img.shields.io/github/v/release/showkw/rs-explorer?include_prereleases&sort=semver&label=Release&color=2f80ed)](https://github.com/showkw/rs-explorer/releases)
-[![CI](https://img.shields.io/github/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/showkw/rs-explorer/actions/workflows/ci.yml)
+[![CI](https://github.com/showkw/rs-explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/showkw/rs-explorer/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64%20%C2%B7%20ARM64)-0078D4)](#-system-requirements)
 [![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](LICENSE)
+[![Follow @ishowkw](https://img.shields.io/badge/Build%20in%20Public-%40ishowkw-000000?logo=x&logoColor=white)](https://x.com/ishowkw)
 
 [Performance](#-performance--smoothness) · [Features](#-features) · [Download](#-download) · [Shortcuts](#-keyboard-shortcuts) · [Docs](#-documentation) · [Contributing](#-contributing)
 
@@ -19,7 +19,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img src="docs/images/hero-light.png" width="900" alt="rs-explorer live Windows 11 interface with native Fluent layout, high-DPI icons, and Preview Pane">
+  <img src="docs/images/hero-light.png" width="820" alt="rs-explorer live Windows 11 interface with native Fluent layout, high-DPI icons, and Preview Pane">
 </picture>
 
 </div>
@@ -36,7 +36,7 @@
 ## ⚡ Performance & Smoothness
 
 <div align="center">
-  <img src="docs/assets/benchmark-card.jpg" width="880" alt="rs-explorer Windows 11 Benchmarks">
+  <img src="docs/assets/benchmark-card.jpg" width="820" alt="rs-explorer Windows 11 Benchmarks">
 </div>
 
 Measured with the reproducible [`bench-probe`](tools/bench-probe) release binary (`opt-level = 3`, `lto = "thin"`) and our automated GUI E2E suite on Windows 11 (x64):
@@ -63,19 +63,19 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/images/demos/stream-scroll.gif" width="420" alt="9.8ms System32 load and zero-freeze streaming scroll"><br><b>⚡ Never Freeze (9.80 ms System32)</b><br>Directory listing, thumbnails, previews, and Shell extensions all run off the UI thread with generation-tagged instant cancel — 4,726 entries stream smoothly with 0ms UI stall.</td>
-<td width="50%" valign="top"><img src="docs/images/demos/search-studio.gif" width="420" alt="0.35ms 4-tier search and Search Studio panel"><br><b>🔍 0.35 ms Full-Drive Search Studio</b><br>Zero UAC, no Everything required — built-in 3-Gram index hits in 0.35 ms with Everything syntax, Flow fuzzy acronyms, Pinyin initials, and one-click beginner Search Tips.</td>
+<td width="50%" valign="top"><img src="docs/images/demos/stream-scroll.gif" width="380" alt="9.8ms System32 load and zero-freeze streaming scroll"><br><b>⚡ Never Freeze (9.80 ms System32)</b><br>Directory listing, thumbnails, previews, and Shell extensions all run off the UI thread with generation-tagged instant cancel — 4,726 entries stream smoothly with 0ms UI stall.</td>
+<td width="50%" valign="top"><img src="docs/images/demos/search-studio.gif" width="380" alt="0.35ms 4-tier search and Search Studio panel"><br><b>🔍 0.35 ms Full-Drive Search Studio</b><br>Zero UAC, no Everything required — built-in 3-Gram index hits in 0.35 ms with Everything syntax, Flow fuzzy acronyms, Pinyin initials, and one-click beginner Search Tips.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/images/demos/quicklook.gif" width="420" alt="Spacebar Quick Look for Markdown, code, and images"><br><b>👁️ Space Quick Look &amp; Rich Previews</b><br>Press <kbd>Space</kbd> for instant Markdown tables, 20+ language syntax highlighting, live sandboxed grid thumbnails, EXIF/media metadata, and <kbd>↑</kbd>/<kbd>↓</kbd> cycling.</td>
-<td width="50%" valign="top"><img src="docs/images/demos/archive-browse.gif" width="420" alt="Zero-extraction archive browsing"><br><b>📦 Zero-Extract Multi-Format Archives</b><br>Double-click to browse <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> like native folders with Zip-Slip defense, safe single-file launch, and contextual top-bar <b>Extract all</b>.</td>
+<td width="50%" valign="top"><img src="docs/images/demos/quicklook.gif" width="380" alt="Spacebar Quick Look for Markdown, code, and images"><br><b>👁️ Space Quick Look &amp; Rich Previews</b><br>Press <kbd>Space</kbd> for instant Markdown tables, 20+ language syntax highlighting, live sandboxed grid thumbnails, EXIF/media metadata, and <kbd>↑</kbd>/<kbd>↓</kbd> cycling.</td>
+<td width="50%" valign="top"><img src="docs/images/demos/archive-browse.gif" width="380" alt="Zero-extraction archive browsing"><br><b>📦 Zero-Extract Multi-Format Archives</b><br>Double-click to browse <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> like native folders with Zip-Slip defense, safe single-file launch, and contextual top-bar <b>Extract all</b>.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/images/demos/context-menu.gif" width="420" alt="Zero-shift dual-layer Fluent context menu and 8 view modes"><br><b>🖱️ Zero-Shift Fluent Menu &amp; 8 Native Views</b><br>0ms Layer-1 context menu with anchor-locked 0px zero-jump extensions (BitLocker, 7-Zip, Git, VS, Zed), Group By, column-major List, rubber-band marquee select, and live 128px icons/thumbnails.</td>
-<td width="50%" valign="top"><img src="docs/images/demos/undo-transfer.gif" width="420" alt="Real Recycle Bin Ctrl+Z undo and auto inline rename"><br><b>♻️ Real Recycle Bin <code>Ctrl+Z</code> &amp; Async Transfers</b><br>Atomically restores deleted files from the Windows Recycle Bin, auto-renames on create, and copies/moves off-thread with pause/resume, conflict resolution, and live MB/s graph.</td>
+<td width="50%" valign="top"><img src="docs/images/demos/context-menu.gif" width="380" alt="Zero-shift dual-layer Fluent context menu and 8 view modes"><br><b>🖱️ Zero-Shift Fluent Menu &amp; 8 Native Views</b><br>0ms Layer-1 context menu with anchor-locked 0px zero-jump extensions (BitLocker, 7-Zip, Git, VS, Zed), Group By, column-major List, rubber-band marquee select, and live 128px icons/thumbnails.</td>
+<td width="50%" valign="top"><img src="docs/images/demos/undo-transfer.gif" width="380" alt="Real Recycle Bin Ctrl+Z undo and auto inline rename"><br><b>♻️ Real Recycle Bin <code>Ctrl+Z</code> &amp; Async Transfers</b><br>Atomically restores deleted files from the Windows Recycle Bin, auto-renames on create, and copies/moves off-thread with pause/resume, conflict resolution, and live MB/s graph.</td>
 </tr>
 <tr>
-<td colspan="2" align="center" valign="top"><img src="docs/images/demos/settings-themes.gif" width="840" alt="Dual-pane Settings, live skin switching, and 7-language no-restart switching"><br><b>🎨 Dual-Pane Settings, Replaceable Skins &amp; Live 7-Language Switching</b><br>One-click titlebar Light/Dark &amp; JSON skin switcher with automatic High-Contrast adaptation; Argus-style Settings tab switches 7 languages (375 external JSON keys) live with zero restart.</td>
+<td colspan="2" align="center" valign="top"><img src="docs/images/demos/settings-themes.gif" width="780" alt="Dual-pane Settings, live skin switching, and 7-language no-restart switching"><br><b>🎨 Dual-Pane Settings, Replaceable Skins &amp; Live 7-Language Switching</b><br>One-click titlebar Light/Dark &amp; JSON skin switcher with automatic High-Contrast adaptation; Argus-style Settings tab switches 7 languages (375 external JSON keys) live with zero restart.</td>
 </tr>
 </table>
 

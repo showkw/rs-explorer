@@ -62,7 +62,7 @@
 - **键盘上下文隔离**：所有列表快捷键绑定于 `Explorer && !TextField`，保证搜索框、地址栏与原地重命名输入框完全不受列表快捷键劫持。
 - **四层极速搜索架构（Everything + Flow Launcher 融合，零 UAC 零外部依赖）**：
 
-  <img src="../assets/search-architecture.jpg" width="840" alt="四层极速搜索引擎架构图">
+  <img src="../assets/search-architecture.jpg" width="780" alt="四层极速搜索引擎架构图">
 
   1. **L1 NTFS `$MFT` + USN Journal**（`search_mft.rs`）：有卷读取权限时支持整盘与任意子目录增量检索。
   2. **L2 Everything IPC**（`search/everything.rs`）：本机已运行 Everything 时零提权 `WM_COPYDATA` (`EVERYTHING_IPC_QUERY2`) 直连；未安装时 0.01ms 无感跳过。
@@ -71,6 +71,6 @@
 - **多格式归档穿透、媒体元数据、单实例 IPC、ShellBags、高对比度与手动更新器**：支持 `.zip`/`.tar` 纯 Rust 与 `.7z`/`.tar.gz`/`.tgz`/`.tar.xz`/`.tar.zst`/`.rar` 系统 `bsdtar` 零解压直览及安全单成员提取；≤256 KiB 有界 I/O 的 WAV/FLAC/MP3/MP4 媒体元数据解析；SID+Session 隔离 Named Pipe 单实例选主与零 UAC 可逆 HKCU 文件夹接管；只读解析 Windows `BagMRU`/`0xBEEF0004` 视图记录；系统高对比度无障碍主题（WCAG ≥ 4.5:1）；严格按需、零遥测的 GitHub Releases 更新检查（WinHTTP TLS 1.2+ + SemVer 防回退 + 官方仓库 URL 校验）。
 - **四层自动化安全验证、全历史缺陷防回归与性能门禁**：
 
-  <img src="../assets/security-architecture.jpg" width="840" alt="四层安全防线架构图">
+  <img src="../assets/security-architecture.jpg" width="780" alt="四层安全防线架构图">
 
   CI 工作流（`.github/workflows/{ci.yml, security-sast.yml}`）与本地统一安全套件（`scripts/security-suite.ps1`）形成完整四层防线：① 静态规则与 SAST（`scripts/check-redteam-rules.ps1`、`.semgrep/rs-explorer-security.yml` 与 Windows CodeQL Rust）；② Rust 内存与 `unsafe` 边界验证（`scripts/check-unsafe-inventory.ps1` 锁定 `rs-explorer-view`/`rs-explorer-app`/`bench-probe` 与全部纯解析模块 0 `unsafe`、Linux `Miri` 纯 Rust UB 校验及 `verify/mod.rs` 5 项 `Kani` 形式化证明）；③ 独立 Windows 原生 **LibAFL** 覆盖引导 Fuzzer（`fuzz/`）；④ 隔离红队对抗样本与 DLL 搜索顺序劫持实测（`e2e_redteam_gates.rs` + `e2e_redteam_corpus.rs` + `scripts/procmon/analyze-procmon-csv.ps1`）。同时运行 `scripts/ci-perf-gate.ps1` 与 `e2e_regression_gates.rs`/`e2e_platform_gates.rs` 永久防回归门禁。
