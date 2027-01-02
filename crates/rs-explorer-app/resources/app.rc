@@ -1,1 +1,99 @@
+#pragma code_page(65001)
+#include "version_defines.h"
+
 1 ICON "../../../assets/rs-explorer.ico"
+
+1 VERSIONINFO
+FILEVERSION RS_VER_MAJOR,RS_VER_MINOR,RS_VER_PATCH,0
+PRODUCTVERSION RS_VER_MAJOR,RS_VER_MINOR,RS_VER_PATCH,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "rs-explorer contributors"
+            VALUE "FileDescription", "RS File Explorer"
+            VALUE "FileVersion", RS_VER_STR
+            VALUE "InternalName", "rs-explorer"
+            VALUE "LegalCopyright", "Copyright (C) rs-explorer contributors (AGPL-3.0-or-later)"
+            VALUE "OriginalFilename", "rs-explorer.exe"
+            VALUE "ProductName", "RS File Explorer"
+            VALUE "ProductVersion", RS_VER_STR
+        END
+        BLOCK "080404B0"
+        BEGIN
+            VALUE "CompanyName", "rs-explorer contributors"
+            VALUE "FileDescription", "RS 文件资源管理器"
+            VALUE "FileVersion", RS_VER_STR
+            VALUE "InternalName", "rs-explorer"
+            VALUE "LegalCopyright", "Copyright (C) rs-explorer contributors (AGPL-3.0-or-later)"
+            VALUE "OriginalFilename", "rs-explorer.exe"
+            VALUE "ProductName", "RS 文件资源管理器"
+            VALUE "ProductVersion", RS_VER_STR
+        END
+        BLOCK "040404B0"
+        BEGIN
+            VALUE "CompanyName", "rs-explorer contributors"
+            VALUE "FileDescription", "RS 檔案總管"
+            VALUE "FileVersion", RS_VER_STR
+            VALUE "InternalName", "rs-explorer"
+            VALUE "LegalCopyright", "Copyright (C) rs-explorer contributors (AGPL-3.0-or-later)"
+            VALUE "OriginalFilename", "rs-explorer.exe"
+            VALUE "ProductName", "RS 檔案總管"
+            VALUE "ProductVersion", RS_VER_STR
+        END
+        BLOCK "041104B0"
+        BEGIN
+            VALUE "CompanyName", "rs-explorer contributors"
+            VALUE "FileDescription", "RS エクスプローラー"
+            VALUE "FileVersion", RS_VER_STR
+            VALUE "InternalName", "rs-explorer"
+            VALUE "LegalCopyright", "Copyright (C) rs-explorer contributors (AGPL-3.0-or-later)"
+            VALUE "OriginalFilename", "rs-explorer.exe"
+            VALUE "ProductName", "RS エクスプローラー"
+            VALUE "ProductVersion", RS_VER_STR
+        END
+        BLOCK "041204B0"
+        BEGIN
+            VALUE "CompanyName", "rs-explorer contributors"
+            VALUE "FileDescription", "RS 파일 탐색기"
+            VALUE "FileVersion", RS_VER_STR
+            VALUE "InternalName", "rs-explorer"
+            VALUE "LegalCopyright", "Copyright (C) rs-explorer contributors (AGPL-3.0-or-later)"
+            VALUE "OriginalFilename", "rs-explorer.exe"
+            VALUE "ProductName", "RS 파일 탐색기"
+            VALUE "ProductVersion", RS_VER_STR
+        END
+        BLOCK "040704B0"
+        BEGIN
+            VALUE "CompanyName", "rs-explorer contributors"
+            VALUE "FileDescription", "RS Datei-Explorer"
+            VALUE "FileVersion", RS_VER_STR
+            VALUE "InternalName", "rs-explorer"
+            VALUE "LegalCopyright", "Copyright (C) rs-explorer contributors (AGPL-3.0-or-later)"
+            VALUE "OriginalFilename", "rs-explorer.exe"
+            VALUE "ProductName", "RS Datei-Explorer"
+            VALUE "ProductVersion", RS_VER_STR
+        END
+        BLOCK "041904B0"
+        BEGIN
+            VALUE "CompanyName", "rs-explorer contributors"
+            VALUE "FileDescription", "RS Проводник"
+            VALUE "FileVersion", RS_VER_STR
+            VALUE "InternalName", "rs-explorer"
+            VALUE "LegalCopyright", "Copyright (C) rs-explorer contributors (AGPL-3.0-or-later)"
+            VALUE "OriginalFilename", "rs-explorer.exe"
+            VALUE "ProductName", "RS Проводник"
+            VALUE "ProductVersion", RS_VER_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200, 0x0804, 1200, 0x0404, 1200, 0x0411, 1200, 0x0412, 1200, 0x0407, 1200, 0x0419, 1200
+    END
+END

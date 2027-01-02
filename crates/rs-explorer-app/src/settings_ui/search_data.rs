@@ -73,8 +73,10 @@ pub(super) fn render_search_cards(
             .as_ref()
             .map_or_else(|| "-".to_string(), |p| p.display().to_string());
         let desc = format!(
-            "{}  ({} · {} items)",
-            s.set_index_dir_desc, path_text, app.indexed_entries_count
+            "{}  ({} · {})",
+            s.set_index_dir_desc,
+            path_text,
+            s.items_count(app.indexed_entries_count)
         );
         let open_dir = idx_dir;
         cards.push(setting_card(

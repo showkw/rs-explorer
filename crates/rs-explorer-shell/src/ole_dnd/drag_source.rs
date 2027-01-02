@@ -55,6 +55,7 @@ pub fn start_ole_drag_files(paths: Vec<PathBuf>) -> Result<OleDropEffect, ShellE
     }
 
     let _ole_guard = OleInitGuard::init()?;
+    let _internal_drag = super::drop_zones::InternalDragGuard::enter(&paths);
     let data_obj = data_object::create_file_drop_data_object(paths);
     let drop_source: IDropSource = FileDropSource.into();
     let allowed = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;

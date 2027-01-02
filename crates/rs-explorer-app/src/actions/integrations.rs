@@ -51,6 +51,7 @@ pub struct IntegrationState {
     pub ole_drop_guard: Option<OleDropTargetGuard>,
     pub ole_drop_rx: Option<Receiver<OleDropEvent>>,
     pub ole_drop_banner: Option<OleDropBanner>,
+    pub drop_zones: crate::actions::dnd_zones::DropZoneCollector,
     /// Maps active `TransferManager` job IDs to async OLE drop completion tokens so
     /// `IDataObjectAsyncCapability::EndOperation` fires strictly after transfer completion.
     pub pending_ole_drops: HashMap<u64, u64>,
@@ -79,6 +80,12 @@ impl ExplorerApp {
     ) -> Subscription {
         let hwnd = extract_hwnd(window);
         if hwnd != 0 {
+            // Clear per-window `PKEY_AppUserModel_*` properties right before window destruction
+            // per MSDN `SHGetPropertyStoreForWindow` remarks (zero multi-window leak).
+            window.on_window_should_close(cx, |window, _cx| {
+                rs_explorer_shell::clear_window_taskbar_identity(extract_hwnd(window));
+                true
+            });
             let (tx, rx) = unbounded::<OleDropEvent>();
             let init_dir = self.writable_drop_target_dir();
             match OleDropTargetGuard::register_with_target_dir(hwnd, init_dir, tx) {
@@ -236,56 +243,105 @@ impl ExplorerApp {
                 ..
             } => {
                 self.integrations.ole_drop_banner = None;
-                if files.is_empty() || effect == OleDropEffect::None {
+                if files.is_empty()
+                    || effect == OleDropEffect::None
+                    || !rs_explorer_shell::is_valid_drop_destination(&files, &target_dir, effect)
+                {
                     if let Some(op_id) = async_op_id {
                         rs_explorer_shell::complete_async_ole_drop(op_id, false);
                     }
                     cx.notify();
                     return;
                 }
-                match effect {
-                    OleDropEffect::Copy => {
-                        self.transfer.collapsed = false;
-                        self.transfer.apply_all = false;
-                        let job_id =
-                            self.transfer
-                                .manager
-                                .enqueue(TransferKind::Copy, files, target_dir);
-                        if let Some(op_id) = async_op_id {
-                            self.integrations.pending_ole_drops.insert(job_id, op_id);
-                        }
-                    }
-                    OleDropEffect::Move => {
-                        self.transfer.collapsed = false;
-                        self.transfer.apply_all = false;
-                        let job_id =
-                            self.transfer
-                                .manager
-                                .enqueue(TransferKind::Move, files, target_dir);
-                        if let Some(op_id) = async_op_id {
-                            self.integrations.pending_ole_drops.insert(job_id, op_id);
-                        }
-                    }
-                    OleDropEffect::Link => {
-                        for src in files {
-                            self.shell_worker.send(ShellRequest::CreateShortcutInDir {
-                                target: src,
-                                dest_dir: target_dir.clone(),
-                            });
-                        }
-                        if let Some(op_id) = async_op_id {
-                            rs_explorer_shell::complete_async_ole_drop(op_id, true);
-                        }
-                    }
-                    OleDropEffect::None => {
-                        if let Some(op_id) = async_op_id {
+                // Run canonical filesystem self-drop/junction verification OFF the GPUI UI thread
+                // so offline network paths or large drops never stall rendering.
+                // RAII guard ensures window closure or task cancellation ALWAYS completes the async
+                // OLE op so `hdrop.rs`'s COM worker never stalls waiting for completion.
+                struct PendingAsyncDropGuard(Option<u64>);
+                impl Drop for PendingAsyncDropGuard {
+                    fn drop(&mut self) {
+                        if let Some(op_id) = self.0.take() {
                             rs_explorer_shell::complete_async_ole_drop(op_id, false);
                         }
                     }
                 }
+                let mut async_guard = PendingAsyncDropGuard(async_op_id);
+                cx.spawn(async move |this, cx| {
+                    let check_files = files.clone();
+                    let check_target = target_dir.clone();
+                    let valid = cx
+                        .background_executor()
+                        .spawn(async move {
+                            rs_explorer_shell::is_valid_drop_destination_strict(
+                                &check_files,
+                                &check_target,
+                                effect,
+                            )
+                        })
+                        .await;
+                    if !valid {
+                        return;
+                    }
+                    let _ = this.update(cx, |app, cx| {
+                        let handed_off = async_guard.0.take();
+                        app.execute_validated_ole_drop(files, target_dir, effect, handed_off, cx);
+                    });
+                })
+                .detach();
                 cx.notify();
             }
         }
+    }
+
+    fn execute_validated_ole_drop(
+        &mut self,
+        files: Vec<PathBuf>,
+        target_dir: PathBuf,
+        effect: OleDropEffect,
+        async_op_id: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
+        match effect {
+            OleDropEffect::Copy => {
+                self.transfer.collapsed = false;
+                self.transfer.apply_all = false;
+                let job_id = self
+                    .transfer
+                    .manager
+                    .enqueue(TransferKind::Copy, files, target_dir);
+                if let Some(op_id) = async_op_id {
+                    self.integrations.pending_ole_drops.insert(job_id, op_id);
+                }
+            }
+            OleDropEffect::Move => {
+                self.transfer.collapsed = false;
+                self.transfer.apply_all = false;
+                let job_id = self
+                    .transfer
+                    .manager
+                    .enqueue(TransferKind::Move, files, target_dir);
+                if let Some(op_id) = async_op_id {
+                    self.integrations.pending_ole_drops.insert(job_id, op_id);
+                }
+            }
+            OleDropEffect::Link => {
+                for src in files {
+                    self.shell_worker.send(ShellRequest::CreateShortcutInDir {
+                        target: src,
+                        dest_dir: target_dir.clone(),
+                    });
+                }
+                if let Some(op_id) = async_op_id {
+                    rs_explorer_shell::complete_async_ole_drop(op_id, true);
+                }
+            }
+            OleDropEffect::None => {
+                if let Some(op_id) = async_op_id {
+                    rs_explorer_shell::complete_async_ole_drop(op_id, false);
+                }
+            }
+        }
+        cx.notify();
     }
 
     /// Render a sleek Fluent floating drop banner while external files hover over the window.

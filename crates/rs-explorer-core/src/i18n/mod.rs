@@ -227,6 +227,11 @@ mod tests {
         assert_eq!(en.items_count(5), "5 items");
         assert_eq!(zh.items_count(5), "5 个项目");
 
+        assert_eq!(en.app_display_name, "RS File Explorer");
+        assert_eq!(zh.app_display_name, "RS 文件资源管理器");
+        assert_eq!(en.indexed_count(42), "42 indexed");
+        assert_eq!(zh.indexed_count(42), "已索引 42 项");
+
         // Validate ALL 7 external JSON locale dictionaries deserialize cleanly with no empty labels.
         for locale in [
             UiLocale::ZhCn,
@@ -239,6 +244,11 @@ mod tests {
         ] {
             let s = strings_for(locale);
             assert!(!s.home.is_empty());
+            assert!(!s.app_display_name.is_empty());
+            assert!(!s.app_display_name.starts_with('@'));
+            assert!(!s.tray_quit.is_empty());
+            assert!(!s.set_autostart_title.is_empty());
+            assert!(!s.set_tray_title.is_empty());
             assert!(!s.filter_all.is_empty());
             assert!(!s.cmd_select_all.is_empty());
             assert!(!s.cmd_new_zip.is_empty());

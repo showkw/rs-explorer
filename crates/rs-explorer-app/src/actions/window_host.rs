@@ -2,15 +2,20 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 use gpui::{
-    AnyWindowHandle, App, Bounds, Global, TitlebarOptions, WeakEntity, WindowBackgroundAppearance,
-    WindowBounds, WindowOptions, point, prelude::*, px, size,
+    AnyWindowHandle, App, Bounds, Global, QuitMode, TitlebarOptions, WeakEntity,
+    WindowBackgroundAppearance, WindowBounds, WindowOptions, point, prelude::*, px, size,
 };
 use rs_explorer_core::config::{AppConfig, default_config_path};
+use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::ipc::{IpcCommand, IpcServer};
 use rs_explorer_core::skin::{BackdropKind, ThemeSkin, default_themes_dir, windows11_native_skin};
+use rs_explorer_shell::{APP_USER_MODEL_ID, SystemTrayHost};
 use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
+
+pub(crate) use super::tray_host::{defer_host_locale_sync, host_has_tray, set_host_keep_in_tray};
+use super::tray_host::{spawn_host_tray_router, spawn_tray_async};
 
 const CASCADE_OFFSET_PX: f32 = 28.0;
 const CASCADE_WRAP_STEPS: u32 = 8;
@@ -38,6 +43,7 @@ pub(crate) fn merge_and_cache_config(cfg: &AppConfig) -> AppConfig {
     let mut merged = cfg.clone();
     if let Some(ref prev) = *slot {
         merged.single_instance = prev.single_instance;
+        merged.keep_in_tray = prev.keep_in_tray;
     }
     *slot = Some(merged.clone());
     merged
@@ -57,25 +63,41 @@ pub(crate) fn cache_latest_skins(skins: &[ThemeSkin]) {
         .unwrap_or_else(|e| e.into_inner()) = Some(skins.to_vec());
 }
 
+pub(crate) fn update_cached_keep_in_tray(enabled: bool) {
+    let mut slot = cached_config_slot()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(ref mut cfg) = *slot {
+        cfg.keep_in_tray = enabled;
+    }
+}
+
 /// Process-wide host managing single-process multi-window lifecycle and the primary Named Pipe
 /// IPC listener (mirrors native Windows 11 `explorer.exe`: closing Window 1 never drops IPC
 /// while Window 2+ remain open, bounded to `MAX_HOST_WINDOWS` to prevent IPC DoS).
 pub(crate) struct WindowHostGlobal {
-    ipc_server: Option<IpcServer>,
-    allow_ipc_host: bool,
-    windows: Vec<(AnyWindowHandle, WeakEntity<ExplorerApp>)>,
-    in_flight_opens: usize,
+    pub(crate) ipc_server: Option<IpcServer>,
+    pub(crate) tray_host: Option<SystemTrayHost>,
+    pub(crate) allow_ipc_host: bool,
+    pub(crate) windows: Vec<(AnyWindowHandle, WeakEntity<ExplorerApp>)>,
+    pub(crate) in_flight_opens: usize,
     cascade_step: u32,
     single_instance: bool,
+    pub(crate) keep_in_tray: bool,
+    pub(crate) tray_rev: u64,
     config_path: PathBuf,
     themes_dir: PathBuf,
 }
 
 impl Global for WindowHostGlobal {}
 
-/// Initialize the App-level multi-window host and start routing incoming Named Pipe IPC commands.
+/// Initialize the App-level multi-window host, IPC listener, and optional System Tray resident mode.
+/// Accepts an optional `premounted_tray` (built pre-UI for `--background` boot); for normal launches,
+/// mounts the tray asynchronously off the UI thread so startup never blocks on Shell/Explorer.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn init_window_host(
     ipc_server: Option<IpcServer>,
+    premounted_tray: Option<SystemTrayHost>,
     allow_ipc_host: bool,
     config_path: PathBuf,
     config: &AppConfig,
@@ -86,18 +108,33 @@ pub(crate) fn init_window_host(
     cache_latest_config(config);
     cache_latest_skins(skins);
     let rx = ipc_server.as_ref().map(|s| s.receiver().clone());
+    let tray_rx = premounted_tray.as_ref().map(|t| t.receiver().clone());
+    let defer_tray = premounted_tray.is_none() && allow_ipc_host && config.keep_in_tray;
+    cx.set_quit_mode(if premounted_tray.is_some() {
+        QuitMode::Explicit
+    } else {
+        QuitMode::LastWindowClosed
+    });
     cx.set_global(WindowHostGlobal {
         ipc_server,
+        tray_host: premounted_tray,
         allow_ipc_host,
         windows: Vec::new(),
         in_flight_opens: 0,
         cascade_step: 0,
         single_instance: config.single_instance,
+        keep_in_tray: config.keep_in_tray,
+        tray_rev: 0,
         config_path,
         themes_dir,
     });
     if let Some(rx) = rx {
         spawn_host_ipc_router(rx, cx);
+    }
+    if let Some(tray_rx) = tray_rx {
+        spawn_host_tray_router(tray_rx, 0, cx);
+    } else if defer_tray {
+        spawn_tray_async(cx, false);
     }
 }
 
@@ -179,6 +216,7 @@ fn resolve_ipc_target(
         Some("this_pc") => TabLocation::ThisPc,
         Some("network") => TabLocation::Network,
         Some("linux") => TabLocation::Linux,
+        Some("settings") => TabLocation::Settings,
         _ => TabLocation::Home,
     }
 }
@@ -394,12 +432,12 @@ pub(crate) fn open_explorer_window_with_config(
         window_bounds: Some(window_bounds),
         window_min_size: Some(size(px(760.0), px(480.0))),
         titlebar: Some(TitlebarOptions {
-            title: Some("rs-explorer".into()),
+            title: Some(current_strings().app_display_name.into()),
             appears_transparent: true,
             traffic_light_position: None,
         }),
         window_background,
-        app_id: Some("showkw.rs-explorer".to_string()),
+        app_id: Some(APP_USER_MODEL_ID.to_string()),
         ..Default::default()
     };
 

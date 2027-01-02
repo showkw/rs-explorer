@@ -150,7 +150,12 @@ pub fn render_toolbar(
                                     this.begin_address_edit(window, cx);
                                 }))
                                 .child(render_breadcrumbs(
-                                    &location, &drives, &icon_font, theme, cx,
+                                    &location,
+                                    &drives,
+                                    &icon_font,
+                                    &app.integrations.drop_zones,
+                                    theme,
+                                    cx,
                                 ))
                         }),
                 )

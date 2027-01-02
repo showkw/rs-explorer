@@ -1,10 +1,17 @@
 pub mod data_object;
 mod drag_source;
+pub mod drop_zones;
 pub mod hdrop;
 #[cfg(test)]
 mod tests;
 
 pub use drag_source::start_ole_drag_files;
+#[cfg(windows)]
+pub(crate) use drop_zones::OleInitGuard;
+pub use drop_zones::{
+    DropTargetLayout, OleDropZone, is_valid_drop_destination, is_valid_drop_destination_strict,
+    resolve_drop_target_dir, same_volume_lexical,
+};
 pub use hdrop::complete_async_ole_drop;
 
 use crossbeam_channel::Sender;
@@ -175,100 +182,75 @@ pub fn compute_drop_effect(
     OleDropEffect::None
 }
 
-/// Pure lexical volume comparison with zero filesystem I/O.
-/// Recognizes drive-letter roots (`C:\...`, `\\?\C:\...`) and UNC shares (`\\server\share\...`).
-#[must_use]
-pub fn same_volume_lexical(a: &Path, b: &Path) -> bool {
-    match (lexical_volume_key(a), lexical_volume_key(b)) {
-        (Some(va), Some(vb)) => va == vb,
-        _ => false,
-    }
-}
-
-fn lexical_volume_key(path: &Path) -> Option<String> {
-    let raw = path.to_string_lossy();
-    let trimmed = raw.trim();
-    if let Some(rest) = trimmed
-        .strip_prefix(r"\\?\UNC\")
-        .or_else(|| trimmed.strip_prefix(r"\\.\UNC\"))
-    {
-        return unc_share_key(rest);
-    }
-    let normalized = trimmed
-        .strip_prefix(r"\\?\")
-        .or_else(|| trimmed.strip_prefix(r"\\.\"))
-        .unwrap_or(trimmed);
-
-    if let Some(rest) = normalized.strip_prefix(r"\\") {
-        return unc_share_key(rest);
-    }
-
-    let bytes = normalized.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        return Some(format!("{}:", (bytes[0] as char).to_ascii_lowercase()));
-    }
-    None
-}
-
-fn unc_share_key(after_slashes: &str) -> Option<String> {
-    let mut parts = after_slashes
-        .split(['\\', '/'])
-        .filter(|segment| !segment.is_empty());
-    let server = parts.next()?;
-    let share = parts.next()?;
-    Some(format!(
-        "\\\\{}\\{}",
-        server.to_ascii_lowercase(),
-        share.to_ascii_lowercase()
-    ))
-}
-
-#[cfg(windows)]
-pub(crate) struct OleInitGuard(bool);
-
-#[cfg(windows)]
-impl OleInitGuard {
-    pub(crate) fn init() -> Result<Self, ShellError> {
-        use windows::Win32::System::Ole::OleInitialize;
-        // SAFETY: Initializes OLE on this STA thread; both `S_OK` and `S_FALSE` return `Ok(())`
-        // and require a matching `OleUninitialize` call on drop.
-        unsafe { OleInitialize(None) }
-            .map(|()| Self(true))
-            .map_err(|e| ShellError::Windows(format!("初始化 OLE 拖拽环境失败: {e}")))
-    }
-}
-
-#[cfg(windows)]
-impl Drop for OleInitGuard {
-    fn drop(&mut self) {
-        if self.0 {
-            use windows::Win32::System::Ole::OleUninitialize;
-            // SAFETY: Balances the successful `OleInitialize` on the same STA thread.
-            unsafe { OleUninitialize() };
-        }
-    }
-}
-
 #[derive(Default)]
 pub(crate) struct ActiveDragState {
     has_files: bool,
+    hovered_dir: Option<PathBuf>,
+    cached_check: Option<(PathBuf, u32, u32, OleDropEffect)>,
 }
 
 #[cfg(windows)]
 #[windows::core::implement(windows::Win32::System::Ole::IDropTarget)]
 pub(crate) struct ExplorerDropTarget {
+    pub(crate) hwnd: windows::Win32::Foundation::HWND,
     pub(crate) tx: Sender<OleDropEvent>,
-    pub(crate) target_dir: Arc<Mutex<Option<PathBuf>>>,
+    pub(crate) layout: Arc<Mutex<DropTargetLayout>>,
     pub(crate) drag_state: Mutex<ActiveDragState>,
 }
 
 #[cfg(windows)]
 impl ExplorerDropTarget {
-    fn snapshot_target_dir(&self) -> Option<PathBuf> {
-        self.target_dir
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+    fn resolve_target_at(&self, screen_x: i32, screen_y: i32) -> Option<PathBuf> {
+        let layout = self.layout.lock().unwrap_or_else(|e| e.into_inner());
+        if !layout.zones.is_empty()
+            && !self.hwnd.0.is_null()
+            && let Some((lx, ly)) = drop_zones::screen_to_logical_client(
+                self.hwnd,
+                screen_x,
+                screen_y,
+                layout.scale_factor,
+            )
+        {
+            return resolve_drop_target_dir(&layout, lx, ly);
+        }
+        layout.default_dir.clone()
+    }
+
+    fn compute_effect_for_target(
+        &self,
+        key_state: u32,
+        allowed: u32,
+        target_dir: &Path,
+        use_cache: bool,
+    ) -> OleDropEffect {
+        if use_cache {
+            let st = self.drag_state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((ref dir, ks, al, eff)) = st.cached_check
+                && ks == key_state
+                && al == allowed
+                && dir == target_dir
+            {
+                return eff;
+            }
+        }
+        let eff = if let Some(snap) = drop_zones::active_internal_drag() {
+            let candidate =
+                compute_drop_effect(key_state, allowed, snap.same_volume_as(target_dir));
+            if snap.is_valid_destination(target_dir, candidate) {
+                candidate
+            } else {
+                OleDropEffect::None
+            }
+        } else {
+            compute_drop_effect(key_state, allowed, false)
+        };
+        if use_cache {
+            self.drag_state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .cached_check = Some((target_dir.to_path_buf(), key_state, allowed, eff));
+        }
+        eff
     }
 }
 
@@ -287,18 +269,26 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for ExplorerDropTarget_Impl {
         }
         // SAFETY: `pdweffect` is non-null per OLE `IDropTarget::DragEnter` contract.
         let allowed = unsafe { (*pdweffect).0 };
-        // Non-rendering `QueryGetData(CF_HDROP)` only: never invoke external `GetData` during hover.
         let has_files = pdataobj.as_ref().is_some_and(hdrop::data_object_has_hdrop);
-        self.drag_state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .has_files = has_files;
-
-        let effect = if has_files && self.snapshot_target_dir().is_some() {
-            compute_drop_effect(grfkeystate.0, allowed, false)
+        let target_dir = if has_files {
+            self.resolve_target_at(pt.x, pt.y)
         } else {
-            OleDropEffect::None
+            None
         };
+        let effect = match target_dir.as_deref() {
+            Some(dir) => self.compute_effect_for_target(grfkeystate.0, allowed, dir, false),
+            None => OleDropEffect::None,
+        };
+        {
+            let mut st = self.drag_state.lock().unwrap_or_else(|e| e.into_inner());
+            st.has_files = has_files;
+            st.cached_check = target_dir
+                .as_ref()
+                .map(|d| (d.clone(), grfkeystate.0, allowed, effect));
+            st.hovered_dir = (effect != OleDropEffect::None)
+                .then_some(target_dir)
+                .flatten();
+        }
         // SAFETY: `pdweffect` was verified non-null above.
         unsafe { *pdweffect = effect.to_win32() };
         let _ = self.tx.try_send(OleDropEvent::DragEnter {
@@ -327,11 +317,21 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for ExplorerDropTarget_Impl {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .has_files;
-        let effect = if has_files && self.snapshot_target_dir().is_some() {
-            compute_drop_effect(grfkeystate.0, allowed, false)
+        let target_dir = if has_files {
+            self.resolve_target_at(pt.x, pt.y)
         } else {
-            OleDropEffect::None
+            None
         };
+        let effect = match target_dir.as_deref() {
+            Some(dir) => self.compute_effect_for_target(grfkeystate.0, allowed, dir, true),
+            None => OleDropEffect::None,
+        };
+        self.drag_state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .hovered_dir = (effect != OleDropEffect::None)
+            .then_some(target_dir)
+            .flatten();
         // SAFETY: `pdweffect` was verified non-null above.
         unsafe { *pdweffect = effect.to_win32() };
         let _ = self.tx.try_send(OleDropEvent::DragOver {
@@ -343,10 +343,10 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for ExplorerDropTarget_Impl {
     }
 
     fn DragLeave(&self) -> windows::core::Result<()> {
-        self.drag_state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .has_files = false;
+        let mut st = self.drag_state.lock().unwrap_or_else(|e| e.into_inner());
+        st.has_files = false;
+        st.hovered_dir = None;
+        st.cached_check = None;
         let _ = self.tx.try_send(OleDropEvent::DragLeave);
         Ok(())
     }
@@ -365,28 +365,25 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for ExplorerDropTarget_Impl {
         }
         // SAFETY: `pdweffect` is non-null per OLE `IDropTarget::Drop` contract.
         let allowed = unsafe { (*pdweffect).0 };
-        self.drag_state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .has_files = false;
-
-        let Some(target_dir) = self.snapshot_target_dir() else {
+        {
+            let mut st = self.drag_state.lock().unwrap_or_else(|e| e.into_inner());
+            st.has_files = false;
+            st.hovered_dir = None;
+            st.cached_check = None;
+        }
+        let Some(target_dir) = self.resolve_target_at(pt.x, pt.y) else {
             // SAFETY: `pdweffect` was verified non-null above.
             unsafe { *pdweffect = DROPEFFECT_NONE };
             let _ = self.tx.try_send(OleDropEvent::DragLeave);
             return Ok(());
         };
-        // Compute effect identically to `DragEnter`/`DragOver` (`same_volume = false`: Copy by
-        // default, Shift=Move, Alt/Ctrl+Shift=Link) so the executed action NEVER contradicts the
-        // hover cursor/banner shown to the user.
-        let effect = compute_drop_effect(grfkeystate.0, allowed, false);
+        let effect = self.compute_effect_for_target(grfkeystate.0, allowed, &target_dir, false);
         if effect == OleDropEffect::None {
             // SAFETY: `pdweffect` was verified non-null above.
             unsafe { *pdweffect = DROPEFFECT_NONE };
             let _ = self.tx.try_send(OleDropEvent::DragLeave);
             return Ok(());
         }
-
         let Some(obj) = pdataobj
             .as_ref()
             .filter(|o| hdrop::data_object_has_hdrop(o))
@@ -396,10 +393,6 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for ExplorerDropTarget_Impl {
             let _ = self.tx.try_send(OleDropEvent::DragLeave);
             return Ok(());
         };
-
-        // For sources supporting Microsoft's `IDataObjectAsyncCapability` (Explorer, 7-Zip, cloud
-        // providers), marshal `IDataObject` off the window STA thread so delayed rendering never
-        // blocks GPUI. Non-async legacy sources must be read synchronously before `Drop` returns.
         if hdrop::try_start_async_hdrop_drop(
             obj,
             target_dir.clone(),
@@ -412,7 +405,6 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for ExplorerDropTarget_Impl {
             unsafe { *pdweffect = DROPEFFECT_NONE };
             return Ok(());
         }
-
         let files = match hdrop::extract_hdrop_files_from_data_object(obj) {
             Ok(list) if !list.is_empty() => list,
             Ok(_) => {
@@ -428,6 +420,14 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for ExplorerDropTarget_Impl {
                 return Ok(());
             }
         };
+        // Pure lexical validation on the window STA thread (zero disk I/O); real-path canonical
+        // verification runs asynchronously off the UI thread before transfer/shortcut execution.
+        if !is_valid_drop_destination(&files, &target_dir, effect) {
+            // SAFETY: `pdweffect` was verified non-null above.
+            unsafe { *pdweffect = DROPEFFECT_NONE };
+            let _ = self.tx.try_send(OleDropEvent::DragLeave);
+            return Ok(());
+        }
 
         if self
             .tx
@@ -461,7 +461,7 @@ impl windows::Win32::System::Ole::IDropTarget_Impl for ExplorerDropTarget_Impl {
 /// before `OleUninitialize` runs on drop.
 pub struct OleDropTargetGuard {
     hwnd: isize,
-    target_dir: Arc<Mutex<Option<PathBuf>>>,
+    layout: Arc<Mutex<DropTargetLayout>>,
     registered: bool,
     #[cfg(windows)]
     _ole_guard: OleInitGuard,
@@ -475,7 +475,7 @@ impl OleDropTargetGuard {
     }
 
     /// Register an OLE `IDropTarget` on `hwnd_raw` with an initial active directory for lexical
-    /// same-volume Copy/Move default calculation.
+    /// same-volume Copy/Move default calculation and sub-zone hit-testing.
     #[cfg(windows)]
     pub fn register_with_target_dir(
         hwnd_raw: isize,
@@ -493,15 +493,20 @@ impl OleDropTargetGuard {
         }
 
         let ole_guard = OleInitGuard::init()?;
-        let shared_dir = Arc::new(Mutex::new(target_dir));
+        let hwnd = HWND(hwnd_raw as *mut c_void);
+        let shared_layout = Arc::new(Mutex::new(DropTargetLayout {
+            default_dir: target_dir,
+            scale_factor: 1.0,
+            zones: Vec::new(),
+        }));
         let target: IDropTarget = ExplorerDropTarget {
+            hwnd,
             tx,
-            target_dir: Arc::clone(&shared_dir),
+            layout: Arc::clone(&shared_layout),
             drag_state: Mutex::new(ActiveDragState::default()),
         }
         .into();
 
-        let hwnd = HWND(hwnd_raw as *mut c_void);
         // SAFETY: `hwnd` is a valid window on this STA thread; replace GPUI's generic handler if already bound.
         let reg = unsafe { RegisterDragDrop(hwnd, &target) };
         let reg = match reg {
@@ -517,7 +522,7 @@ impl OleDropTargetGuard {
 
         Ok(Self {
             hwnd: hwnd_raw,
-            target_dir: shared_dir,
+            layout: shared_layout,
             registered: true,
             _ole_guard: ole_guard,
         })
@@ -531,15 +536,25 @@ impl OleDropTargetGuard {
     ) -> Result<Self, ShellError> {
         Ok(Self {
             hwnd: hwnd_raw,
-            target_dir: Arc::new(Mutex::new(target_dir)),
+            layout: Arc::new(Mutex::new(DropTargetLayout {
+                default_dir: target_dir,
+                scale_factor: 1.0,
+                zones: Vec::new(),
+            })),
             registered: false,
         })
     }
 
-    /// Update the active directory path used for lexical same-volume Move vs cross-volume Copy.
+    /// Update the active directory path used when dropping onto open window background.
     pub fn set_target_dir(&self, dir: Option<PathBuf>) {
-        let mut guard = self.target_dir.lock().unwrap_or_else(|e| e.into_inner());
-        *guard = dir;
+        let mut guard = self.layout.lock().unwrap_or_else(|e| e.into_inner());
+        guard.default_dir = dir;
+    }
+
+    /// Shared handle updated each paint frame with visible subfolder/sidebar/breadcrumb/tab bounds.
+    #[must_use]
+    pub fn shared_layout(&self) -> Arc<Mutex<DropTargetLayout>> {
+        Arc::clone(&self.layout)
     }
 
     #[must_use]

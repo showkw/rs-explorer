@@ -67,16 +67,14 @@ fn e2e_real_desktop_app_window_memory_fallback_and_graceful_close() {
     fs::create_dir(&target_dir).expect("mkdir target");
     fs::write(target_dir.join("测试文档.txt"), b"hello gpui").expect("write test file");
 
+    let app_name = rs_explorer_core::i18n::current_strings().app_display_name;
     let launch_start = Instant::now();
     let mut child = ChildGuard::new(
         spawn_desktop_app(&exe, &target_dir, &isolated_appdata).expect("spawn rs-explorer.exe"),
     );
-    let win = wait_for_window_title(
-        child.as_mut(),
-        "E2E_RealWindow_Folder - rs-explorer",
-        Duration::from_secs(12),
-    )
-    .expect("Desktop GUI launch failed");
+    let expected_case_a = format!("E2E_RealWindow_Folder - {app_name}");
+    let win = wait_for_window_title(child.as_mut(), &expected_case_a, Duration::from_secs(12))
+        .expect("Desktop GUI launch failed");
     let startup_ms = launch_start.elapsed().as_millis();
 
     let working_set_mb = query_process_working_set_bytes(child.as_mut().id())
@@ -123,7 +121,7 @@ fn e2e_real_desktop_app_window_memory_fallback_and_graceful_close() {
             .map(|n| n.to_string_lossy().into_owned())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| fallback_dir.to_string_lossy().into_owned());
-        format!("{name} - rs-explorer")
+        format!("{name} - {app_name}")
     };
     let bad_path = PathBuf::from(r"Z:\__rs_explorer_e2e_unreachable_path__");
     let mut child2 = ChildGuard::new(
@@ -146,13 +144,13 @@ fn e2e_real_desktop_app_window_memory_fallback_and_graceful_close() {
         rs_explorer_core::win_profile::read_windows_explorer_prefs().launch_to_this_pc;
     let cases = if launch_to_this_pc {
         [
-            ("en-US", "This PC - rs-explorer"),
-            ("zh-CN", "此电脑 - rs-explorer"),
+            ("en-US", "This PC - RS File Explorer"),
+            ("zh-CN", "此电脑 - RS 文件资源管理器"),
         ]
     } else {
         [
-            ("en-US", "Home - rs-explorer"),
-            ("zh-CN", "主文件夹 - rs-explorer"),
+            ("en-US", "Home - RS File Explorer"),
+            ("zh-CN", "主文件夹 - RS 文件资源管理器"),
         ]
     };
     for (lang, expected_title) in cases {

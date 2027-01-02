@@ -25,7 +25,9 @@ use rs_explorer_core::ipc::{
 use rs_explorer_core::skin::{default_themes_dir, load_all_skins};
 
 use crate::actions::bind_keys;
-use crate::actions::window_host::{init_window_host, open_explorer_window_with_config};
+use crate::actions::window_host::{
+    host_has_tray, init_window_host, open_explorer_window_with_config,
+};
 
 fn main() {
     // Out-of-process crash-isolated thumbnail worker (`current_exe --shellguard`):
@@ -68,6 +70,14 @@ fn main() {
         match IpcServer::start_default() {
             Some(server) => Some(server),
             None => {
+                // Silent Windows login `--background` launch should never pop up an extra window
+                // if a primary resident instance is already running.
+                if args.start_in_background
+                    && args.initial_path.is_none()
+                    && args.initial_virtual.is_none()
+                {
+                    return;
+                }
                 let want_new_window = args.force_new_window
                     || !config.single_instance
                     || args.initial_virtual.is_some()
@@ -95,11 +105,24 @@ fn main() {
     }
     let themes_dir = default_themes_dir();
     let skins = load_all_skins(&themes_dir);
+    // For silent `--background` Windows sign-in boot, mount the tray icon BEFORE entering GPUI
+    // so we know for certain `NIM_ADD` succeeded before deciding whether to skip the first window.
+    let premounted_tray = if args.start_in_background
+        && args.initial_path.is_none()
+        && args.initial_virtual.is_none()
+        && use_shared_host
+        && config.keep_in_tray
+    {
+        rs_explorer_shell::SystemTrayHost::spawn(crate::actions::tray_host::current_tray_labels())
+    } else {
+        None
+    };
 
     application().run(move |cx: &mut App| {
         bind_keys(cx);
         init_window_host(
             ipc_server,
+            premounted_tray,
             use_shared_host,
             config_path.clone(),
             &config,
@@ -107,20 +130,27 @@ fn main() {
             &skins,
             cx,
         );
-        open_explorer_window_with_config(
-            args.initial_path,
-            args.initial_virtual,
-            config_path,
-            config,
-            themes_dir,
-            skins,
-            None,
-            cx,
-        );
+        let silent_boot = args.start_in_background
+            && args.initial_path.is_none()
+            && args.initial_virtual.is_none()
+            && host_has_tray(cx);
+        if !silent_boot {
+            open_explorer_window_with_config(
+                args.initial_path,
+                args.initial_virtual,
+                config_path,
+                config,
+                themes_dir,
+                skins,
+                None,
+                cx,
+            );
+        }
     });
 
-    // Window is already closed; flush coalesced config saves, shut down the isolated thumbnail
-    // sandbox, and wait cleanly for any in-flight file transfers or shell mutations before exit.
+    // Window is already closed; await tray NIM_DELETE cleanup, flush coalesced config saves,
+    // shut down the isolated thumbnail sandbox, and wait for in-flight transfers/mutations.
+    rs_explorer_shell::wait_for_tray_shutdown(std::time::Duration::from_secs(2));
     rs_explorer_core::config::flush_pending_config_saves(std::time::Duration::from_secs(5));
     crate::explorer_ops::preview_ops::shutdown_shellguard();
     rs_explorer_core::transfer::wait_for_in_flight_transfers(std::time::Duration::from_secs(5));

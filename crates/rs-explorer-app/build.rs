@@ -5,6 +5,7 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-changed=resources/app.rc");
     println!("cargo:rerun-if-changed=../../assets/rs-explorer.ico");
+    println!("cargo:rerun-if-changed=Cargo.toml");
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
@@ -23,6 +24,30 @@ fn main() {
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let res_file = out_dir.join("rs-explorer.res");
+    let ver_major: u16 = env::var("CARGO_PKG_VERSION_MAJOR")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let ver_minor: u16 = env::var("CARGO_PKG_VERSION_MINOR")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1);
+    let ver_patch: u16 = env::var("CARGO_PKG_VERSION_PATCH")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let ver_str = format!("{ver_major}.{ver_minor}.{ver_patch}.0");
+    let ver_header = out_dir.join("version_defines.h");
+    let header_body = format!(
+        "#define RS_VER_MAJOR {ver_major}\n#define RS_VER_MINOR {ver_minor}\n#define RS_VER_PATCH {ver_patch}\n#define RS_VER_STR \"{ver_str}\"\n"
+    );
+    if let Err(err) = std::fs::write(&ver_header, header_body) {
+        println!(
+            "cargo:warning=failed to write version_defines.h ({err}); skipping embedded resources"
+        );
+        return;
+    }
+
     // Choose `rc.exe` matching the build HOST architecture (not TARGET), so cross-compiling
     // ARM64 on an x64 host invokes a runnable `x64\rc.exe` (.res output is arch-independent).
     let host = env::var("HOST").unwrap_or_default();
@@ -41,6 +66,9 @@ fn main() {
 
     let status = Command::new(&rc_exe)
         .arg("/nologo")
+        .arg("/c65001")
+        .arg("/I")
+        .arg(&out_dir)
         .arg("/fo")
         .arg(&res_file)
         .arg(&rc_file)

@@ -166,9 +166,11 @@ pub fn render_sidebar(
                                 .child(s.home),
                         )
                         .when_some(pictures_path, |el, pic_path| {
+                            let pic_drop = pic_path.clone();
                             el.child(
                                 div()
                                     .id("nav-gallery")
+                                    .relative()
                                     .h(px(28.0))
                                     .pl(px(26.0))
                                     .pr_2()
@@ -188,6 +190,7 @@ pub fn render_sidebar(
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.navigate_active_tab(pic_path.clone(), window, cx);
                                     }))
+                                    .child(app.integrations.drop_zones.overlay(pic_drop))
                                     .child(
                                         div()
                                             .font_family(icon_font.clone())
@@ -212,6 +215,7 @@ pub fn render_sidebar(
                                 active_loc.directory_path() == Some(item.path.as_path());
                             let target = item.path.clone();
                             let target_ctx = item.path.clone();
+                            let target_drop = item.path.clone();
                             let icon_opt = quick_icons.get(ix).cloned().flatten();
                             let glyph = quick_access_glyph(&item.id);
                             let label = item.label;
@@ -220,6 +224,7 @@ pub fn render_sidebar(
 
                             div()
                                 .id(("qa", ix))
+                                .relative()
                                 .h(px(28.0))
                                 .pl(px(26.0))
                                 .pr_2()
@@ -240,6 +245,7 @@ pub fn render_sidebar(
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.navigate_active_tab(target.clone(), window, cx);
                                 }))
+                                .child(app.integrations.drop_zones.overlay(target_drop))
                                 .on_mouse_down(
                                     MouseButton::Right,
                                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -495,11 +501,13 @@ pub fn render_sidebar(
                             .when(linux_expanded, |el2| {
                                 el2.children(wsl_distros.iter().enumerate().map(|(ix, dist)| {
                                     let target = dist.root_path.clone();
+                                    let target_drop = dist.root_path.clone();
                                     let is_cur = active_loc.directory_path()
                                         == Some(dist.root_path.as_path());
                                     let df = icon_font.clone();
                                     div()
                                         .id(("wsl-side", ix))
+                                        .relative()
                                         .h(px(26.0))
                                         .pl(px(30.0))
                                         .pr_2()
@@ -519,6 +527,7 @@ pub fn render_sidebar(
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.navigate_active_tab(target.clone(), window, cx);
                                         }))
+                                        .child(app.integrations.drop_zones.overlay(target_drop))
                                         .child(
                                             div()
                                                 .font_family(df)

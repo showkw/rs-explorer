@@ -298,7 +298,10 @@ impl ExplorerApp {
         self.settings_search_input
             .update(cx, |f, cx| f.set_placeholder(s.set_search_placeholder, cx));
         self.last_input_sync = None;
+        self.apply_window_icon(window);
+        self.sync_taskbar_jump_list();
         self.sync_watcher_and_title(window);
+        crate::actions::window_host::defer_host_locale_sync(cx.entity_id(), cx);
         cx.notify();
     }
 
@@ -409,6 +412,19 @@ impl ExplorerApp {
             .set_show_super_hidden(self.config.show_super_hidden);
         self.invalidate_and_reload_tree_cache();
         self.last_input_sync = None;
+        self.apply_window_icon(window);
+        self.sync_taskbar_jump_list();
+        crate::actions::window_host::set_host_single_instance(
+            self.config.single_instance,
+            cx.entity_id(),
+            cx,
+        );
+        crate::actions::window_host::set_host_keep_in_tray(
+            self.config.keep_in_tray,
+            cx.entity_id(),
+            cx,
+        );
+        crate::actions::window_host::defer_host_locale_sync(cx.entity_id(), cx);
         self.persist_config();
         self.sync_watcher_and_title(window);
         cx.notify();

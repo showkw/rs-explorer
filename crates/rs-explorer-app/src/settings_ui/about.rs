@@ -97,7 +97,7 @@ pub(super) fn render_about_page(
                                                 .text_size(px(20.0))
                                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                                 .text_color(theme.text_primary)
-                                                .child("rs-explorer"),
+                                                .child(s.app_display_name),
                                         )
                                         .child(
                                             div()
@@ -120,7 +120,7 @@ pub(super) fn render_about_page(
                                     div()
                                         .text_size(px(11.0))
                                         .text_color(theme.text_muted)
-                                        .child("© 2026 rs-explorer contributors · Rust + GPUI + windows-rs"),
+                                        .child(s.about_copyright),
                                 )
                                 .when_some(
                                     render_update_status_badge(
@@ -233,8 +233,8 @@ pub(super) fn render_about_page(
                                 .flex()
                                 .items_center()
                                 .gap_3()
-                                .child(link_chip("lnk-build", "BUILD", BUILD_URL, theme, cx))
-                                .child(link_chip("lnk-theme", "THEMING", THEMING_URL, theme, cx))
+                                .child(link_chip("lnk-build", s.about_link_build, BUILD_URL, theme, cx))
+                                .child(link_chip("lnk-theme", s.about_link_theming, THEMING_URL, theme, cx))
                                 .child(link_chip("lnk-upd", s.about_check_updates, UPDATES_URL, theme, cx)),
                         ),
                 )
@@ -292,7 +292,7 @@ pub(super) fn render_about_page(
                                 .flex()
                                 .items_center()
                                 .gap_3()
-                                .child(link_chip("lnk-repo", "Repo", REPO_URL, theme, cx))
+                                .child(link_chip("lnk-repo", s.about_link_repo, REPO_URL, theme, cx))
                                 .child(link_chip("lnk-issues", s.about_issues, ISSUES_URL, theme, cx))
                                 .child(link_chip(
                                     "lnk-disc",
@@ -330,7 +330,11 @@ pub(super) fn render_about_page(
         .child(setting_card(
             fluent_icons::SEARCH,
             s.about_engine_title,
-            format!("{} ({} indexed)", s.about_engine_desc, app.indexed_entries_count),
+            format!(
+                "{} · {}",
+                s.about_engine_desc,
+                s.indexed_count(app.indexed_entries_count)
+            ),
             action_btn(
                 "about-goto-search",
                 s.set_nav_search,
@@ -346,7 +350,7 @@ pub(super) fn render_about_page(
         .child(setting_card(
             fluent_icons::BOOK,
             s.about_notices_title,
-            "THIRD-PARTY-NOTICES.txt",
+            s.about_notices_desc,
             action_btn(
                 "about-view-notices",
                 s.about_view_notices,

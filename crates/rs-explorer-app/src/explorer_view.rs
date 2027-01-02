@@ -56,6 +56,7 @@ pub struct ExplorerApp {
     pub integrations: IntegrationState,
     pub pending_ipc_opens: Vec<TabLocation>,
     pub is_default_folder_handler: bool,
+    pub is_launch_at_startup: bool,
     pub icon_cache: IconCache,
     pub quick_access: Vec<QuickAccessItem>,
     pub recent_files: Vec<RecentFileItem>,
@@ -148,6 +149,7 @@ impl ExplorerApp {
                     "this_pc" => TabLocation::ThisPc,
                     "network" => TabLocation::Network,
                     "linux" => TabLocation::Linux,
+                    "settings" => TabLocation::Settings,
                     _ => TabLocation::Home,
                 };
                 (loc, false)
@@ -270,6 +272,7 @@ impl ExplorerApp {
             integrations: IntegrationState::default(),
             pending_ipc_opens: Vec::new(),
             is_default_folder_handler: false,
+            is_launch_at_startup: false,
             icon_cache: IconCache::new(),
             quick_access: Vec::new(),
             recent_files: Vec::new(),
@@ -339,6 +342,7 @@ impl ExplorerApp {
         app._subscriptions.push(appearance_sub);
         app.spawn_event_bridge(cx);
         app.refresh_default_folder_handler_async(cx);
+        app.refresh_launch_at_startup_async(cx);
         app.focus_handle.focus(window, cx);
         app
     }
@@ -346,11 +350,12 @@ impl ExplorerApp {
 
 impl Render for ExplorerApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.integrations.drop_zones.clear();
         let active_loc = self.workspace.active_tab().location.clone();
         let active_title = self.display_title_for_location(&active_loc);
         if self.pending_title_sync {
             self.pending_title_sync = false;
-            let title = format!("{active_title} - rs-explorer");
+            let title = format!("{active_title} - {}", current_strings().app_display_name);
             window.set_window_title(&title);
         }
         if let Some(new_path) = self.ready_rename_path.take() {
@@ -463,6 +468,14 @@ impl Render for ExplorerApp {
             })
             .when_some(popover_overlay, |el, ov| el.child(ov))
             .when_some(autocomplete_overlay, |el, ac| el.child(ac))
+            .child(
+                self.integrations.drop_zones.flush_canvas(
+                    self.integrations
+                        .ole_drop_guard
+                        .as_ref()
+                        .map(|g| g.shared_layout()),
+                ),
+            )
             .when_some(context_overlay, |el, menu| el.child(menu))
             .when_some(quick_look_overlay, |el, ql| el.child(ql))
     }

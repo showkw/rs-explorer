@@ -170,12 +170,14 @@ pub fn push_tree_node(
     let target = path.to_path_buf();
     let target_ctx = path.to_path_buf();
     let target_chev = path.to_path_buf();
+    let target_drop = path.to_path_buf();
     let font = theme.icon_font.clone();
     let node_id = out.len();
 
     out.push(
         div()
             .id(SharedString::from(format!("{id_prefix}-node-{node_id}")))
+            .relative()
             .h(px(26.0))
             .pl(px(indent))
             .pr_2()
@@ -192,6 +194,7 @@ pub fn push_tree_node(
                 ExplorerTheme::transparent()
             })
             .hover(|st| st.bg(theme.row_hover_bg))
+            .child(app.integrations.drop_zones.overlay(target_drop))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {

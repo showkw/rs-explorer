@@ -61,6 +61,10 @@ pub(super) fn render_row(
         String::new()
     };
     let entry_path = entry.path.clone();
+    let drop_dir = (is_dir
+        && app.workspace.active_tab().active_zip_root.is_none()
+        && rs_explorer_core::archive_fs::split_zip_virtual_path_lexical(&entry_path).is_none())
+    .then(|| entry_path.clone());
     let cols_span: f32 = col_widths.iter().sum::<f32>()
         + if show_created {
             super::EXTRA_CREATED_COL_W
@@ -90,6 +94,7 @@ pub(super) fn render_row(
             div()
                 .id(("row", row_idx))
                 .group("details-row")
+                .relative()
                 .w(px(row_span))
                 .h_full()
                 .flex_none()
@@ -123,28 +128,14 @@ pub(super) fn render_row(
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        this.dismiss_context_menu(cx);
-                        this.focus_list(window, cx);
-                        let mode = if event.modifiers.shift {
-                            SelectionMode::Range
-                        } else if event.modifiers.control {
-                            SelectionMode::Toggle
-                        } else {
-                            SelectionMode::Replace
-                        };
-                        this.workspace.active_tab_mut().select_row(row_idx, mode);
-                        this.refresh_preview_for_selection(cx);
-                        if event.click_count >= 2
-                            && !event.modifiers.control
-                            && !event.modifiers.shift
-                        {
-                            if event.modifiers.alt {
-                                this.show_properties_for(entry_path.clone(), window);
-                            } else {
-                                this.open_entry_path(entry_path.clone(), is_dir, window, cx);
-                            }
-                        }
-                        cx.notify();
+                        this.handle_entry_left_mouse_down(
+                            row_idx,
+                            entry_path.clone(),
+                            is_dir,
+                            event,
+                            window,
+                            cx,
+                        );
                     }),
                 )
                 .on_mouse_down(
@@ -154,6 +145,9 @@ pub(super) fn render_row(
                         this.open_row_context_menu(row_idx, event.position, window, cx);
                     }),
                 )
+                .when_some(drop_dir, |el, dir| {
+                    el.child(app.integrations.drop_zones.overlay(dir))
+                })
                 // Native Win11 item checkbox column: hidden until row hover unless selected;
                 // clicking toggles multi-select directly without clearing existing selections!
                 .when(show_checks, |el| {

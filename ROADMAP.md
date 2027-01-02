@@ -28,7 +28,9 @@
 - [x] 标签页垂直拖出分离为独立窗口与标签右键「移至新窗口」
 - [ ] 跨窗口拖拽合并标签页
 - [x] 单进程多窗口主宿主（1:1 对齐原生 `explorer.exe`：SID+Session 隔离 Named Pipe 原子选主，无参重开/任务栏中键/`Shift+点击`/`Ctrl+N`/右键新窗口/拖出标签页均 `< 15 ms` 秒开独立顶层窗口并共享内存搜索索引，窗口位置阶梯错开 `+28px`，同时保留 `--separate-process` 独立进程选项）与零 UAC 可选、可逆、无侵入的 HKCU 默认文件夹接管（设置页一键切换与崩溃可恢复还原）
-- [x] 原生 Windows 11 任务栏右键跳转列表（Jump List）：通过独立 `AppUserModelID` 与 COM `ICustomDestinationList` 在后台 STA 线程自动同步「已固定」与「常用」文件夹（带系统真实图标、防命令行参数注入转义，绝不污染原生 `explorer.exe`）
+- [x] 原生 Windows 11 任务栏右键跳转列表（Jump List）：通过独立 `AppUserModelID` 与 COM `ICustomDestinationList` 在后台 STA 线程自动同步「已固定」与「常用」文件夹（带系统真实图标、防命令行参数注入转义，绝不污染原生 `explorer.exe`）；嵌入 7 语 PE `VERSIONINFO` 并通过 `SHGetPropertyStoreForWindow` 动态绑定 7 语任务栏应用名（「RS 文件资源管理器」/「RS File Explorer」）
+- [x] 后台系统托盘常驻与免 UAC 开机自启：原生 Win32 `Shell_NotifyIconW` 托盘图标（`TaskbarCreated` 崩溃自恢复、7 语右键菜单、关闭最后窗口释放显存并 `< 15 ms` 秒开）+ 写入当前用户 `HKCU\...\Run` 的开机自启与 `--background` 静默托盘启动开关
+- [x] 全场景原生 Windows COM OLE 文件/文件夹拖放与跨窗口拖拽：支持详细信息/列表/图标全视图 6px 阈值多选拖出（`DoDragDrop` + `CF_HDROP`），并精准投递到子文件夹、侧栏快速访问/驱动器/目录树、面包屑父目录、其他标签页、跨 `rs-explorer` 窗口及外部应用（同卷默认移动、跨卷默认复制、`Ctrl`/`Shift`/`Alt` 修饰键实时切换，严防目录自拖入死循环）
 
 ## 二、导航栏、面包屑地址栏与路径解析 (Navigation & Address Bar)
 - [x] 后退 / 前进 / 向上（支持 `子目录 -> 父目录 -> 此电脑 -> 主文件夹`）/ 刷新（`F5`）与鼠标侧键 4/5 导航

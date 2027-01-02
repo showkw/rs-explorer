@@ -123,8 +123,15 @@ pub fn render_titlebar(
                             }
                         };
 
+                        let tab_drop_dir = loc.directory_path().and_then(|p| {
+                            rs_explorer_core::archive_fs::split_zip_virtual_path_lexical(p)
+                                .is_none()
+                                .then(|| p.to_path_buf())
+                        });
+
                         div()
                             .id(("tab", tab_id as usize))
+                            .relative()
                             .h(px(32.0))
                             .min_w(px(164.0))
                             .max_w(px(236.0))
@@ -135,6 +142,9 @@ pub fn render_titlebar(
                             .justify_between()
                             .gap_2()
                             .cursor_pointer()
+                            .when_some(tab_drop_dir, |el, dir| {
+                                el.child(app.integrations.drop_zones.overlay(dir))
+                            })
                             .bg(if active {
                                 theme.tab_active_bg
                             } else {
@@ -376,7 +386,12 @@ pub fn render_titlebar(
                         .text_color(theme.text_secondary)
                         .hover(|s| s.bg(theme.close_hover_bg).text_color(gpui::white()))
                         .window_control_area(WindowControlArea::Close)
-                        .on_click(|_, window, _| window.remove_window())
+                        .on_click(|_, window, _| {
+                            rs_explorer_shell::clear_window_taskbar_identity(
+                                crate::explorer_ops::extract_hwnd(window),
+                            );
+                            window.remove_window();
+                        })
                         .child(fluent_icons::CHROME_CLOSE),
                 )
         })

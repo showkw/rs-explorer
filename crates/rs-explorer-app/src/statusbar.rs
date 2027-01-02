@@ -24,7 +24,7 @@ pub fn render_statusbar(
     let is_details = view_mode == ViewMode::Details;
 
     let count_text = if tab.location.is_settings() {
-        format!("rs-explorer v{}", env!("CARGO_PKG_VERSION"))
+        format!("{} v{}", s.app_display_name, env!("CARGO_PKG_VERSION"))
     } else {
         let total_count = match tab.location {
             TabLocation::Home => {

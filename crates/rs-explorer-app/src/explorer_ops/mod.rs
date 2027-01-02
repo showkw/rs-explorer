@@ -34,12 +34,20 @@ impl ExplorerApp {
     }
 
     pub fn apply_window_icon(&self, window: &Window) {
-        rs_explorer_shell::apply_embedded_window_icon(extract_hwnd(window));
+        let hwnd = extract_hwnd(window);
+        let display_name = current_strings().app_display_name.to_string();
+        rs_explorer_shell::apply_embedded_window_icon(hwnd);
+        self.shell_worker
+            .send(ShellRequest::SetWindowTaskbarIdentity { hwnd, display_name });
     }
 
     pub fn sync_watcher_and_title(&mut self, window: &mut Window) {
         let loc = self.workspace.active_tab().location.clone();
-        let title = format!("{} - rs-explorer", self.display_title_for_location(&loc));
+        let title = format!(
+            "{} - {}",
+            self.display_title_for_location(&loc),
+            current_strings().app_display_name
+        );
         window.set_window_title(&title);
 
         if let TabLocation::Directory(ref path) = loc {
@@ -376,6 +384,7 @@ impl ExplorerApp {
             self.search_engine.cancel_tab(id);
         }
         if !self.workspace.close_tab(index) {
+            rs_explorer_shell::clear_window_taskbar_identity(extract_hwnd(window));
             window.remove_window();
             return;
         }

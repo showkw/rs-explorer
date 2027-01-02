@@ -42,6 +42,19 @@ impl UiStrings {
     }
 
     #[must_use]
+    pub fn indexed_count(&self, count: usize) -> String {
+        match self.locale {
+            UiLocale::ZhCn => format!("已索引 {count} 项"),
+            UiLocale::ZhTw => format!("已索引 {count} 項"),
+            UiLocale::JaJp => format!("{count} 件インデックス済み"),
+            UiLocale::KoKr => format!("{count}개 색인됨"),
+            UiLocale::DeDe => format!("{count} indiziert"),
+            UiLocale::RuRu => format!("Проиндексировано: {count}"),
+            UiLocale::EnUs => format!("{count} indexed"),
+        }
+    }
+
+    #[must_use]
     pub fn items_count(&self, count: usize) -> String {
         match self.locale {
             UiLocale::ZhCn => format!("{count} 个项目"),

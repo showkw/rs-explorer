@@ -376,3 +376,89 @@ fn gate_08_recycle_ctrl_z_jump_list_and_multi_window_ipc() {
         assert!(!f.exists());
     }
 }
+
+/// Gate 09: Permanent regression gate covering Taskbar localized app display name & `@` injection
+/// defense, zero-UAC HKCU startup command quoting, System Tray lifecycle, and native OLE drag-out
+/// + subfolder/sidebar/cross-window drop-zone targeting & cyclic self-drop protection.
+#[test]
+fn gate_09_taskbar_identity_autostart_tray_and_ole_drop_zones() {
+    use rs_explorer_core::i18n::{UiLocale, strings_for};
+    use rs_explorer_core::ipc::autostart::format_autostart_command;
+    use rs_explorer_core::ipc::parse_startup_args_ext;
+    use rs_explorer_shell::{
+        DropTargetLayout, OleDropEffect, OleDropZone, is_valid_drop_destination,
+        resolve_drop_target_dir, sanitize_taskbar_display_name,
+    };
+
+    // 1. All 7 locales expose a clean, localized brand display name without indirect `@` prefix.
+    for loc in UiLocale::ALL {
+        let s = strings_for(loc);
+        assert!(
+            sanitize_taskbar_display_name(s.app_display_name).is_some(),
+            "invalid app_display_name for {:?}",
+            loc
+        );
+    }
+    assert_eq!(
+        strings_for(UiLocale::ZhCn).app_display_name,
+        "RS 文件资源管理器"
+    );
+    assert_eq!(
+        strings_for(UiLocale::EnUs).app_display_name,
+        "RS File Explorer"
+    );
+    assert_eq!(sanitize_taskbar_display_name("@C:\\evil.dll,-1"), None);
+
+    // 2. Startup Run command quoting rejects relative/UNC/control paths & supports `--background`.
+    assert_eq!(
+        format_autostart_command(Path::new(r"D:\Apps\rs-explorer.exe"), true),
+        Some(r#""D:\Apps\rs-explorer.exe" --background"#.to_string())
+    );
+    assert_eq!(
+        format_autostart_command(Path::new(r"\\evil\share\rs-explorer.exe"), true),
+        None
+    );
+    let bg_args = parse_startup_args_ext(["rs-explorer.exe", "--background"]);
+    assert!(bg_args.start_in_background);
+
+    // 3. OLE drop zones route drops to exact subfolder/sidebar rect & block cyclic self-drops.
+    let layout = DropTargetLayout {
+        default_dir: Some(PathBuf::from(r"D:\Work")),
+        scale_factor: 1.0,
+        zones: vec![OleDropZone {
+            left: 240.0,
+            top: 100.0,
+            right: 520.0,
+            bottom: 130.0,
+            target_dir: PathBuf::from(r"D:\Work\Sub"),
+        }],
+    };
+    assert_eq!(
+        resolve_drop_target_dir(&layout, 300.0, 115.0),
+        Some(PathBuf::from(r"D:\Work\Sub"))
+    );
+    assert_eq!(
+        resolve_drop_target_dir(&layout, 300.0, 260.0),
+        Some(PathBuf::from(r"D:\Work"))
+    );
+    assert!(!is_valid_drop_destination(
+        &[PathBuf::from(r"D:\Work\Sub")],
+        Path::new(r"D:\Work\Sub"),
+        OleDropEffect::Move
+    ));
+    assert!(!is_valid_drop_destination(
+        &[PathBuf::from(r"D:\Work\Sub")],
+        Path::new(r"D:\Work\Sub\Deep"),
+        OleDropEffect::Copy
+    ));
+    assert!(!is_valid_drop_destination(
+        &[PathBuf::from(r"D:\Work\a.txt")],
+        Path::new(r"D:\Work"),
+        OleDropEffect::Move
+    ));
+    assert!(is_valid_drop_destination(
+        &[PathBuf::from(r"D:\Work\a.txt")],
+        Path::new(r"D:\Work\Sub"),
+        OleDropEffect::Move
+    ));
+}

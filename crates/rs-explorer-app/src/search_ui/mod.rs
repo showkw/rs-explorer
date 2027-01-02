@@ -12,7 +12,9 @@ use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
 
 pub use self::widgets::apply_token_toggle;
-use self::widgets::{format_count, opt_chip, render_history_row, scope_pill, token_chip};
+use self::widgets::{
+    format_count, opt_chip, render_history_row, render_search_tips_row, scope_pill, token_chip,
+};
 
 /// Format search latency cleanly (`< 1000 ms` as `ms`, `>= 1000 ms` as `1.2 s`).
 #[must_use]
@@ -444,19 +446,7 @@ pub fn render_search_panel(
                 )),
         )
         .when(app.search_syntax_help_open, |el| {
-            el.child(
-                div()
-                    .w_full()
-                    .px_2()
-                    .py_1()
-                    .rounded(px(4.0))
-                    .bg(theme.input_bg)
-                    .border_1()
-                    .border_color(theme.border_subtle)
-                    .text_size(px(11.0))
-                    .text_color(theme.text_secondary)
-                    .child(s.search_syntax_hint),
-            )
+            el.child(render_search_tips_row(theme, cx))
         })
         .when(!app.config.search_history.is_empty(), |el| {
             el.child(render_history_row(

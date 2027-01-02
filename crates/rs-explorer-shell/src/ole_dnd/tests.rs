@@ -162,12 +162,17 @@ fn com_drop_target_forwards_drag_lifecycle_and_guard_registers_cleanly() {
     let (tx, rx) = unbounded();
     let files = vec![PathBuf::from(r"D:\Contoso\测试文件.txt")];
     let target_path = PathBuf::from(r"D:\Target");
-    let shared_target = Arc::new(Mutex::new(Some(target_path.clone())));
+    let shared_layout = Arc::new(Mutex::new(DropTargetLayout {
+        default_dir: Some(target_path.clone()),
+        scale_factor: 1.0,
+        zones: Vec::new(),
+    }));
     let data_obj = data_object::create_file_drop_data_object(files.clone());
 
     let target: IDropTarget = ExplorerDropTarget {
+        hwnd: windows::Win32::Foundation::HWND::default(),
         tx: tx.clone(),
-        target_dir: Arc::clone(&shared_target),
+        layout: Arc::clone(&shared_layout),
         drag_state: Mutex::new(ActiveDragState::default()),
     }
     .into();
@@ -188,14 +193,14 @@ fn com_drop_target_forwards_drag_lifecycle_and_guard_registers_cleanly() {
     assert_eq!(eff, DROPEFFECT_COPY);
 
     // Invalidating target_dir clears the drop effect and notifies listener; restoring recovers it.
-    *shared_target.lock().unwrap() = None;
+    shared_layout.lock().unwrap().default_dir = None;
     let mut eff_none = all;
     // SAFETY: Valid COM `IDropTarget`.
     unsafe { target.DragOver(MK_CONTROL, POINTL { x: 12, y: 22 }, &mut eff_none) }
         .expect("DragOver invalid");
     assert_eq!(eff_none, DROPEFFECT_NONE);
 
-    *shared_target.lock().unwrap() = Some(target_path.clone());
+    shared_layout.lock().unwrap().default_dir = Some(target_path.clone());
     let mut eff_over = all;
     // SAFETY: Valid COM `IDropTarget`.
     unsafe { target.DragOver(MK_CONTROL, POINTL { x: 15, y: 25 }, &mut eff_over) }
@@ -211,7 +216,7 @@ fn com_drop_target_forwards_drag_lifecycle_and_guard_registers_cleanly() {
     assert_eq!(eff_drop, DROPEFFECT_NONE);
 
     // Invalid target drop must still emit `DragLeave` so the UI clears any hover banner.
-    *shared_target.lock().unwrap() = None;
+    shared_layout.lock().unwrap().default_dir = None;
     let mut eff_invalid_drop = all;
     // SAFETY: Valid COM `IDropTarget` and `IDataObject`.
     unsafe {

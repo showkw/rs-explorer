@@ -2,12 +2,13 @@ use std::path::PathBuf;
 
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, div, px,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, div, prelude::*, px,
 };
 use rs_explorer_core::entry::DriveInfo;
 use rs_explorer_core::i18n::current_strings;
 use rs_explorer_view::{TabLocation, normalize_user_input, parse_breadcrumbs};
 
+use crate::actions::dnd_zones::DropZoneCollector;
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
 
@@ -16,6 +17,7 @@ pub fn render_breadcrumbs(
     location: &TabLocation,
     drives: &[DriveInfo],
     icon_font: &SharedString,
+    drop_zones: &DropZoneCollector,
     theme: &ExplorerTheme,
     cx: &mut Context<ExplorerApp>,
 ) -> impl IntoElement + use<> {
@@ -192,6 +194,10 @@ pub fn render_breadcrumbs(
                     } else {
                         seg.label
                     };
+                    let crumb_drop_dir =
+                        rs_explorer_core::archive_fs::split_zip_virtual_path_lexical(&seg.path)
+                            .is_none()
+                            .then(|| seg.path.clone());
                     let cf = chev_font.clone();
                     div()
                         .flex()
@@ -226,6 +232,7 @@ pub fn render_breadcrumbs(
                         .child(
                             div()
                                 .id(("crumb", ix))
+                                .relative()
                                 .px_1p5()
                                 .py_0p5()
                                 .rounded(px(4.0))
@@ -237,6 +244,9 @@ pub fn render_breadcrumbs(
                                     cx.stop_propagation();
                                     this.navigate_active_tab(target.clone(), window, cx);
                                 }))
+                                .when_some(crumb_drop_dir, |el, dir| {
+                                    el.child(drop_zones.overlay(dir))
+                                })
                                 .child(label),
                         )
                 }))

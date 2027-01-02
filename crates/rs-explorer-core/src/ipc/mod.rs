@@ -1,3 +1,4 @@
+pub mod autostart;
 mod pipe;
 pub mod win_e;
 pub mod win_sec;
@@ -32,6 +33,7 @@ pub struct StartupArgs {
     pub initial_path: Option<PathBuf>,
     pub force_new_window: bool,
     pub separate_process: bool,
+    pub start_in_background: bool,
     pub initial_virtual: Option<String>,
 }
 
@@ -56,6 +58,8 @@ where
             out.force_new_window = true;
         } else if s == "--separate-process" {
             out.separate_process = true;
+        } else if s == "--background" {
+            out.start_in_background = true;
         } else if let Some(loc) = s.strip_prefix("--loc=") {
             let low = loc.to_ascii_lowercase();
             if is_allowed_virtual_loc(&low) {
@@ -194,10 +198,12 @@ mod tests {
         let ext = parse_startup_args_ext([
             "rs-explorer.exe",
             "--separate-process",
+            "--background",
             "--loc=linux",
             r"D:\Work",
         ]);
         assert!(ext.separate_process);
+        assert!(ext.start_in_background);
         assert_eq!(ext.initial_virtual.as_deref(), Some("linux"));
         assert_eq!(ext.initial_path, Some(PathBuf::from(r"D:\Work")));
 

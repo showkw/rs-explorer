@@ -5,7 +5,9 @@ mod recycle_sink;
 #[cfg(test)]
 mod recycle_tests;
 mod request;
+pub(crate) mod taskbar_identity;
 pub(crate) mod terminal;
+pub(crate) mod tray;
 mod undo;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
@@ -18,12 +20,19 @@ use std::thread;
 use crate::worker_guard::ComStaGuard;
 pub use crate::worker_guard::wait_for_in_flight_mutations;
 use crate::worker_guard::{MutationGuard, is_mutating_request};
-pub use jump_list::{JumpListEntry, escape_win32_jump_arg, set_app_user_model_id};
+pub use jump_list::{
+    APP_USER_MODEL_ID, JumpListEntry, escape_win32_jump_arg, set_app_user_model_id,
+};
 pub use recycle::{
     RecycleDeleteOutcome, RecycledItem, RestoredRecycleItem, delete_paths_capturing_recycled,
     restore_recycled_items, sibling_recycle_metadata_path,
 };
 pub use request::ShellRequest;
+pub use taskbar_identity::{
+    apply_window_taskbar_identity, clear_window_taskbar_identity, format_relaunch_command,
+    format_relaunch_icon_resource, sanitize_taskbar_display_name,
+};
+pub use tray::{SystemTrayHost, TrayEvent, TrayLabels, wait_for_tray_shutdown};
 pub use undo::{RenameOrigin, ShellEvent, UndoRecycleItem};
 use undo::{created_item_event, err_only, info_evt};
 
@@ -208,6 +217,10 @@ fn handle_request(
             ) {
                 log::debug!("Jump List sync skipped: {err}");
             }
+            None
+        }
+        ShellRequest::SetWindowTaskbarIdentity { hwnd, display_name } => {
+            taskbar_identity::apply_window_taskbar_identity(hwnd, &display_name);
             None
         }
         ShellRequest::UndoRecycle {

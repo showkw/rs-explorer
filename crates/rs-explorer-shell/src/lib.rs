@@ -23,8 +23,9 @@ pub use icon::{
 };
 pub use native_menu::NativeMenuItem;
 pub use ole_dnd::{
-    OleDropEffect, OleDropEvent, OleDropTargetGuard, complete_async_ole_drop, compute_drop_effect,
-    start_ole_drag_files,
+    DropTargetLayout, OleDropEffect, OleDropEvent, OleDropTargetGuard, OleDropZone,
+    complete_async_ole_drop, compute_drop_effect, is_valid_drop_destination,
+    is_valid_drop_destination_strict, resolve_drop_target_dir, start_ole_drag_files,
 };
 pub use ops::{
     ClipboardMode, TerminalLaunchPlan, build_terminal_launch_plan, resolve_system32_exe,
@@ -35,10 +36,13 @@ pub use shellguard::{
     SHELLGUARD_ARG, ShellGuardClient, ShellGuardRequest, ShellGuardResponse, run_shellguard_worker,
 };
 pub use worker::{
-    JumpListEntry, RecycleDeleteOutcome, RecycledItem, RenameOrigin, RestoredRecycleItem,
-    ShellEvent, ShellRequest, ShellWorker, UndoRecycleItem, delete_paths_capturing_recycled,
-    escape_win32_jump_arg, restore_recycled_items, set_app_user_model_id,
-    sibling_recycle_metadata_path, wait_for_in_flight_mutations,
+    APP_USER_MODEL_ID, JumpListEntry, RecycleDeleteOutcome, RecycledItem, RenameOrigin,
+    RestoredRecycleItem, ShellEvent, ShellRequest, ShellWorker, SystemTrayHost, TrayEvent,
+    TrayLabels, UndoRecycleItem, apply_window_taskbar_identity, clear_window_taskbar_identity,
+    delete_paths_capturing_recycled, escape_win32_jump_arg, format_relaunch_command,
+    format_relaunch_icon_resource, restore_recycled_items, sanitize_taskbar_display_name,
+    set_app_user_model_id, sibling_recycle_metadata_path, wait_for_in_flight_mutations,
+    wait_for_tray_shutdown,
 };
 
 /// Errors emitted by Windows Shell integration operations.

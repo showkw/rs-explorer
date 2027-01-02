@@ -35,12 +35,16 @@ pub(crate) fn run_search_loop(
                 (SearchCommand::Run { cancelled, .. }, _) if cancelled.load(Ordering::Relaxed) => {
                     cmd = next;
                 }
+                (SearchCommand::WarmSnapshots, SearchCommand::Run { .. }) => {
+                    // Prioritize live user searches ahead of background snapshot warming.
+                    handle_command(next, &cmd_rx, &evt_tx, &latest_rebuild_op);
+                }
                 (_, SearchCommand::Shutdown) => {
                     cmd = next;
                     break;
                 }
                 _ => {
-                    handle_command(cmd, &evt_tx, &latest_rebuild_op);
+                    handle_command(cmd, &cmd_rx, &evt_tx, &latest_rebuild_op);
                     cmd = next;
                 }
             }
@@ -48,16 +52,22 @@ pub(crate) fn run_search_loop(
         if matches!(cmd, SearchCommand::Shutdown) {
             break;
         }
-        handle_command(cmd, &evt_tx, &latest_rebuild_op);
+        handle_command(cmd, &cmd_rx, &evt_tx, &latest_rebuild_op);
     }
 }
 
-fn handle_command(cmd: SearchCommand, evt_tx: &Sender<SearchEvent>, latest_rebuild_op: &AtomicU64) {
+fn handle_command(
+    cmd: SearchCommand,
+    cmd_rx: &Receiver<SearchCommand>,
+    evt_tx: &Sender<SearchEvent>,
+    latest_rebuild_op: &AtomicU64,
+) {
     match cmd {
         SearchCommand::Shutdown => {}
         SearchCommand::WarmSnapshots => {
             // Load compact previously persisted drive snapshots (~15–40 ms/drive, 0 disk crawl)
             // outside the shared lock so secondary windows reuse already-warm RAM indexes in 0 ms!
+            // Yield immediately if a live search or shutdown command arrives on `cmd_rx`.
             let to_load: Vec<char> = {
                 let st = shared_engine_state()
                     .lock()
@@ -76,6 +86,9 @@ fn handle_command(cmd: SearchCommand, evt_tx: &Sender<SearchEvent>, latest_rebui
                 missing
             };
             for drive in to_load {
+                if !cmd_rx.is_empty() {
+                    break;
+                }
                 if let Some(snap) = index_snapshot_path(drive)
                     && snap.is_file()
                     && let Ok(idx) = InstantIndex::load_from_file(&snap)

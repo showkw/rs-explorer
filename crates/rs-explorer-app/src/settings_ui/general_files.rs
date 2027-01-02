@@ -69,6 +69,36 @@ pub(super) fn render_general_cards(
         ));
     }
 
+    if matches_filter(query, s.set_tray_title, s.set_tray_desc) {
+        cards.push(setting_card(
+            fluent_icons::PIN_SOLID,
+            s.set_tray_title,
+            s.set_tray_desc,
+            toggle_btn(
+                "set-tray-toggle",
+                app.config.keep_in_tray,
+                theme,
+                cx.listener(|this, _, _, cx| this.toggle_keep_in_tray(cx)),
+            ),
+            theme,
+        ));
+    }
+
+    if matches_filter(query, s.set_autostart_title, s.set_autostart_desc) {
+        cards.push(setting_card(
+            fluent_icons::OPEN_NEW_WINDOW,
+            s.set_autostart_title,
+            s.set_autostart_desc,
+            toggle_btn(
+                "set-autostart-toggle",
+                app.is_launch_at_startup,
+                theme,
+                cx.listener(|this, _, _, cx| this.toggle_launch_at_startup(cx)),
+            ),
+            theme,
+        ));
+    }
+
     if matches_filter(
         query,
         s.set_single_instance_title,

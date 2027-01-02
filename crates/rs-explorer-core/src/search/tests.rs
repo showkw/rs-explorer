@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::entry::{EntryAttributes, FileEntry, FileKind};
@@ -40,9 +40,25 @@ fn streaming_recursive_search_finds_nested_files_without_elevation() {
 
 #[test]
 fn everything_and_flow_query_supports_or_not_range_regex_and_fuzzy_scoring() {
-    let mut idx = InstantIndex::new(PathBuf::from(r"C:\"));
+    #[cfg(windows)]
+    let (root, dir_dev, dir_repo, dir_nm, dir_docs) = (
+        PathBuf::from(r"C:\"),
+        PathBuf::from(r"C:\Users\dev"),
+        PathBuf::from(r"C:\Users\dev\rs-explorer"),
+        PathBuf::from(r"C:\Users\dev\node_modules"),
+        PathBuf::from(r"C:\Users\dev\docs"),
+    );
+    #[cfg(not(windows))]
+    let (root, dir_dev, dir_repo, dir_nm, dir_docs) = (
+        PathBuf::from("/c"),
+        PathBuf::from("/c/Users/dev"),
+        PathBuf::from("/c/Users/dev/rs-explorer"),
+        PathBuf::from("/c/Users/dev/node_modules"),
+        PathBuf::from("/c/Users/dev/docs"),
+    );
+    let mut idx = InstantIndex::new(root);
     idx.insert_path_entry(
-        Path::new(r"C:\Users\dev"),
+        &dir_dev,
         ".codex",
         true,
         None,
@@ -50,7 +66,7 @@ fn everything_and_flow_query_supports_or_not_range_regex_and_fuzzy_scoring() {
         EntryAttributes::default(),
     );
     idx.insert_path_entry(
-        Path::new(r"C:\Users\dev\rs-explorer"),
+        &dir_repo,
         "win_profile.rs",
         false,
         Some(12 * 1024),
@@ -58,7 +74,7 @@ fn everything_and_flow_query_supports_or_not_range_regex_and_fuzzy_scoring() {
         EntryAttributes::default(),
     );
     idx.insert_path_entry(
-        Path::new(r"C:\Users\dev\node_modules"),
+        &dir_nm,
         "win_profile.rs",
         false,
         Some(4096),
@@ -66,7 +82,7 @@ fn everything_and_flow_query_supports_or_not_range_regex_and_fuzzy_scoring() {
         EntryAttributes::default(),
     );
     idx.insert_path_entry(
-        Path::new(r"C:\Users\dev\docs"),
+        &dir_docs,
         "架构设计_2027.pdf",
         false,
         Some(5 * 1024 * 1024),

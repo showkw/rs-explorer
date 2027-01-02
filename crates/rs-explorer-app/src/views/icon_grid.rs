@@ -233,6 +233,10 @@ pub fn build_grid_card(
     };
     let modified = format_timestamp(entry.modified_unix_secs);
     let entry_path = entry.path.clone();
+    let drop_dir = (is_dir
+        && app.workspace.active_tab().active_zip_root.is_none()
+        && rs_explorer_core::archive_fs::split_zip_virtual_path_lexical(&entry_path).is_none())
+    .then(|| entry_path.clone());
     let icon_font = theme.icon_font.clone();
     let is_cut = app.cut_paths.contains(&entry.path);
     let opacity = if is_cut {
@@ -349,27 +353,14 @@ pub fn build_grid_card(
             MouseButton::Left,
             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
-                this.dismiss_context_menu(cx);
-                this.focus_list(window, cx);
-                let sel_mode = if event.modifiers.shift {
-                    SelectionMode::Range
-                } else if event.modifiers.control {
-                    SelectionMode::Toggle
-                } else {
-                    SelectionMode::Replace
-                };
-                this.workspace
-                    .active_tab_mut()
-                    .select_row(row_idx, sel_mode);
-                this.refresh_preview_for_selection(cx);
-                if event.click_count >= 2 && !event.modifiers.control && !event.modifiers.shift {
-                    if event.modifiers.alt {
-                        this.show_properties_for(entry_path.clone(), window);
-                    } else {
-                        this.open_entry_path(entry_path.clone(), is_dir, window, cx);
-                    }
-                }
-                cx.notify();
+                this.handle_entry_left_mouse_down(
+                    row_idx,
+                    entry_path.clone(),
+                    is_dir,
+                    event,
+                    window,
+                    cx,
+                );
             }),
         )
         .on_mouse_down(
@@ -378,7 +369,10 @@ pub fn build_grid_card(
                 cx.stop_propagation();
                 this.open_row_context_menu(row_idx, event.position, window, cx);
             }),
-        );
+        )
+        .when_some(drop_dir, |el, dir| {
+            el.child(app.integrations.drop_zones.overlay(dir))
+        });
 
     let card = match mode {
         ViewMode::ExtraLargeIcons | ViewMode::LargeIcons | ViewMode::MediumIcons => {

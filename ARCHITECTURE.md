@@ -43,7 +43,7 @@
    - 后台线程使用 `FindFirstFileExW`（`FindExInfoBasic` + `FIND_FIRST_EX_LARGE_FETCH`，对正/反斜杠规范化后支持 `\\?\` 超长路径）流式分批投递；配置原子写入、皮肤扫描、预览文本读取及 `DirectoryWatcher` 尾防抖（trailing-edge debounce）全部在后台执行，主线程零磁盘 I/O。
 2. **COM STA 隔离工作线程**
    - Windows Shell API（`IContextMenu`、`IFileOperation` + `IFileOperationProgressSink`、`ICustomDestinationList` 任务栏 Jump List、`ShellExecuteExW`、`SHOpenWithDialog`、剪贴板 `CF_HDROP`）强依赖 STA 套间且可能被第三方不良扩展阻塞。
-   - `rs-explorer-shell` 在独立 STA 线程异步处理 Shell 命令并通过事件通道回传结果（含 Windows 11 现代 `IExplorerCommand` 严格 `{GUID}` 校验调用、原生 COM OLE `IDropTarget`/`IDataObject`/`IDropSource` 拖放、回收站 `$R` 捕获与原子非覆盖 `MoveFileExW(0)` `Ctrl+Z` 还原、以及独立 `showkw.rs-explorer.Desktop` `AppUserModelID` 的任务栏 Jump List 同步）；`menu_bitmap.rs` 使用无符号 `usize` 校验 64 位 GDI `HBITMAP`、兼容 `MIIM_CHECKMARKS` 与 `HBMMENU_CALLBACK` DIB 绘制，彻底杜绝半数系统菜单图标丢失；应用启动时通过 `apply_embedded_window_icon` 同步窗口与任务栏大/小图标。
+   - `rs-explorer-shell` 在独立 STA 线程异步处理 Shell 命令并通过事件通道回传结果（含 Windows 11 现代 `IExplorerCommand` 严格 `{GUID}` 校验调用、原生 COM OLE `IDropTarget`/`IDataObject`/`IDropSource` 双向与跨窗口精确定位拖放、回收站 `$R` 捕获与原子非覆盖 `MoveFileExW(0)` `Ctrl+Z` 还原、独立 `showkw.rs-explorer.Desktop` `AppUserModelID` 任务栏 Jump List、`SHGetPropertyStoreForWindow` 7 语任务栏应用身份以及 `Shell_NotifyIconW` 原生系统托盘常驻宿主）；`menu_bitmap.rs` 使用无符号 `usize` 校验 64 位 GDI `HBITMAP`、兼容 `MIIM_CHECKMARKS` 与 `HBMMENU_CALLBACK` DIB 绘制，彻底杜绝半数系统菜单图标丢失；应用启动时通过 `apply_embedded_window_icon` 与 `apply_window_taskbar_identity` 同步窗口与任务栏大/小图标及本地化名称，并在 `on_window_should_close` 清理窗口属性防泄漏。
    - **独立 `shellguard` 进程级沙箱**：`crates/rs-explorer-shell/src/shellguard/` 以 `current_exe --shellguard` 独立子进程隔离第三方 Shell 缩略图解码（8 MiB 二进制帧协议、4s 超时强杀、连续崩溃熔断与干净退出回收），防止缺陷编解码器拖垮主界面。
 3. **无 `panic = "abort"` 容错策略**
    - Release 构建显式保留 `panic = "unwind"`，确保单个后台 I/O 或解析线程异常不会导致整个资源管理器闪退。

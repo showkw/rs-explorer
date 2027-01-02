@@ -1,13 +1,16 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{
-    AnyElement, Bounds, Context, IntoElement, MouseButton, MouseMoveEvent, Pixels, Point,
-    ScrollHandle, Styled, Window, div, px,
+    AnyElement, Bounds, Context, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
+    Point, ScrollHandle, Styled, Window, div, px,
 };
 use rs_explorer_core::config::{RightPaneMode, ViewMode};
 use rs_explorer_core::sort::GroupBy;
-use rs_explorer_view::{DisplayRow, build_display_rows};
+use rs_explorer_view::{DisplayRow, SelectionMode, build_display_rows};
+
+static OLE_DRAG_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
 use crate::explorer_view::ExplorerApp;
 use crate::file_list::effective_col_widths;
@@ -37,6 +40,15 @@ pub struct TabDragState {
     pub active: bool,
 }
 
+/// Armed outgoing Windows OLE file/folder drag awaiting the 6px drag threshold.
+#[derive(Debug, Clone)]
+pub struct PendingFileDrag {
+    pub start: Point<Pixels>,
+    pub row_idx: usize,
+    pub paths: Vec<PathBuf>,
+    pub collapse_on_up: bool,
+}
+
 /// Unified interactive drag & resize state stored on [`ExplorerApp`].
 #[derive(Debug, Default)]
 pub struct DragUiState {
@@ -45,6 +57,7 @@ pub struct DragUiState {
     pub resizing_preview_pane: Option<(f32, f32)>,
     pub marquee: Option<MarqueeState>,
     pub dragging_tab: Option<TabDragState>,
+    pub pending_file_drag: Option<PendingFileDrag>,
     pub list_col_scroll_handle: ScrollHandle,
     pub list_rows_per_col: usize,
     /// Monotonic revision bumped whenever user modifies Explorer preference overrides so an
@@ -69,6 +82,85 @@ impl ExplorerApp {
             initial_selected,
             active: false,
         });
+    }
+
+    /// Unified left-click & drag-arm handler shared across Details, List, and Icon Grid views.
+    /// Preserves multi-selection when pressing an already-selected item so dragging moves/copies
+    /// the entire selection (collapsing to that item on mouse-up if no drag occurs).
+    pub fn handle_entry_left_mouse_down(
+        &mut self,
+        row_idx: usize,
+        entry_path: PathBuf,
+        is_dir: bool,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dismiss_context_menu(cx);
+        self.focus_list(window, cx);
+        let is_double =
+            event.click_count >= 2 && !event.modifiers.control && !event.modifiers.shift;
+        if is_double {
+            self.drag.pending_file_drag = None;
+            self.workspace
+                .active_tab_mut()
+                .select_row(row_idx, SelectionMode::Replace);
+            self.refresh_preview_for_selection(cx);
+            if event.modifiers.alt {
+                self.show_properties_for(entry_path, window);
+            } else {
+                self.open_entry_path(entry_path, is_dir, window, cx);
+            }
+            cx.notify();
+            return;
+        }
+
+        let no_mods = !event.modifiers.shift && !event.modifiers.control;
+        let already_multi = no_mods && {
+            let tab = self.workspace.active_tab();
+            tab.is_selected(&entry_path) && tab.selected_paths.len() > 1
+        };
+        if !already_multi {
+            let mode = if event.modifiers.shift {
+                SelectionMode::Range
+            } else if event.modifiers.control {
+                SelectionMode::Toggle
+            } else {
+                SelectionMode::Replace
+            };
+            self.workspace.active_tab_mut().select_row(row_idx, mode);
+            self.refresh_preview_for_selection(cx);
+        }
+
+        // Arm native OLE outgoing drag for real filesystem items (including real `.zip`/`.7z`/`.rar`
+        // files; only reject virtual member paths nested inside an archive like `a.zip/foo.txt`).
+        let is_renaming = self.renaming_path.is_some();
+        let is_archive = self.workspace.active_tab().active_zip_root.is_some();
+        if no_mods && !is_renaming && !is_archive {
+            let paths: Vec<PathBuf> = self
+                .workspace
+                .active_tab()
+                .selected_entries()
+                .into_iter()
+                .map(|e| e.path.clone())
+                .filter(|p| {
+                    p.is_absolute()
+                        && rs_explorer_core::archive_fs::split_zip_virtual_path_lexical(p)
+                            .is_none_or(|(_, inner)| inner.is_empty())
+                })
+                .collect();
+            if !paths.is_empty() {
+                self.drag.pending_file_drag = Some(PendingFileDrag {
+                    start: event.position,
+                    row_idx,
+                    paths,
+                    collapse_on_up: already_multi,
+                });
+            }
+        } else {
+            self.drag.pending_file_drag = None;
+        }
+        cx.notify();
     }
 
     pub fn begin_tab_drag(&mut self, tab_idx: usize, start_x: f32, start_y: f32) {
@@ -183,6 +275,39 @@ impl ExplorerApp {
             cx.notify();
             return;
         }
+        if let Some(ref pfd) = self.drag.pending_file_drag {
+            if event.pressed_button != Some(MouseButton::Left) {
+                self.drag.pending_file_drag = None;
+                return;
+            }
+            let dx = f32::from(event.position.x) - f32::from(pfd.start.x);
+            let dy = f32::from(event.position.y) - f32::from(pfd.start.y);
+            if (dx.abs() >= 6.0 || dy.abs() >= 6.0)
+                && let Some(armed) = self.drag.pending_file_drag.take()
+                && !armed.paths.is_empty()
+                && !OLE_DRAG_IN_PROGRESS.swap(true, Ordering::AcqRel)
+            {
+                struct DragInProgressGuard;
+                impl Drop for DragInProgressGuard {
+                    fn drop(&mut self) {
+                        OLE_DRAG_IN_PROGRESS.store(false, Ordering::Release);
+                    }
+                }
+                let drag_guard = DragInProgressGuard;
+                let paths = armed.paths;
+                // Launch Win32 `DoDragDrop` on the STA UI thread outside any GPUI `AppCell`
+                // borrow so cross-window & subfolder `IDropTarget` callbacks never panic.
+                cx.foreground_executor()
+                    .spawn(async move {
+                        let _guard = drag_guard;
+                        if let Err(err) = rs_explorer_shell::start_ole_drag_files(paths) {
+                            log::warn!("OLE drag-out ended with error: {err}");
+                        }
+                    })
+                    .detach();
+            }
+            return;
+        }
         if self.drag.marquee.is_some() {
             if event.pressed_button != Some(MouseButton::Left) {
                 self.finish_marquee_select(cx);
@@ -214,6 +339,15 @@ impl ExplorerApp {
             } else {
                 cx.notify();
             }
+        }
+        if let Some(pfd) = self.drag.pending_file_drag.take()
+            && pfd.collapse_on_up
+        {
+            self.workspace
+                .active_tab_mut()
+                .select_row(pfd.row_idx, SelectionMode::Replace);
+            self.refresh_preview_for_selection(cx);
+            cx.notify();
         }
         if self.drag.marquee.is_some() {
             self.finish_marquee_select(cx);

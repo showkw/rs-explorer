@@ -8,6 +8,97 @@ use rs_explorer_core::search::SearchScope;
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
 
+pub(super) fn render_search_tips_row(
+    theme: &ExplorerTheme,
+    cx: &mut Context<ExplorerApp>,
+) -> impl IntoElement + use<> {
+    let s = current_strings();
+    let tips: [(&'static str, &'static str, &'static str, &'static str, bool); 5] = [
+        (
+            "tip-ext",
+            s.tip_ext_label,
+            "ext:pdf;docx",
+            "ext:pdf;docx",
+            true,
+        ),
+        ("tip-exc", s.tip_exclude_label, "!temp", "!temp", true),
+        ("tip-or", s.tip_or_label, "A|B", "pdf|docx", true),
+        ("tip-big", s.tip_large_label, ">50MB", "size:>50mb", true),
+        ("tip-dir", s.tip_folder_label, "path:", "path:", false),
+    ];
+    div()
+        .w_full()
+        .px_2()
+        .py_1p5()
+        .rounded(px(5.0))
+        .bg(theme.input_bg)
+        .border_1()
+        .border_color(theme.border_subtle)
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_1p5()
+        .children(
+            tips.into_iter()
+                .map(|(id, label, badge, snippet, auto_run)| {
+                    div()
+                        .id(id)
+                        .h(px(22.0))
+                        .px_2()
+                        .rounded(px(4.0))
+                        .bg(theme.surface_bg)
+                        .border_1()
+                        .border_color(theme.border_subtle)
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .cursor_pointer()
+                        .hover(|st| st.bg(theme.row_hover_bg).border_color(theme.accent_soft))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let cur = this.search_input.read(cx).text();
+                            let next = if cur.trim().is_empty() {
+                                snippet.to_string()
+                            } else if cur
+                                .split_whitespace()
+                                .any(|t| t.eq_ignore_ascii_case(snippet))
+                            {
+                                cur
+                            } else {
+                                format!("{} {snippet}", cur.trim_end())
+                            };
+                            this.search_input
+                                .update(cx, |f, cx| f.set_text(next.clone(), None, cx));
+                            if auto_run {
+                                this.start_deep_search(&next, cx);
+                            } else {
+                                let fh = this.search_input.read(cx).focus_handle.clone();
+                                fh.focus(window, cx);
+                                cx.notify();
+                            }
+                        }))
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(theme.text_primary)
+                                .child(label),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.0))
+                                .text_color(theme.text_muted)
+                                .child(badge),
+                        )
+                }),
+        )
+        .child(
+            div()
+                .ml_1()
+                .text_size(px(11.0))
+                .text_color(theme.text_muted)
+                .child(s.tip_pinyin_note),
+        )
+}
+
 pub(super) fn render_history_row(
     history: Vec<String>,
     theme: &ExplorerTheme,

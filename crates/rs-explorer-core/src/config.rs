@@ -114,6 +114,8 @@ pub struct AppConfig {
     pub search_history: Vec<String>,
     /// Reuse existing window via local Named Pipe IPC when launched externally (default `true`).
     pub single_instance: bool,
+    /// Release GPU memory and stay resident in the Windows System Tray when the last window closes.
+    pub keep_in_tray: bool,
 }
 
 impl Default for AppConfig {
@@ -160,6 +162,7 @@ impl Default for AppConfig {
             folder_views: HashMap::new(),
             search_history: Vec::new(),
             single_instance: true,
+            keep_in_tray: true,
         }
     }
 }

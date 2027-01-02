@@ -389,6 +389,10 @@ pub(crate) fn try_start_async_hdrop_drop(
             };
             match extract_hdrop_files_from_data_object(&obj) {
                 Ok(files) if !files.is_empty() => {
+                    if !super::is_valid_drop_destination_strict(&files, &target_dir, effect) {
+                        let _ = tx.try_send(super::OleDropEvent::DragLeave);
+                        return;
+                    }
                     let op_id = NEXT_OP_ID.fetch_add(1, Ordering::Relaxed);
                     let (done_tx, done_rx) = crossbeam_channel::bounded::<bool>(1);
                     async_drop_registry()

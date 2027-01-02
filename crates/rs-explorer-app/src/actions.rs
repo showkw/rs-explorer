@@ -1,9 +1,11 @@
+pub(crate) mod dnd_zones;
 pub mod integrations;
 mod nav_ops;
 #[cfg(test)]
 mod shortcut_table;
 #[cfg(test)]
 mod shortcut_tests;
+pub(crate) mod tray_host;
 pub(crate) mod window_host;
 mod wiring;
 

@@ -56,6 +56,10 @@ pub enum ShellRequest {
         frequent_title: String,
         frequent: Vec<JumpListEntry>,
     },
+    SetWindowTaskbarIdentity {
+        hwnd: isize,
+        display_name: String,
+    },
     UndoRecycle {
         op_id: u64,
         hwnd: isize,
