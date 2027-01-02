@@ -48,6 +48,8 @@ pub struct TabState {
     pub sort_direction: SortDirection,
     pub content_mode: TabContentMode,
     pub active_generation: u64,
+    /// Authoritative `.zip` archive root set by background `DirectoryLoader` (zero UI-thread I/O).
+    pub active_zip_root: Option<PathBuf>,
     pub is_loading: bool,
     pub last_elapsed_ms: Option<u64>,
     pub error_message: Option<String>,
@@ -102,6 +104,7 @@ impl TabState {
             sort_direction,
             content_mode: TabContentMode::Directory,
             active_generation: 0,
+            active_zip_root: None,
             is_loading: false,
             last_elapsed_ms: None,
             error_message: None,
@@ -237,6 +240,7 @@ impl TabState {
 
     fn reset_for_load(&mut self, generation: u64, clear_filter: bool) {
         self.active_generation = generation;
+        self.active_zip_root = None;
         self.all_entries.clear();
         self.visible_indices.clear();
         self.selected_paths.clear();
@@ -249,7 +253,7 @@ impl TabState {
         self.error_message = None;
     }
 
-    /// Append a streamed batch only if both `generation` and `from_search` match active mode.
+    /// Incrementally append a streamed batch in O(batch) time without re-scanning earlier entries.
     pub fn accept_batch(
         &mut self,
         generation: u64,
@@ -259,8 +263,23 @@ impl TabState {
         if generation != self.active_generation || from_search != self.is_deep_search() {
             return false;
         }
+        let start = self.all_entries.len();
         self.all_entries.append(&mut entries);
-        self.rebuild_view(false);
+        let query_lower = self.filter_query.trim().to_lowercase();
+        let parsed_query = rs_explorer_core::search::SearchQuery::parse(&query_lower);
+        self.visible_indices.reserve(self.all_entries.len() - start);
+        for (idx, entry) in self.all_entries.iter().enumerate().skip(start) {
+            if !self.show_hidden && entry.attributes.hidden {
+                continue;
+            }
+            if !self.show_super_hidden && entry.attributes.hidden && entry.attributes.system {
+                continue;
+            }
+            if !rs_explorer_core::sort::entry_matches_parsed_query(entry, &parsed_query) {
+                continue;
+            }
+            self.visible_indices.push(idx);
+        }
         true
     }
 

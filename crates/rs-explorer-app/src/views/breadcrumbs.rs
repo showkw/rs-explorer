@@ -270,15 +270,15 @@ pub fn render_breadcrumbs(
     }
 }
 
-/// Split an address bar draft (e.g. `C:\Win` or `%USERPROFILE%\Doc`) into `(parent_dir, prefix)`
-/// for non-blocking real-time directory auto-complete suggestions.
+/// Split an address bar draft (e.g. `C:\Win`, `%USERPROFILE%\Doc`, or relative `src\ui`)
+/// into `(parent_dir, prefix)` resolved against `base_dir` (matching address submission).
 #[must_use]
-pub fn split_address_prefix(raw: &str) -> Option<(PathBuf, String)> {
+pub fn split_address_prefix(raw: &str, base_dir: &std::path::Path) -> Option<(PathBuf, String)> {
     let trimmed = raw.trim().trim_matches('"');
     if trimmed.len() < 2 {
         return None;
     }
-    let normalized = normalize_user_input(trimmed, std::path::Path::new(""));
+    let normalized = normalize_user_input(trimmed, base_dir);
     let text = normalized.to_string_lossy();
     if text.ends_with('\\') || text.ends_with('/') {
         return Some((PathBuf::from(text.as_ref()), String::new()));
@@ -300,7 +300,13 @@ pub fn address_autocomplete_matches(app: &ExplorerApp) -> Vec<(String, PathBuf)>
     if !app.editing_address {
         return Vec::new();
     }
-    let Some((parent, prefix)) = split_address_prefix(&app.address_draft) else {
+    let tab = app.workspace.active_tab();
+    let base_dir = if tab.is_virtual() {
+        std::path::Path::new("")
+    } else {
+        tab.current_path.as_path()
+    };
+    let Some((parent, prefix)) = split_address_prefix(&app.address_draft, base_dir) else {
         return Vec::new();
     };
     let Some(children) = app.tree_children_cache.get(&parent) else {

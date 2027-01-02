@@ -75,24 +75,56 @@ pub fn compress_to_zip(paths: &[PathBuf]) -> Result<PathBuf, ShellError> {
     Ok(final_zip)
 }
 
+/// Safely extract a single member from a `.zip` archive into a versioned cache keyed by
+/// `(zip_path, file_len, mtime)` using staging-and-rename atomicity so replaced archives or
+/// failed extractions never return stale or partial files, and Unicode member paths extract
+/// ONLY the requested member (never the full archive).
 pub fn open_zip_member(zip_path: &Path, member: &str) -> Result<PathBuf, ShellError> {
     let Some(clean) = rs_explorer_core::archive_fs::sanitize_zip_member_path(member) else {
         return Err(ShellError::Validation("非法的压缩包内部路径".to_string()));
     };
+    let meta = std::fs::metadata(zip_path)?;
+    let modified_ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0u128, |d| d.as_nanos());
+
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for b in zip_path.to_string_lossy().as_bytes() {
         h ^= u64::from(*b);
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
+    for b in meta.len().to_le_bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    for b in modified_ns.to_le_bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+
     let dest = std::env::temp_dir()
         .join("rs-explorer-zip-open")
         .join(format!("{h:016x}"));
-    std::fs::create_dir_all(&dest)?;
-
     let out_file = dest.join(clean.replace('/', "\\"));
-    if !out_file.is_file() {
+    if out_file.is_file() {
+        return Ok(out_file);
+    }
+
+    let pid = std::process::id();
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let stage = std::env::temp_dir()
+        .join("rs-explorer-zip-open")
+        .join(format!(".stage-{pid}-{nonce:x}"));
+    std::fs::create_dir_all(&stage)?;
+    let staged_file = stage.join(clean.replace('/', "\\"));
+
+    let extract_res = (|| -> Result<(), ShellError> {
         let ascii_ok = zip_path.to_string_lossy().is_ascii()
-            && dest.to_string_lossy().is_ascii()
+            && stage.to_string_lossy().is_ascii()
             && clean.is_ascii();
         if ascii_ok {
             let status = tar_command()
@@ -100,19 +132,37 @@ pub fn open_zip_member(zip_path: &Path, member: &str) -> Result<PathBuf, ShellEr
                 .arg("-f")
                 .arg(zip_path)
                 .arg("-C")
-                .arg(&dest)
+                .arg(&stage)
+                .arg("--")
                 .arg(&clean)
                 .status()?;
-            if !status.success() || !out_file.is_file() {
-                extract_via_dotnet_zip(zip_path, &dest)?;
+            if status.success() && staged_file.is_file() {
+                return Ok(());
             }
-        } else {
-            extract_via_dotnet_zip(zip_path, &dest)?;
         }
+        extract_single_member_via_dotnet_zip(zip_path, &clean, &staged_file)
+    })();
+
+    if let Err(err) = extract_res {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(err);
     }
-    if !out_file.is_file() {
+    if !staged_file.is_file() {
+        let _ = std::fs::remove_dir_all(&stage);
         return Err(ShellError::Windows("未能从压缩包提取该文件".to_string()));
     }
+    if let Some(parent) = out_file.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match move_no_replace(&staged_file, &out_file) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && out_file.is_file() => {}
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err(ShellError::Io(e));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&stage);
     Ok(out_file)
 }
 
@@ -290,6 +340,61 @@ fn compress_via_dotnet_zip(
 }
 
 #[cfg(windows)]
+fn extract_single_member_via_dotnet_zip(
+    archive: &Path,
+    member_norm: &str,
+    dest_file: &Path,
+) -> Result<(), ShellError> {
+    if let Some(parent) = dest_file.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let script = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$want = ($env:RS_ZIP_MEMBER -split '[/\\]' | Where-Object { $_ -and $_ -ne '.' }) -join '/'
+$zip = [System.IO.Compression.ZipFile]::Open($env:RS_ZIP_SRC, [System.IO.Compression.ZipArchiveMode]::Read, [System.Text.Encoding]::UTF8)
+try {
+  $found = $null
+  foreach ($entry in $zip.Entries) {
+    $norm = ($entry.FullName -split '[/\\]' | Where-Object { $_ -and $_ -ne '.' }) -join '/'
+    if ($norm.Equals($want, [System.StringComparison]::OrdinalIgnoreCase)) {
+      $found = $entry
+      break
+    }
+  }
+  if ($null -eq $found) { throw "Member not found: $want" }
+  [System.IO.Compression.ZipFileExtensions]::ExtractToFile($found, $env:RS_ZIP_OUT, $true)
+} finally { $zip.Dispose() }
+"#;
+    let output = hidden_powershell()
+        .env("RS_ZIP_SRC", archive)
+        .env("RS_ZIP_MEMBER", member_norm)
+        .env("RS_ZIP_OUT", dest_file)
+        .arg("-Command")
+        .arg(script)
+        .output()?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        Err(ShellError::Windows(format!(
+            "提取单个压缩包成员失败: {}",
+            stderr.trim()
+        )))
+    }
+}
+
+#[cfg(not(windows))]
+fn extract_single_member_via_dotnet_zip(
+    _archive: &Path,
+    _member_norm: &str,
+    _dest_file: &Path,
+) -> Result<(), ShellError> {
+    Err(ShellError::Windows("Unsupported platform".to_string()))
+}
+
+#[cfg(windows)]
 fn extract_via_dotnet_zip(archive: &Path, dest_dir: &Path) -> Result<(), ShellError> {
     let script = r#"
 $ErrorActionPreference = 'Stop'
@@ -446,6 +551,25 @@ mod tests {
         assert_eq!(
             std::fs::read(ext_at.join("@note.txt")).expect("read @note"),
             b"at-prefix-safe"
+        );
+
+        // Single-member Chinese extraction must NOT extract sibling files AND must reflect updated archives.
+        let cn_a = tmp.path().join("中文文档.txt");
+        let cn_b = tmp.path().join("另一个文件.txt");
+        std::fs::write(&cn_a, b"v1-payload").expect("write cn_a");
+        std::fs::write(&cn_b, b"do-not-extract").expect("write cn_b");
+        let cn_zip = compress_to_zip(&[cn_a.clone(), cn_b]).expect("compress cn");
+        let opened_v1 = open_zip_member(&cn_zip, "中文文档.txt").expect("open v1");
+        assert_eq!(std::fs::read(&opened_v1).unwrap(), b"v1-payload");
+        assert!(!opened_v1.parent().unwrap().join("另一个文件.txt").exists());
+
+        std::fs::write(&cn_a, b"v2-updated-longer-payload").expect("write v2");
+        let cn_zip_v2 = compress_to_zip(&[cn_a]).expect("compress v2");
+        std::fs::copy(&cn_zip_v2, &cn_zip).expect("replace zip");
+        let opened_v2 = open_zip_member(&cn_zip, "中文文档.txt").expect("open v2");
+        assert_eq!(
+            std::fs::read(&opened_v2).unwrap(),
+            b"v2-updated-longer-payload"
         );
     }
 }

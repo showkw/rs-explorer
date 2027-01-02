@@ -42,14 +42,7 @@ pub fn render_toolbar(
     } else {
         None
     }
-    .or_else(|| {
-        (!is_virtual)
-            .then(|| {
-                rs_explorer_core::archive_fs::split_zip_virtual_path(&tab.current_path)
-                    .map(|(zip, _)| zip)
-            })
-            .flatten()
-    });
+    .or_else(|| (!is_virtual).then(|| tab.active_zip_root.clone()).flatten());
     let has_search_text = !tab.filter_query.trim().is_empty() || tab.is_deep_search();
     let preview_active = app.config.right_pane == RightPaneMode::Preview;
     let settings_active = tab.location.is_settings();

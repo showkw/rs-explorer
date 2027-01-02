@@ -44,10 +44,17 @@ impl ExplorerApp {
 
         if let TabLocation::Directory(ref path) = loc {
             if let Some(ref watcher) = self.watcher {
-                if let Some((zip_root, _)) =
-                    rs_explorer_core::archive_fs::split_zip_virtual_path(path)
-                {
-                    if let Some(parent) = zip_root.parent() {
+                let zip_root = self
+                    .workspace
+                    .active_tab()
+                    .active_zip_root
+                    .clone()
+                    .or_else(|| {
+                        rs_explorer_core::archive_fs::split_zip_virtual_path_lexical(path)
+                            .map(|(z, _)| z)
+                    });
+                if let Some(zip_file) = zip_root {
+                    if let Some(parent) = zip_file.parent() {
                         watcher.watch(parent.to_path_buf());
                     }
                 } else {
@@ -324,10 +331,7 @@ impl ExplorerApp {
         let tab_id = self.workspace.open_tab(dir.clone());
         let gen_id = self.loader.request_load(tab_id, dir);
         self.workspace.active_tab_mut().begin_refresh(gen_id);
-        self.search_input
-            .update(cx, |f, cx| f.set_text("", None, cx));
-        self.sync_watcher_and_title(window);
-        cx.notify();
+        self.sync_active_tab_chrome(window, cx);
     }
 
     pub fn switch_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -344,6 +348,10 @@ impl ExplorerApp {
     }
 
     pub(super) fn sync_active_tab_chrome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.quick_look_open = false;
+        if let TabLocation::Directory(dir) = self.workspace.active_tab().location.clone() {
+            self.apply_folder_view_pref(&dir);
+        }
         let tab = self.workspace.active_tab();
         let text = tab
             .deep_search_query()
@@ -352,6 +360,7 @@ impl ExplorerApp {
         self.search_input
             .update(cx, |f, cx| f.set_text(text, None, cx));
         self.sync_sidebar_expand_to_current();
+        self.refresh_preview_for_selection(cx);
         self.sync_watcher_and_title(window);
         cx.notify();
     }
@@ -391,21 +400,12 @@ impl ExplorerApp {
     }
 
     pub fn toggle_hidden(&mut self, cx: &mut Context<Self>) {
+        self.drag.prefs_rev = self.drag.prefs_rev.wrapping_add(1);
         let next = self.workspace.toggle_hidden();
         self.config.show_hidden = next;
         self.config.show_hidden_override = Some(next);
         self.persist_config();
-        // Bump tree generation and reload expanded sidebar folders so hidden visibility stays in sync.
-        self.tree_generation = self.tree_generation.wrapping_add(1);
-        self.tree_children_cache.clear();
-        for dir in self.expanded_tree_dirs.iter().cloned().collect::<Vec<_>>() {
-            self.loader.request_tree_children(
-                self.tree_generation,
-                dir,
-                next,
-                self.workspace.show_super_hidden,
-            );
-        }
+        self.invalidate_and_reload_tree_cache();
         if let Some(query) = self
             .workspace
             .active_tab()

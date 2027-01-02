@@ -10,16 +10,17 @@ use rs_explorer_view::SelectionMode;
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons, win11_checkbox_box};
 
-/// Single source of truth for Icon Grid / Tiles / Content cell dimensions `(cell_w, row_h)`.
+/// Single source of truth for Icon Grid / Tiles / Content layout metrics `(card_w, gap_x, row_h)`.
+/// Shared directly by both card rendering and rubber-band marquee hit-testing so columns never drift.
 #[must_use]
-pub const fn grid_cell_metrics(mode: ViewMode) -> (f32, f32) {
+pub const fn grid_layout_metrics(mode: ViewMode) -> (f32, f32, f32) {
     match mode {
-        ViewMode::ExtraLargeIcons => (144.0_f32, 140.0_f32),
-        ViewMode::LargeIcons => (120.0_f32, 108.0_f32),
-        ViewMode::MediumIcons => (102.0_f32, 86.0_f32),
-        ViewMode::Tiles => (248.0_f32, 64.0_f32),
-        ViewMode::Content => (560.0_f32, 60.0_f32),
-        ViewMode::SmallIcons | ViewMode::List | ViewMode::Details => (220.0_f32, 30.0_f32),
+        ViewMode::ExtraLargeIcons => (136.0_f32, 8.0_f32, 140.0_f32),
+        ViewMode::LargeIcons => (112.0_f32, 8.0_f32, 108.0_f32),
+        ViewMode::MediumIcons => (94.0_f32, 8.0_f32, 86.0_f32),
+        ViewMode::Tiles => (236.0_f32, 8.0_f32, 64.0_f32),
+        ViewMode::Content => (540.0_f32, 8.0_f32, 60.0_f32),
+        ViewMode::SmallIcons | ViewMode::List | ViewMode::Details => (212.0_f32, 8.0_f32, 30.0_f32),
     }
 }
 
@@ -87,73 +88,12 @@ pub fn render_icon_grid(
             .into_any_element();
     }
 
-    // Native Windows 11 `List` view: vertical column-major multi-column flow (fills top-to-bottom
-    // down Column 1 first, then flows rightward into Column 2, 3...) — completely distinct from
-    // `SmallIcons` which fills left-to-right across horizontal rows!
     if mode == ViewMode::List {
-        let vp_h = f32::from(window.viewport_size().height);
-        let avail_h = (vp_h - 160.0).max(160.0);
-        let rows_per_col = ((avail_h / 25.0).floor() as usize).max(1);
-        let col_count = item_count.div_ceil(rows_per_col);
-        app.grid_cols = col_count;
-
-        let mut columns: Vec<AnyElement> = Vec::with_capacity(col_count.min(64));
-        for col in 0..col_count.min(64) {
-            let start = col.saturating_mul(rows_per_col);
-            let end = (start + rows_per_col).min(item_count);
-            let mut col_items: Vec<AnyElement> = Vec::with_capacity(end - start);
-            for row_idx in start..end {
-                if let Some(card) = build_grid_card(app, row_idx, mode, theme, cx) {
-                    col_items.push(card);
-                }
-            }
-            columns.push(
-                div()
-                    .w(px(232.0))
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(px(1.0))
-                    .children(col_items)
-                    .into_any_element(),
-            );
-        }
-
-        return div()
-            .id("icon-list-surface")
-            .flex_1()
-            .h_full()
-            .bg(theme.content_bg)
-            .overflow_x_scroll()
-            .track_scroll(&app.drag.list_col_scroll_handle)
-            .px_4()
-            .py_2()
-            .flex()
-            .items_start()
-            .gap_3()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    this.dismiss_context_menu(cx);
-                    if !event.modifiers.control && !event.modifiers.shift {
-                        this.workspace.active_tab_mut().clear_selection();
-                    }
-                    this.begin_marquee_select(event.position, event.modifiers.control);
-                    this.focus_list(window, cx);
-                    cx.notify();
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    this.open_background_context_menu(event.position, window, cx);
-                }),
-            )
-            .children(columns)
-            .into_any_element();
+        return crate::file_list::render_list_mode(app, item_count, theme, window, cx);
     }
 
-    let (cell_w, row_h) = grid_cell_metrics(mode);
+    let (card_w, gap_x, row_h) = grid_layout_metrics(mode);
+    let stride_w = card_w + gap_x;
     let pane_w = if app.config.right_pane != RightPaneMode::None {
         app.config.preview_pane_width.clamp(220.0, 760.0) + 5.0
     } else {
@@ -163,11 +103,11 @@ pub fn render_icon_grid(
         - app.config.sidebar_width.clamp(160.0, 420.0)
         - pane_w
         - 40.0)
-        .max(cell_w);
+        .max(stride_w);
     let cols = if mode == ViewMode::Content {
         1usize
     } else {
-        ((avail_w / cell_w).floor() as usize).max(1)
+        (((avail_w + gap_x) / stride_w).floor() as usize).max(1)
     };
     app.grid_cols = cols;
     let row_count = item_count.div_ceil(cols);
@@ -238,7 +178,7 @@ pub fn render_icon_grid(
         .into_any_element()
 }
 
-fn build_grid_card(
+pub fn build_grid_card(
     app: &mut ExplorerApp,
     row_idx: usize,
     mode: ViewMode,

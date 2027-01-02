@@ -89,7 +89,7 @@ pub struct ExplorerApp {
     pub renaming_path: Option<PathBuf>,
     pub pending_rename_path: Option<PathBuf>,
     pub ready_rename_path: Option<PathBuf>,
-    pub pending_nav_dir: Option<PathBuf>,
+    pub pending_nav_dir: Option<(u64, Option<PathBuf>, PathBuf)>,
     pub undo_stack: Vec<UndoEntry>,
     pub redo_stack: Vec<UndoEntry>,
     pub undo_in_flight: bool,
@@ -171,8 +171,8 @@ impl ExplorerApp {
         let shell_worker = ShellWorker::spawn();
 
         // Optional multi-tab session restore (skips when launched with an explicit CLI folder arg).
+        let mut restored_any = false;
         if !has_cli_arg && config.restore_tabs_on_startup && !config.saved_tabs.is_empty() {
-            let mut restored_any = false;
             for dir in &config.saved_tabs {
                 let tid = workspace.open_tab(dir.clone());
                 let g = loader.request_load(tid, dir.clone());
@@ -182,16 +182,26 @@ impl ExplorerApp {
             if restored_any && workspace.tabs().len() > 1 {
                 let _ = workspace.close_tab(0);
             }
+            if restored_any
+                && let Some(ref last) = config.last_path
+                && let Some(ix) = workspace
+                    .tabs()
+                    .iter()
+                    .position(|t| t.location.directory_path() == Some(last.as_path()))
+            {
+                workspace.switch_tab(ix);
+            }
         }
 
         let initial_tab_id = workspace.active_tab().id;
-        let startup_fallback_gen = if let TabLocation::Directory(ref start_dir) = initial_location {
-            let gen_id = loader.request_load(initial_tab_id, start_dir.clone());
-            workspace.active_tab_mut().begin_refresh(gen_id);
-            allow_startup_fallback.then_some(gen_id)
-        } else {
-            None
-        };
+        let startup_fallback_gen =
+            if !restored_any && let TabLocation::Directory(ref start_dir) = initial_location {
+                let gen_id = loader.request_load(initial_tab_id, start_dir.clone());
+                workspace.active_tab_mut().begin_refresh(gen_id);
+                allow_startup_fallback.then_some(gen_id)
+            } else {
+                None
+            };
         loader.request_sidebar_refresh();
         loader.request_skins_reload(themes_dir.clone());
 
@@ -320,6 +330,9 @@ impl ExplorerApp {
         };
 
         app.apply_window_icon(window);
+        if let TabLocation::Directory(dir) = app.workspace.active_tab().location.clone() {
+            app.apply_folder_view_pref(&dir);
+        }
         app.sync_sidebar_expand_to_current();
         app.sync_watcher_and_title(window);
         app.spawn_event_bridge(cx);
@@ -340,8 +353,8 @@ impl Render for ExplorerApp {
         if let Some(new_path) = self.ready_rename_path.take() {
             self.start_rename_path(new_path, window, cx);
         }
-        if let Some(target_dir) = self.pending_nav_dir.take() {
-            self.navigate_active_tab(target_dir, window, cx);
+        if let Some((src_tab_id, expected_dir, target_dir)) = self.pending_nav_dir.take() {
+            self.apply_pending_lnk_nav(src_tab_id, expected_dir, target_dir, window, cx);
         }
         self.sync_window_size(window);
 

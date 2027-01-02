@@ -33,6 +33,8 @@ pub enum LoadEvent {
         tab_id: u64,
         generation: u64,
         path: PathBuf,
+        /// Background-verified `.zip` root when browsing inside an archive (`None` for regular dirs).
+        zip_root: Option<PathBuf>,
     },
     Batch {
         tab_id: u64,
@@ -62,6 +64,7 @@ pub enum LoadEvent {
     QuickAccessUpdated(Vec<QuickAccessItem>),
     RecentFilesUpdated(Vec<RecentFileItem>),
     ShellNewUpdated(Vec<ShellNewEntry>),
+    IndexDirResolved(Option<PathBuf>),
     WslDistrosUpdated(Vec<WslDistro>),
     OneDriveUpdated(Vec<OneDriveFolder>),
     TreeChildrenLoaded {
@@ -380,7 +383,12 @@ fn run_sidebar_loop(
                 if event_tx
                     .send(LoadEvent::ShellNewUpdated(shell_new))
                     .is_err()
+                    || shutdown.load(Ordering::Acquire)
                 {
+                    break;
+                }
+                let idx_dir = crate::search::preferred_index_dir();
+                if event_tx.send(LoadEvent::IndexDirResolved(idx_dir)).is_err() {
                     break;
                 }
             }
@@ -427,25 +435,33 @@ fn run_load_dir(
         return;
     }
     let start = Instant::now();
+    let zip_split = crate::archive_fs::split_zip_virtual_path(&path);
+    let is_zip_target = zip_split.is_some();
     let _ = event_tx.send(LoadEvent::Started {
         tab_id,
         generation,
         path: path.clone(),
+        zip_root: zip_split.as_ref().map(|(z, _)| z.clone()),
     });
 
-    let outcome = if let Some((zip_path, inner)) = crate::archive_fs::split_zip_virtual_path(&path)
-    {
-        crate::archive_fs::list_zip_directory(&zip_path, &inner).map(|entries| {
-            let count = entries.len();
-            if count > 0 && is_tab_current(tab_gens, shutdown, tab_id, generation) {
-                let _ = event_tx.send(LoadEvent::Batch {
-                    tab_id,
-                    generation,
-                    entries,
-                });
-            }
-            count
-        })
+    let outcome = if let Some((zip_path, inner)) = zip_split {
+        crate::archive_fs::stream_zip_directory(
+            &zip_path,
+            &inner,
+            |entries| {
+                if !is_tab_current(tab_gens, shutdown, tab_id, generation) {
+                    return false;
+                }
+                event_tx
+                    .send(LoadEvent::Batch {
+                        tab_id,
+                        generation,
+                        entries,
+                    })
+                    .is_ok()
+            },
+            || !is_tab_current(tab_gens, shutdown, tab_id, generation),
+        )
     } else {
         stream_directory_entries(&path, |entries| {
             if !is_tab_current(tab_gens, shutdown, tab_id, generation) {
@@ -476,7 +492,7 @@ fn run_load_dir(
             });
         }
         Err(err) => {
-            if path.is_file() {
+            if !is_zip_target && path.is_file() {
                 let _ = event_tx.send(LoadEvent::OpenFileInstead {
                     tab_id,
                     generation,

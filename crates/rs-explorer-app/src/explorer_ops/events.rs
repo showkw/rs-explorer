@@ -225,8 +225,12 @@ impl ExplorerApp {
                                 self.toast_message = Some((message, false));
                                 self.loader.request_sidebar_refresh();
                             }
-                            ShellEvent::NavigateToDir { path } => {
-                                self.pending_nav_dir = Some(path);
+                            ShellEvent::NavigateToDir {
+                                tab_id,
+                                expected_dir,
+                                path,
+                            } => {
+                                self.pending_nav_dir = Some((tab_id, expected_dir, path));
                             }
                             ShellEvent::ContextMenuReady { session_id, items } => {
                                 if let Some(ref mut menu) = self.context_menu
@@ -286,9 +290,14 @@ impl ExplorerApp {
                 match watcher.receiver().try_recv() {
                     Ok(change) => {
                         let tab = self.workspace.active_tab();
+                        let watch_dir = tab
+                            .active_zip_root
+                            .as_deref()
+                            .and_then(std::path::Path::parent)
+                            .unwrap_or(tab.current_path.as_path());
                         if !tab.is_virtual()
                             && !tab.is_deep_search()
-                            && change.directory == tab.current_path
+                            && change.directory == watch_dir
                         {
                             watch_needs_reload = true;
                         }
@@ -314,7 +323,31 @@ impl ExplorerApp {
 
     fn handle_load_event(&mut self, evt: LoadEvent) {
         match evt {
-            LoadEvent::Started { .. } => {}
+            LoadEvent::Started {
+                tab_id,
+                generation,
+                path,
+                zip_root,
+            } => {
+                let matched = if let Some(tab) = self.workspace.tab_by_id_mut(tab_id)
+                    && tab.active_generation == generation
+                {
+                    tab.active_zip_root = zip_root.clone();
+                    true
+                } else {
+                    false
+                };
+                if matched
+                    && self.workspace.active_tab().id == tab_id
+                    && let Some(ref watcher) = self.watcher
+                {
+                    let target = zip_root
+                        .as_deref()
+                        .and_then(std::path::Path::parent)
+                        .map_or(path, std::path::Path::to_path_buf);
+                    watcher.watch(target);
+                }
+            }
             LoadEvent::Batch {
                 tab_id,
                 generation,
@@ -389,7 +422,12 @@ impl ExplorerApp {
                 // Path entered/clicked is a regular file (e.g. `.zip`/`.txt`): launch via Windows
                 // Shell and cleanly return the tab to its previous location instead of erroring.
                 self.shell_worker
-                    .send(rs_explorer_shell::ShellRequest::Open { hwnd: 0, path });
+                    .send(rs_explorer_shell::ShellRequest::Open {
+                        hwnd: 0,
+                        path,
+                        tab_id: 0,
+                        expected_dir: None,
+                    });
                 if let Some(tab) = self.workspace.tab_by_id_mut(tab_id)
                     && tab.active_generation == generation
                 {
@@ -414,6 +452,7 @@ impl ExplorerApp {
             LoadEvent::QuickAccessUpdated(items) => self.quick_access = items,
             LoadEvent::RecentFilesUpdated(files) => self.recent_files = files,
             LoadEvent::ShellNewUpdated(entries) => self.shell_new_entries = entries,
+            LoadEvent::IndexDirResolved(_) => {}
             LoadEvent::WslDistrosUpdated(distros) => self.wsl_distros = distros,
             LoadEvent::OneDriveUpdated(folders) => self.onedrive_folders = folders,
             LoadEvent::TreeChildrenLoaded {

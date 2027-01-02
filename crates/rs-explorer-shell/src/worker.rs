@@ -37,6 +37,8 @@ pub enum ShellRequest {
     Open {
         hwnd: isize,
         path: PathBuf,
+        tab_id: u64,
+        expected_dir: Option<PathBuf>,
     },
     OpenZipMember {
         hwnd: isize,
@@ -171,6 +173,8 @@ pub enum ShellEvent {
     /// Emitted when opening a `.lnk` shortcut that resolves to an existing directory so
     /// `rs-explorer` navigates internally instead of spawning Windows `explorer.exe`.
     NavigateToDir {
+        tab_id: u64,
+        expected_dir: Option<PathBuf>,
         path: PathBuf,
     },
     ContextMenuReady {
@@ -297,6 +301,15 @@ fn err_only(res: Result<(), crate::ShellError>) -> Option<ShellEvent> {
     })
 }
 
+fn info_evt(message: String, refresh_dir: Option<PathBuf>) -> Option<ShellEvent> {
+    Some(ShellEvent::Info {
+        message,
+        refresh_dir,
+        select_path: None,
+        auto_rename: false,
+    })
+}
+
 fn created_file_event(res: Result<PathBuf, crate::ShellError>, dir: PathBuf) -> Option<ShellEvent> {
     match res {
         Ok(created) => Some(ShellEvent::Info {
@@ -322,14 +335,24 @@ fn handle_request(
     let s = rs_explorer_core::i18n::current_strings();
     match req {
         ShellRequest::Shutdown => None,
-        ShellRequest::Open { hwnd, path } => {
-            if path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        ShellRequest::Open {
+            hwnd,
+            path,
+            tab_id,
+            expected_dir,
+        } => {
+            if tab_id != 0
+                && path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
                 && let Some(target) = resolve_shortcut_target(&path)
                 && target.is_dir()
             {
-                return Some(ShellEvent::NavigateToDir { path: target });
+                return Some(ShellEvent::NavigateToDir {
+                    tab_id,
+                    expected_dir,
+                    path: target,
+                });
             }
             err_only(open_path(hwnd, &path))
         }
@@ -466,18 +489,12 @@ fn handle_request(
             permanent,
             refresh_dir,
         } => match delete_paths(hwnd, &paths, permanent) {
-            Ok(FileOpOutcome::Completed(count)) => Some(ShellEvent::Info {
-                message: s.deleted_items(count, permanent),
-                refresh_dir: Some(refresh_dir),
-                select_path: None,
-                auto_rename: false,
-            }),
-            Ok(FileOpOutcome::Aborted) => Some(ShellEvent::Info {
-                message: s.msg_delete_cancelled.to_string(),
-                refresh_dir: Some(refresh_dir),
-                select_path: None,
-                auto_rename: false,
-            }),
+            Ok(FileOpOutcome::Completed(count)) => {
+                info_evt(s.deleted_items(count, permanent), Some(refresh_dir))
+            }
+            Ok(FileOpOutcome::Aborted) => {
+                info_evt(s.msg_delete_cancelled.to_string(), Some(refresh_dir))
+            }
             Err(e) => Some(ShellEvent::Error {
                 message: e.to_string(),
             }),
@@ -485,12 +502,10 @@ fn handle_request(
         ShellRequest::ClipboardWrite { hwnd, paths, mode } => {
             let count = paths.len();
             match write_clipboard_files(hwnd, &paths, mode) {
-                Ok(()) => Some(ShellEvent::Info {
-                    message: s.clipboard_items(count, matches!(mode, ClipboardMode::Cut)),
-                    refresh_dir: None,
-                    select_path: None,
-                    auto_rename: false,
-                }),
+                Ok(()) => info_evt(
+                    s.clipboard_items(count, matches!(mode, ClipboardMode::Cut)),
+                    None,
+                ),
                 Err(e) => Some(ShellEvent::Error {
                     message: e.to_string(),
                 }),
@@ -498,24 +513,15 @@ fn handle_request(
         }
         ShellRequest::Paste { hwnd, target_dir } => {
             match paste_clipboard_files(hwnd, &target_dir) {
-                Ok(FileOpOutcome::Completed(0)) => Some(ShellEvent::Info {
-                    message: s.msg_clipboard_empty.to_string(),
-                    refresh_dir: None,
-                    select_path: None,
-                    auto_rename: false,
-                }),
-                Ok(FileOpOutcome::Completed(count)) => Some(ShellEvent::Info {
-                    message: s.pasted_items(count),
-                    refresh_dir: Some(target_dir),
-                    select_path: None,
-                    auto_rename: false,
-                }),
-                Ok(FileOpOutcome::Aborted) => Some(ShellEvent::Info {
-                    message: s.msg_paste_cancelled.to_string(),
-                    refresh_dir: Some(target_dir),
-                    select_path: None,
-                    auto_rename: false,
-                }),
+                Ok(FileOpOutcome::Completed(0)) => {
+                    info_evt(s.msg_clipboard_empty.to_string(), None)
+                }
+                Ok(FileOpOutcome::Completed(count)) => {
+                    info_evt(s.pasted_items(count), Some(target_dir))
+                }
+                Ok(FileOpOutcome::Aborted) => {
+                    info_evt(s.msg_paste_cancelled.to_string(), Some(target_dir))
+                }
                 Err(e) => Some(ShellEvent::Error {
                     message: e.to_string(),
                 }),
@@ -528,12 +534,7 @@ fn handle_request(
             screen_y,
             refresh_dir,
         } => match show_native_context_menu(hwnd, &paths, screen_x, screen_y) {
-            Ok(true) => Some(ShellEvent::Info {
-                message: s.msg_context_cmd_done.to_string(),
-                refresh_dir: Some(refresh_dir),
-                select_path: None,
-                auto_rename: false,
-            }),
+            Ok(true) => info_evt(s.msg_context_cmd_done.to_string(), Some(refresh_dir)),
             Ok(false) => None,
             Err(e) => Some(ShellEvent::Error {
                 message: e.to_string(),

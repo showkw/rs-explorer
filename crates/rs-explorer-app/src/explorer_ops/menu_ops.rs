@@ -273,6 +273,7 @@ impl ExplorerApp {
     }
 
     pub fn toggle_compact_mode(&mut self, cx: &mut Context<Self>) {
+        self.drag.prefs_rev = self.drag.prefs_rev.wrapping_add(1);
         self.config.compact_mode = !self.config.compact_mode;
         self.config.compact_mode_override = Some(self.config.compact_mode);
         self.persist_config();
@@ -280,6 +281,7 @@ impl ExplorerApp {
     }
 
     pub fn toggle_hide_file_ext(&mut self, cx: &mut Context<Self>) {
+        self.drag.prefs_rev = self.drag.prefs_rev.wrapping_add(1);
         self.config.hide_file_ext = !self.config.hide_file_ext;
         self.config.hide_file_ext_override = Some(self.config.hide_file_ext);
         self.persist_config();

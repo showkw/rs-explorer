@@ -92,11 +92,20 @@ pub(crate) fn parse_image_dimensions(b: &[u8]) -> Option<(u32, u32)> {
         let h = u32::from(u16::from_le_bytes([b[8], b[9]]));
         return (w > 0 && h > 0).then_some((w, h));
     }
-    // BMP: BITMAPINFOHEADER i32 width/height at 18..26
-    if b.len() >= 26 && &b[0..2] == b"BM" {
-        let w = i32::from_le_bytes([b[18], b[19], b[20], b[21]]).unsigned_abs();
-        let h = i32::from_le_bytes([b[22], b[23], b[24], b[25]]).unsigned_abs();
-        return (w > 0 && h > 0).then_some((w, h));
+    // BMP: inspect DIB header length at 14..18 (`BITMAPCOREHEADER` = 12 uses u16; >= 40 uses i32)
+    if b.len() >= 22 && &b[0..2] == b"BM" {
+        let dib_size = u32::from_le_bytes([b[14], b[15], b[16], b[17]]);
+        if dib_size == 12 {
+            let w = u32::from(u16::from_le_bytes([b[18], b[19]]));
+            let h = u32::from(u16::from_le_bytes([b[20], b[21]]));
+            return (w > 0 && h > 0).then_some((w, h));
+        }
+        if dib_size >= 40 && b.len() >= 26 {
+            let w = i32::from_le_bytes([b[18], b[19], b[20], b[21]]).unsigned_abs();
+            let h = i32::from_le_bytes([b[22], b[23], b[24], b[25]]).unsigned_abs();
+            return (w > 0 && h > 0).then_some((w, h));
+        }
+        return None;
     }
     // WebP: RIFF....WEBP + VP8X / VP8L / VP8
     if b.len() >= 30 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP" {
@@ -197,5 +206,15 @@ mod tests {
             0, 0, 0,
         ];
         assert_eq!(parse_image_dimensions(jpeg), Some((1920, 1080)));
+
+        // BITMAPCOREHEADER (12-byte DIB header with u16 width & height)
+        let mut core_bmp = vec![0u8; 26];
+        core_bmp[0..2].copy_from_slice(b"BM");
+        core_bmp[14..18].copy_from_slice(&12u32.to_le_bytes());
+        core_bmp[18..20].copy_from_slice(&16u16.to_le_bytes());
+        core_bmp[20..22].copy_from_slice(&16u16.to_le_bytes());
+        core_bmp[22..24].copy_from_slice(&1u16.to_le_bytes());
+        core_bmp[24..26].copy_from_slice(&24u16.to_le_bytes());
+        assert_eq!(parse_image_dimensions(&core_bmp), Some((16, 16)));
     }
 }

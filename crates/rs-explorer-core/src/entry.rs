@@ -1,4 +1,6 @@
-use chrono::{DateTime, Datelike, Local, Timelike};
+use chrono::{
+    DateTime, Datelike, Duration as ChronoDuration, Local, NaiveDate, TimeZone, Timelike,
+};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -322,19 +324,64 @@ pub fn format_list_size(bytes: u64) -> String {
     format!("{grouped} KB")
 }
 
-/// Return `(local_today_midnight_unix_secs, days_since_monday, day_of_month, year)` using the
-/// machine's current local timezone so Windows 11 "Group by Date Modified" buckets align exactly
-/// with local calendar boundaries (Today, Yesterday, Earlier this week, Last week, etc.).
-#[must_use]
-pub fn local_calendar_anchor() -> (i64, i64, i64, i64) {
-    let now = Local::now();
-    let secs_since_midnight =
-        i64::from(now.hour()) * 3600 + i64::from(now.minute()) * 60 + i64::from(now.second());
-    let today_start = now.timestamp() - secs_since_midnight;
-    let weekday_from_mon = i64::from(now.weekday().num_days_from_monday());
-    let day_of_month = i64::from(now.day());
-    let ordinal = i64::from(now.ordinal());
-    (today_start, weekday_from_mon, day_of_month, ordinal)
+/// True local-calendar midnight timestamps for Windows 11 "Group by Date Modified" buckets
+/// (accurate across 28/29/30/31-day months, leap years, year rollovers, and DST transitions).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CalendarBounds {
+    pub today_start: i64,
+    pub yesterday_start: i64,
+    pub this_week_start: i64,
+    pub last_week_start: i64,
+    pub this_month_start: i64,
+    pub last_month_start: i64,
+    pub this_year_start: i64,
+}
+
+impl CalendarBounds {
+    #[must_use]
+    pub fn now() -> Self {
+        Self::from_local_date(Local::now().date_naive())
+    }
+
+    #[must_use]
+    pub fn from_ymd(year: i32, month: u32, day: u32) -> Self {
+        let d =
+            NaiveDate::from_ymd_opt(year, month, day).unwrap_or_else(|| Local::now().date_naive());
+        Self::from_local_date(d)
+    }
+
+    #[must_use]
+    pub fn from_local_date(today: NaiveDate) -> Self {
+        let midnight = |d: NaiveDate| -> i64 {
+            let naive = d.and_hms_opt(0, 0, 0).expect("valid midnight");
+            Local
+                .from_local_datetime(&naive)
+                .earliest()
+                .or_else(|| Local.from_local_datetime(&naive).latest())
+                .map_or_else(|| naive.and_utc().timestamp(), |dt| dt.timestamp())
+        };
+        let yesterday = today - ChronoDuration::days(1);
+        let mon_offset = i64::from(today.weekday().num_days_from_monday());
+        let this_week = today - ChronoDuration::days(mon_offset);
+        let last_week = this_week - ChronoDuration::days(7);
+        let this_month = NaiveDate::from_ymd_opt(today.year(), today.month(), 1).unwrap_or(today);
+        let (prev_y, prev_m) = if today.month() == 1 {
+            (today.year() - 1, 12)
+        } else {
+            (today.year(), today.month() - 1)
+        };
+        let last_month = NaiveDate::from_ymd_opt(prev_y, prev_m, 1).unwrap_or(this_month);
+        let this_year = NaiveDate::from_ymd_opt(today.year(), 1, 1).unwrap_or(this_month);
+        Self {
+            today_start: midnight(today),
+            yesterday_start: midnight(yesterday),
+            this_week_start: midnight(this_week),
+            last_week_start: midnight(last_week),
+            this_month_start: midnight(this_month),
+            last_month_start: midnight(last_month),
+            this_year_start: midnight(this_year),
+        }
+    }
 }
 
 /// Format Unix timestamp into Windows Explorer local date/time style (`2026/5/26 15:21`).

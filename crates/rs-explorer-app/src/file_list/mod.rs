@@ -1,3 +1,5 @@
+mod list_mode;
+pub mod marquee_geom;
 mod quick_look;
 mod row;
 
@@ -14,6 +16,7 @@ use rs_explorer_view::{DisplayRow, build_display_rows};
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons, win11_checkbox_box};
 
+pub use self::list_mode::render_list_mode;
 pub use self::quick_look::render_quick_look;
 use self::row::render_row;
 

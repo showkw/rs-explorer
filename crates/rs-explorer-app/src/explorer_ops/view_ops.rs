@@ -3,9 +3,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{ClipboardItem, Context, KeyDownEvent, ScrollStrategy, Window, WindowBounds};
 use rs_explorer_core::config::{AppConfig, ThemePreference, ViewMode};
-use rs_explorer_core::fs_win::default_start_directory;
 use rs_explorer_core::i18n::{UiLocale, current_strings, set_runtime_locale, system_locale};
-use rs_explorer_core::search::preferred_index_dir;
+use rs_explorer_core::search::cached_index_dir;
 use rs_explorer_core::skin::ThemeSkin;
 use rs_explorer_core::sort::GroupBy;
 use rs_explorer_core::win_profile::{ShellNewEntry, read_windows_explorer_prefs};
@@ -94,18 +93,34 @@ impl ExplorerApp {
     }
 
     pub fn scroll_to_visible_row(&self, row: usize) {
-        if self.config.view_mode == ViewMode::Details {
-            self.list_scroll_handle
-                .scroll_to_item(row, ScrollStrategy::Nearest);
-        } else {
-            let grid_row = row / self.grid_cols.max(1);
-            self.grid_scroll_handle
-                .scroll_to_item(grid_row, ScrollStrategy::Nearest);
+        match self.config.view_mode {
+            ViewMode::Details => {
+                let slot = if self.config.group_by != GroupBy::None {
+                    self.grouped_slot_for_visible_row(row).unwrap_or(row)
+                } else {
+                    row
+                };
+                self.list_scroll_handle
+                    .scroll_to_item(slot, ScrollStrategy::Nearest);
+            }
+            ViewMode::List => self.scroll_list_mode_to_row(row),
+            _ => {
+                let grid_row = row / self.grid_cols.max(1);
+                self.grid_scroll_handle
+                    .scroll_to_item(grid_row, ScrollStrategy::Nearest);
+            }
         }
     }
 
     pub(crate) fn move_selection(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
         if self.workspace.active_tab().is_virtual() {
+            return;
+        }
+        if self.config.view_mode == ViewMode::Details && self.config.group_by != GroupBy::None {
+            if self.move_grouped_selection(delta, extend) {
+                self.refresh_preview_for_selection(cx);
+                cx.notify();
+            }
             return;
         }
         if let Some(row) = self.workspace.active_tab_mut().move_focus(delta, extend) {
@@ -185,56 +200,6 @@ impl ExplorerApp {
                 }
             }
         }
-    }
-
-    /// Auto-expand ancestor tree nodes in the left navigation pane to reveal the active directory.
-    pub fn sync_sidebar_expand_to_current(&mut self) {
-        if !self.config.expand_to_current_folder {
-            return;
-        }
-        let TabLocation::Directory(ref raw_path) = self.workspace.active_tab().location else {
-            return;
-        };
-        let target: PathBuf = if let Some((zip_file, _)) =
-            rs_explorer_core::archive_fs::split_zip_virtual_path(raw_path)
-        {
-            match zip_file.parent() {
-                Some(p) => p.to_path_buf(),
-                None => return,
-            }
-        } else {
-            raw_path.clone()
-        };
-        let mut ancestors: Vec<PathBuf> = target.ancestors().map(PathBuf::from).collect();
-        ancestors.reverse();
-        if ancestors.is_empty() {
-            return;
-        }
-        self.this_pc_expanded = true;
-        for dir in ancestors {
-            if dir.as_os_str().is_empty() {
-                continue;
-            }
-            self.expanded_tree_dirs.insert(dir.clone());
-            if !self.tree_children_cache.contains_key(&dir) {
-                self.loader.request_tree_children(
-                    self.tree_generation,
-                    dir,
-                    self.workspace.show_hidden,
-                    self.workspace.show_super_hidden,
-                );
-            }
-        }
-    }
-
-    pub fn toggle_expand_to_current_folder(&mut self, cx: &mut Context<Self>) {
-        self.config.expand_to_current_folder = !self.config.expand_to_current_folder;
-        self.config.expand_to_current_folder_override = Some(self.config.expand_to_current_folder);
-        if self.config.expand_to_current_folder {
-            self.sync_sidebar_expand_to_current();
-        }
-        self.persist_config();
-        cx.notify();
     }
 
     pub fn create_shell_new_entry(&mut self, entry: ShellNewEntry, cx: &mut Context<Self>) {
@@ -348,14 +313,17 @@ impl ExplorerApp {
     }
 
     pub fn set_show_super_hidden(&mut self, show: bool, cx: &mut Context<Self>) {
+        self.drag.prefs_rev = self.drag.prefs_rev.wrapping_add(1);
         self.config.show_super_hidden = show;
         self.config.show_super_hidden_override = Some(show);
         self.workspace.set_show_super_hidden(show);
+        self.invalidate_and_reload_tree_cache();
         self.persist_config();
         cx.notify();
     }
 
     pub fn set_startup_mode(&mut self, mode: StartupMode, cx: &mut Context<Self>) {
+        self.drag.prefs_rev = self.drag.prefs_rev.wrapping_add(1);
         match mode {
             StartupMode::Home => {
                 self.config.launch_to_this_pc = false;
@@ -375,33 +343,46 @@ impl ExplorerApp {
         cx.notify();
     }
 
-    /// Read-only re-sync of hidden/extension/compact/launch preferences from native Windows registry.
+    /// Read-only async re-sync of Explorer preferences from native Windows registry off UI thread.
     pub fn resync_from_windows_prefs(&mut self, cx: &mut Context<Self>) {
-        let prefs = read_windows_explorer_prefs();
-        self.config.show_hidden = prefs.show_hidden;
-        self.config.show_hidden_override = None;
-        self.config.show_super_hidden = prefs.show_super_hidden;
-        self.config.show_super_hidden_override = None;
-        self.config.hide_file_ext = prefs.hide_file_ext;
-        self.config.hide_file_ext_override = None;
-        self.config.compact_mode = prefs.compact_mode;
-        self.config.compact_mode_override = None;
-        self.config.launch_to_this_pc = prefs.launch_to_this_pc;
-        self.config.launch_to_this_pc_override = None;
-        self.config.expand_to_current_folder = prefs.expand_to_current_folder;
-        self.config.expand_to_current_folder_override = None;
-        self.config.startup_open_last_path = false;
-        if self.workspace.show_hidden != prefs.show_hidden {
-            self.workspace.toggle_hidden();
-        }
-        self.workspace
-            .set_show_super_hidden(prefs.show_super_hidden);
-        self.persist_config();
-        cx.notify();
+        let rev = self.drag.prefs_rev;
+        cx.spawn(async move |this, cx| {
+            let prefs = cx
+                .background_executor()
+                .spawn(async { read_windows_explorer_prefs() })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                if app.drag.prefs_rev != rev {
+                    return;
+                }
+                app.config.show_hidden = prefs.show_hidden;
+                app.config.show_hidden_override = None;
+                app.config.show_super_hidden = prefs.show_super_hidden;
+                app.config.show_super_hidden_override = None;
+                app.config.hide_file_ext = prefs.hide_file_ext;
+                app.config.hide_file_ext_override = None;
+                app.config.compact_mode = prefs.compact_mode;
+                app.config.compact_mode_override = None;
+                app.config.launch_to_this_pc = prefs.launch_to_this_pc;
+                app.config.launch_to_this_pc_override = None;
+                app.config.expand_to_current_folder = prefs.expand_to_current_folder;
+                app.config.expand_to_current_folder_override = None;
+                app.config.startup_open_last_path = false;
+                if app.workspace.show_hidden != prefs.show_hidden {
+                    app.workspace.toggle_hidden();
+                }
+                app.workspace.set_show_super_hidden(prefs.show_super_hidden);
+                app.invalidate_and_reload_tree_cache();
+                app.persist_config();
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Restore `rs-explorer` preferences to clean defaults while keeping Windows registry untouched.
     pub fn restore_default_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.drag.prefs_rev = self.drag.prefs_rev.wrapping_add(1);
         let favs = self.config.favorites.clone();
         let last = self.config.last_path.clone();
         self.config = AppConfig {
@@ -415,6 +396,7 @@ impl ExplorerApp {
         }
         self.workspace
             .set_show_super_hidden(self.config.show_super_hidden);
+        self.invalidate_and_reload_tree_cache();
         self.last_input_sync = None;
         self.persist_config();
         self.sync_watcher_and_title(window);
@@ -424,7 +406,7 @@ impl ExplorerApp {
     /// Copy sanitized diagnostic info for GitHub issue reports (zero username or private paths).
     pub fn copy_diagnostics(&mut self, cx: &mut Context<Self>) {
         let s = current_strings();
-        let idx_drive = preferred_index_dir()
+        let idx_drive = cached_index_dir()
             .and_then(|p| p.to_string_lossy().chars().next())
             .map_or_else(|| "fallback".to_string(), |c| format!("{c}:"));
         let report = format!(
@@ -491,22 +473,32 @@ impl ExplorerApp {
             self.navigate_active_tab(path, window, cx);
             return;
         }
-        if let Some((zip_path, inner)) = rs_explorer_core::archive_fs::split_zip_virtual_path(&path)
+        if let Some(zip_root) = self.workspace.active_tab().active_zip_root.clone()
+            && let Ok(rel) = path.strip_prefix(&zip_root)
         {
-            if inner.is_empty() {
-                self.navigate_active_tab(zip_path, window, cx);
-            } else {
+            let inner = rel.to_string_lossy().replace('\\', "/");
+            if !inner.is_empty() {
                 self.shell_worker.send(ShellRequest::OpenZipMember {
                     hwnd: super::extract_hwnd(window),
-                    zip_path,
+                    zip_path: zip_root,
                     member: inner,
                 });
+                return;
             }
+        }
+        if rs_explorer_core::archive_fs::is_zip_ext(&path) {
+            self.navigate_active_tab(path, window, cx);
             return;
         }
+        let tab = self.workspace.active_tab();
         self.shell_worker.send(ShellRequest::Open {
             hwnd: super::extract_hwnd(window),
             path,
+            tab_id: tab.id,
+            expected_dir: tab
+                .location
+                .directory_path()
+                .map(std::path::Path::to_path_buf),
         });
     }
 
@@ -536,7 +528,13 @@ impl ExplorerApp {
     /// Trigger non-blocking child directory lookup for address bar real-time path auto-complete.
     pub(crate) fn update_address_autocomplete(&mut self, raw: &str, cx: &mut Context<Self>) {
         self.address_draft = raw.to_string();
-        if let Some((parent, _)) = crate::views::split_address_prefix(raw)
+        let tab = self.workspace.active_tab();
+        let base_dir = if tab.is_virtual() {
+            std::path::Path::new("")
+        } else {
+            tab.current_path.as_path()
+        };
+        if let Some((parent, _)) = crate::views::split_address_prefix(raw, base_dir)
             && !self.tree_children_cache.contains_key(&parent)
         {
             self.loader.request_tree_children(
@@ -549,20 +547,16 @@ impl ExplorerApp {
         cx.notify();
     }
 
-    /// Open a local directory (themes, config, index cache) in a new Explorer tab cleanly.
+    /// Open a local directory (themes, config, index cache) in a new Explorer tab cleanly
+    /// without blocking the UI thread on synchronous `exists()` checks.
     pub fn open_dir_in_new_tab(
         &mut self,
         dir: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let target = if dir.exists() {
-            dir
-        } else {
-            default_start_directory()
-        };
-        let tab_id = self.workspace.open_tab(target.clone());
-        let gen_id = self.loader.request_load(tab_id, target);
+        let tab_id = self.workspace.open_tab(dir.clone());
+        let gen_id = self.loader.request_load(tab_id, dir);
         self.workspace.active_tab_mut().begin_refresh(gen_id);
         self.sync_active_tab_chrome(window, cx);
     }

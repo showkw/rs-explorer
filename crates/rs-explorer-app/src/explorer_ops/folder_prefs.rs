@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use gpui::Context;
+use gpui::{Context, ScrollStrategy, point, px};
 use rs_explorer_core::config::FolderViewPref;
-use rs_explorer_view::TabLocation;
+use rs_explorer_view::{DisplayRow, TabLocation, build_display_rows};
 
 use crate::explorer_view::ExplorerApp;
 
@@ -38,6 +38,203 @@ impl ExplorerApp {
             tab.sort_direction = pref.sort_direction;
             tab.rebuild_view(true);
         }
+    }
+
+    /// Invalidate cached sidebar/autocomplete child listings and reload currently expanded dirs.
+    pub(crate) fn invalidate_and_reload_tree_cache(&mut self) {
+        self.tree_generation = self.tree_generation.wrapping_add(1);
+        self.tree_children_cache.clear();
+        let show_h = self.workspace.show_hidden;
+        let show_sh = self.workspace.show_super_hidden;
+        for dir in self.expanded_tree_dirs.iter().cloned().collect::<Vec<_>>() {
+            self.loader
+                .request_tree_children(self.tree_generation, dir, show_h, show_sh);
+        }
+    }
+
+    /// Move selection along the actual grouped `DisplayRow` visual order (skipping group headers
+    /// and collapsed groups) and scroll the `uniform_list` to the exact display slot.
+    pub(crate) fn move_grouped_selection(&mut self, delta: isize, extend: bool) -> bool {
+        let tab = self.workspace.active_tab();
+        let rows = build_display_rows(
+            &tab.all_entries,
+            &tab.visible_indices,
+            self.config.group_by,
+            &self.collapsed_groups,
+        );
+        let visual: Vec<(usize, usize)> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, r)| match r {
+                DisplayRow::Entry { visible_row } => Some((slot, *visible_row)),
+                DisplayRow::GroupHeader { .. } => None,
+            })
+            .collect();
+        if visual.is_empty() {
+            return false;
+        }
+        let cur_pos = tab
+            .focused_index
+            .and_then(|f| visual.iter().position(|&(_, vr)| vr == f));
+        let next_pos = match cur_pos {
+            Some(pos) => (pos as isize + delta).clamp(0, (visual.len() - 1) as isize) as usize,
+            None => {
+                if delta >= 0 {
+                    0
+                } else {
+                    visual.len() - 1
+                }
+            }
+        };
+        let (target_slot, target_vis) = visual[next_pos];
+        let tab_mut = self.workspace.active_tab_mut();
+        if extend {
+            let anchor_pos = tab_mut
+                .anchor_index
+                .and_then(|a| visual.iter().position(|&(_, vr)| vr == a))
+                .or(cur_pos)
+                .unwrap_or(next_pos);
+            let (lo, hi) = if anchor_pos <= next_pos {
+                (anchor_pos, next_pos)
+            } else {
+                (next_pos, anchor_pos)
+            };
+            tab_mut.selected_paths.clear();
+            for &(_, vr) in &visual[lo..=hi] {
+                if let Some(e) = tab_mut.visible_entry(vr) {
+                    tab_mut.selected_paths.insert(e.path.clone());
+                }
+            }
+            let anchor_in_visual = tab_mut
+                .anchor_index
+                .is_some_and(|a| visual.iter().any(|&(_, vr)| vr == a));
+            if !anchor_in_visual {
+                tab_mut.anchor_index = Some(visual[anchor_pos].1);
+            }
+        } else {
+            tab_mut.selected_paths.clear();
+            if let Some(e) = tab_mut.visible_entry(target_vis) {
+                tab_mut.selected_paths.insert(e.path.clone());
+            }
+            tab_mut.anchor_index = Some(target_vis);
+        }
+        tab_mut.focused_index = Some(target_vis);
+        self.list_scroll_handle
+            .scroll_to_item(target_slot, ScrollStrategy::Nearest);
+        true
+    }
+
+    /// Map a logical `visible_row` to its actual grouped `uniform_list` display slot.
+    #[must_use]
+    pub(crate) fn grouped_slot_for_visible_row(&self, visible_row: usize) -> Option<usize> {
+        let tab = self.workspace.active_tab();
+        let rows = build_display_rows(
+            &tab.all_entries,
+            &tab.visible_indices,
+            self.config.group_by,
+            &self.collapsed_groups,
+        );
+        rows.iter()
+            .position(|r| matches!(r, DisplayRow::Entry { visible_row: vr } if *vr == visible_row))
+    }
+
+    /// Scroll the horizontal `ViewMode::List` surface so the column holding `row` is in view.
+    pub(crate) fn scroll_list_mode_to_row(&self, row: usize) {
+        let rows_per_col = self.drag.list_rows_per_col.max(1);
+        let col = row / rows_per_col;
+        let col_x0 = 16.0 + (col as f32) * 244.0;
+        let col_x1 = col_x0 + 232.0;
+        let handle = &self.drag.list_col_scroll_handle;
+        let vp_w = f32::from(handle.bounds().size.width);
+        if vp_w <= 1.0 {
+            return;
+        }
+        let cur_scroll = f32::from(-handle.offset().x).max(0.0);
+        let max_scroll = f32::from(handle.max_offset().x).max(0.0);
+        let next_scroll = if col_x0 < cur_scroll {
+            (col_x0 - 16.0).max(0.0)
+        } else if col_x1 > cur_scroll + vp_w {
+            (col_x1 - vp_w + 16.0).clamp(0.0, max_scroll)
+        } else {
+            return;
+        };
+        handle.set_offset(point(px(-next_scroll), px(0.0)));
+    }
+
+    /// Apply a resolved `.lnk` folder navigation strictly to the originating tab if it still
+    /// points to the same location (`None` = virtual location like Home; `Some(dir)` = physical dir).
+    pub(crate) fn apply_pending_lnk_nav(
+        &mut self,
+        src_tab_id: u64,
+        expected_dir: Option<std::path::PathBuf>,
+        target_dir: std::path::PathBuf,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let matches_loc =
+            |loc: &TabLocation| loc.directory_path().map(Path::to_path_buf) == expected_dir;
+        if self.workspace.active_tab().id == src_tab_id
+            && matches_loc(&self.workspace.active_tab().location)
+        {
+            self.navigate_active_tab(target_dir, window, cx);
+        } else if let Some(tab) = self.workspace.tab_by_id_mut(src_tab_id)
+            && matches_loc(&tab.location)
+        {
+            let gen_id = self.loader.request_load(src_tab_id, target_dir.clone());
+            tab.navigate_to(target_dir, gen_id);
+        }
+    }
+
+    /// Auto-expand ancestor tree nodes in the left navigation pane to reveal the active directory.
+    pub fn sync_sidebar_expand_to_current(&mut self) {
+        if !self.config.expand_to_current_folder {
+            return;
+        }
+        let TabLocation::Directory(ref raw_path) = self.workspace.active_tab().location else {
+            return;
+        };
+        let target: std::path::PathBuf = if let Some((zip_file, _)) =
+            rs_explorer_core::archive_fs::split_zip_virtual_path_lexical(raw_path)
+        {
+            match zip_file.parent() {
+                Some(p) => p.to_path_buf(),
+                None => return,
+            }
+        } else {
+            raw_path.clone()
+        };
+        let mut ancestors: Vec<std::path::PathBuf> =
+            target.ancestors().map(std::path::PathBuf::from).collect();
+        ancestors.reverse();
+        if ancestors.is_empty() {
+            return;
+        }
+        self.this_pc_expanded = true;
+        for dir in ancestors {
+            if dir.as_os_str().is_empty() {
+                continue;
+            }
+            self.expanded_tree_dirs.insert(dir.clone());
+            if !self.tree_children_cache.contains_key(&dir) {
+                self.loader.request_tree_children(
+                    self.tree_generation,
+                    dir,
+                    self.workspace.show_hidden,
+                    self.workspace.show_super_hidden,
+                );
+            }
+        }
+    }
+
+    pub fn toggle_expand_to_current_folder(&mut self, cx: &mut Context<Self>) {
+        self.drag.prefs_rev = self.drag.prefs_rev.wrapping_add(1);
+        self.config.expand_to_current_folder = !self.config.expand_to_current_folder;
+        self.config.expand_to_current_folder_override = Some(self.config.expand_to_current_folder);
+        if self.config.expand_to_current_folder {
+            self.sync_sidebar_expand_to_current();
+        }
+        self.persist_config();
+        cx.notify();
     }
 
     /// Record a submitted deep search query into persisted history.

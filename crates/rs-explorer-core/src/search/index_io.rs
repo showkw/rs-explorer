@@ -140,7 +140,20 @@ pub(crate) fn load_index_from_file(src: &Path) -> std::io::Result<InstantIndex> 
     Ok(loaded)
 }
 
-/// Resolved base directory where 3-gram drive index snapshots are stored.
+/// Non-blocking O(1) read of the already-resolved index directory (returns `None` until a
+/// background worker initializes it, so UI render / diagnostics never touch drives or disk).
+#[must_use]
+pub fn cached_index_dir() -> Option<PathBuf> {
+    if let Some(override_dir) = std::env::var_os("RS_EXPLORER_INDEX_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    {
+        return Some(override_dir);
+    }
+    INDEX_BASE_DIR.get().cloned().flatten()
+}
+
+/// Resolved base directory where 3-gram drive index snapshots are stored (background worker only).
 #[must_use]
 pub fn preferred_index_dir() -> Option<PathBuf> {
     if let Some(override_dir) = std::env::var_os("RS_EXPLORER_INDEX_DIR")

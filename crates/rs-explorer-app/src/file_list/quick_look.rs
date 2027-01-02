@@ -39,7 +39,8 @@ pub fn render_quick_look(
     let modal_w = (f32::from(vp.width) - 120.0).clamp(480.0, 860.0);
     let modal_h = (f32::from(vp.height) - 110.0).clamp(360.0, 640.0);
 
-    let body = if app.preview_state.loading {
+    let preview_matches = app.preview_state.path.as_ref() == Some(&path);
+    let body = if app.preview_state.loading && preview_matches {
         div()
             .flex_1()
             .flex()
@@ -49,7 +50,7 @@ pub fn render_quick_look(
             .text_color(theme.text_muted)
             .child(s.loading_folder)
             .into_any_element()
-    } else if let Some((ref image, w, h)) = app.preview_state.image_preview {
+    } else if preview_matches && let Some((ref image, w, h)) = app.preview_state.image_preview {
         div()
             .flex_1()
             .size_full()
@@ -71,7 +72,7 @@ pub fn render_quick_look(
                 format!("{dw} × {dh} px")
             }))
             .into_any_element()
-    } else if let Some(ref text) = app.preview_state.text_snippet {
+    } else if preview_matches && let Some(ref text) = app.preview_state.text_snippet {
         if app.preview_state.is_markdown {
             div()
                 .id("ql-md-scroll")

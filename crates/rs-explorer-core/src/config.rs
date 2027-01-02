@@ -153,7 +153,7 @@ impl AppConfig {
     /// Normalize a directory path into a case-insensitive key for per-folder view persistence.
     #[must_use]
     pub fn folder_view_key(dir: &Path) -> Option<String> {
-        if crate::archive_fs::split_zip_virtual_path(dir).is_some() {
+        if crate::archive_fs::split_zip_virtual_path_lexical(dir).is_some() {
             return None;
         }
         let raw = dir.to_string_lossy();

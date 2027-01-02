@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 
-use rs_explorer_core::entry::{FileEntry, local_calendar_anchor};
+use rs_explorer_core::entry::{CalendarBounds, FileEntry};
 use rs_explorer_core::i18n::{UiStrings, current_strings};
 use rs_explorer_core::sort::GroupBy;
 
@@ -18,8 +18,6 @@ pub enum DisplayRow {
     },
 }
 
-const SECS_PER_DAY: i64 = 86_400;
-
 /// Partition `visible_indices` into native Windows 11 collapsible group buckets.
 #[must_use]
 pub fn build_display_rows(
@@ -33,18 +31,18 @@ pub fn build_display_rows(
             .map(|visible_row| DisplayRow::Entry { visible_row })
             .collect();
     }
-    let anchor = local_calendar_anchor();
-    build_display_rows_at(entries, visible_indices, group_by, collapsed, anchor)
+    let bounds = CalendarBounds::now();
+    build_display_rows_at(entries, visible_indices, group_by, collapsed, bounds)
 }
 
-/// Deterministic variant of [`build_display_rows`] taking explicit calendar anchor for unit tests.
+/// Deterministic variant of [`build_display_rows`] taking explicit calendar bounds for unit tests.
 #[must_use]
 pub fn build_display_rows_at(
     entries: &[FileEntry],
     visible_indices: &[usize],
     group_by: GroupBy,
     collapsed: &HashSet<String>,
-    anchor: (i64, i64, i64, i64),
+    bounds: CalendarBounds,
 ) -> Vec<DisplayRow> {
     let s = current_strings();
     let mut buckets: BTreeMap<(u8, String), (String, String, Vec<usize>)> = BTreeMap::new();
@@ -53,7 +51,7 @@ pub fn build_display_rows_at(
         let Some(entry) = entries.get(entry_idx) else {
             continue;
         };
-        let (order, key, label) = classify_entry(entry, group_by, s, anchor);
+        let (order, key, label) = classify_entry(entry, group_by, s, bounds);
         buckets
             .entry((order, key.clone()))
             .or_insert_with(|| (key, label, Vec::new()))
@@ -83,12 +81,12 @@ fn classify_entry(
     entry: &FileEntry,
     group_by: GroupBy,
     s: &UiStrings,
-    anchor: (i64, i64, i64, i64),
+    bounds: CalendarBounds,
 ) -> (u8, String, String) {
     match group_by {
         GroupBy::None => (0, String::new(), String::new()),
         GroupBy::Name => classify_name(entry, s),
-        GroupBy::Modified => classify_modified(entry.modified_unix_secs, s, anchor),
+        GroupBy::Modified => classify_modified(entry.modified_unix_secs, s, bounds),
         GroupBy::Kind => classify_kind(entry, s),
         GroupBy::Size => classify_size(entry, s),
     }
@@ -112,43 +110,37 @@ fn classify_name(entry: &FileEntry, s: &UiStrings) -> (u8, String, String) {
 fn classify_modified(
     modified_unix_secs: Option<i64>,
     s: &UiStrings,
-    (today_start, weekday_from_mon, day_of_month, ordinal): (i64, i64, i64, i64),
+    b: CalendarBounds,
 ) -> (u8, String, String) {
     let Some(ts) = modified_unix_secs else {
         return (9, "mod_none".to_string(), s.grp_unspecified.to_string());
     };
-    let yesterday_start = today_start - SECS_PER_DAY;
-    let this_week_start = today_start - weekday_from_mon * SECS_PER_DAY;
-    let last_week_start = this_week_start - 7 * SECS_PER_DAY;
-    let this_month_start = today_start - (day_of_month - 1).max(0) * SECS_PER_DAY;
-    let last_month_start = this_month_start - 30 * SECS_PER_DAY;
-    let this_year_start = today_start - (ordinal - 1).max(0) * SECS_PER_DAY;
 
-    if ts >= today_start {
+    if ts >= b.today_start {
         (0, "mod_today".to_string(), s.grp_today.to_string())
-    } else if ts >= yesterday_start {
+    } else if ts >= b.yesterday_start {
         (1, "mod_yesterday".to_string(), s.grp_yesterday.to_string())
-    } else if ts >= this_week_start {
+    } else if ts >= b.this_week_start {
         (
             2,
             "mod_this_week".to_string(),
             s.grp_earlier_week.to_string(),
         )
-    } else if ts >= last_week_start {
+    } else if ts >= b.last_week_start {
         (3, "mod_last_week".to_string(), s.grp_last_week.to_string())
-    } else if ts >= this_month_start {
+    } else if ts >= b.this_month_start {
         (
             4,
             "mod_this_month".to_string(),
             s.grp_earlier_month.to_string(),
         )
-    } else if ts >= last_month_start {
+    } else if ts >= b.last_month_start {
         (
             5,
             "mod_last_month".to_string(),
             s.grp_last_month.to_string(),
         )
-    } else if ts >= this_year_start {
+    } else if ts >= b.this_year_start {
         (
             6,
             "mod_this_year".to_string(),
@@ -221,30 +213,48 @@ mod tests {
 
     #[test]
     fn groups_by_modified_size_name_and_supports_collapse() {
-        let today_start = 1_800_000_000;
-        let anchor = (today_start, 3, 15, 100);
+        let bounds = CalendarBounds::from_ymd(2027, 3, 15);
+        let jan31 = CalendarBounds::from_ymd(2027, 1, 31).today_start + 3600;
         let entries = vec![
-            make_entry("alpha.rs", false, Some(2048), Some(today_start + 100)),
+            make_entry(
+                "alpha.rs",
+                false,
+                Some(2048),
+                Some(bounds.today_start + 100),
+            ),
             make_entry(
                 "zeta.txt",
                 false,
                 Some(2_000_000),
-                Some(today_start - 5 * SECS_PER_DAY),
+                Some(bounds.last_month_start + 3600),
             ),
-            make_entry("docs", true, None, Some(today_start - 400 * SECS_PER_DAY)),
+            make_entry("jan31.log", false, Some(100), Some(jan31)),
+            make_entry(
+                "docs",
+                true,
+                None,
+                Some(bounds.this_year_start - 86_400 * 10),
+            ),
         ];
-        let vis = vec![0, 1, 2];
+        let vis = vec![0, 1, 2, 3];
 
         let rows =
-            build_display_rows_at(&entries, &vis, GroupBy::Modified, &HashSet::new(), anchor);
-        assert_eq!(rows.len(), 6); // 3 headers + 3 entries
+            build_display_rows_at(&entries, &vis, GroupBy::Modified, &HashSet::new(), bounds);
+        // Jan 31 on Mar 15 must fall in Earlier This Year (`mod_this_year`), NOT Last Month (`mod_last_month`)!
+        assert!(
+            rows.iter()
+                .any(|r| matches!(r, DisplayRow::GroupHeader { key, count: 1, .. } if key == "mod_last_month"))
+        );
+        assert!(rows.iter().any(
+            |r| matches!(r, DisplayRow::GroupHeader { key, count: 1, .. } if key == "mod_this_year")
+        ));
 
         let mut collapsed = HashSet::new();
         collapsed.insert("mod_today".to_string());
-        let rows_col = build_display_rows_at(&entries, &vis, GroupBy::Modified, &collapsed, anchor);
-        assert_eq!(rows_col.len(), 5); // today entry hidden, header remains
+        let rows_col = build_display_rows_at(&entries, &vis, GroupBy::Modified, &collapsed, bounds);
+        assert_eq!(rows_col.len(), rows.len() - 1);
 
-        let sz_rows = build_display_rows_at(&entries, &vis, GroupBy::Size, &HashSet::new(), anchor);
+        let sz_rows = build_display_rows_at(&entries, &vis, GroupBy::Size, &HashSet::new(), bounds);
         assert!(
             sz_rows
                 .iter()
@@ -257,7 +267,7 @@ mod tests {
         );
 
         let name_rows =
-            build_display_rows_at(&entries, &vis, GroupBy::Name, &HashSet::new(), anchor);
+            build_display_rows_at(&entries, &vis, GroupBy::Name, &HashSet::new(), bounds);
         assert!(
             name_rows
                 .iter()

@@ -1,6 +1,6 @@
 use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, div, prelude::*, px};
 use rs_explorer_core::i18n::current_strings;
-use rs_explorer_core::search::{SearchScope, preferred_index_dir};
+use rs_explorer_core::search::{SearchScope, cached_index_dir};
 
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
@@ -68,7 +68,7 @@ pub(super) fn render_search_cards(
     }
 
     if matches_filter(query, s.set_index_dir_title, s.set_index_dir_desc) {
-        let idx_dir = preferred_index_dir();
+        let idx_dir = cached_index_dir();
         let path_text = idx_dir
             .as_ref()
             .map_or_else(|| "-".to_string(), |p| p.display().to_string());

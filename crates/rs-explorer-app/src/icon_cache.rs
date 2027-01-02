@@ -87,7 +87,7 @@ impl IconCache {
     /// ordinary folders and extensions.
     pub fn entry_icon_for_entry(&mut self, entry: &FileEntry) -> Option<Arc<RenderImage>> {
         if entry.has_custom_folder_icon()
-            && rs_explorer_core::archive_fs::split_zip_virtual_path(&entry.path).is_none()
+            && rs_explorer_core::archive_fs::split_zip_virtual_path_lexical(&entry.path).is_none()
         {
             return self.path_small_icon(&entry.path);
         }
@@ -97,7 +97,7 @@ impl IconCache {
     /// Lookup large icon for a [`FileEntry`], honoring custom `desktop.ini` folder icons.
     pub fn entry_large_icon_for_entry(&mut self, entry: &FileEntry) -> Option<Arc<RenderImage>> {
         if entry.has_custom_folder_icon()
-            && rs_explorer_core::archive_fs::split_zip_virtual_path(&entry.path).is_none()
+            && rs_explorer_core::archive_fs::split_zip_virtual_path_lexical(&entry.path).is_none()
         {
             return self.path_large_icon(&entry.path);
         }
