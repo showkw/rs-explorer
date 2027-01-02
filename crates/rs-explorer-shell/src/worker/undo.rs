@@ -7,6 +7,7 @@ use rs_explorer_core::transfer::{FileIdentity, query_path_identity};
 use crate::ShellError;
 use crate::native_menu::NativeMenuItem;
 use crate::ops::{ClipboardMode, FileOpOutcome, delete_paths};
+use crate::worker::recycle::{RecycledItem, RestoredRecycleItem};
 
 /// Distinguishes user-initiated renames from Undo/Redo replays so the UI updates its undo/redo
 /// stacks strictly after the Windows filesystem confirms the rename succeeded.
@@ -40,6 +41,25 @@ pub enum ShellEvent {
         op_id: u64,
         succeeded_paths: Vec<PathBuf>,
         skipped_modified: usize,
+        error: Option<String>,
+        refresh_dir: PathBuf,
+    },
+    Deleted {
+        message: String,
+        recycled: Vec<RecycledItem>,
+        refresh_dir: PathBuf,
+    },
+    RecycledRestored {
+        op_id: u64,
+        restored: Vec<RestoredRecycleItem>,
+        remaining: Vec<RecycledItem>,
+        error: Option<String>,
+        refresh_dir: PathBuf,
+    },
+    DeleteRedone {
+        op_id: u64,
+        recycled: Vec<RecycledItem>,
+        remaining: Vec<RestoredRecycleItem>,
         error: Option<String>,
         refresh_dir: PathBuf,
     },

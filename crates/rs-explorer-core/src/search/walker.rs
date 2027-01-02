@@ -102,6 +102,7 @@ pub fn run_parallel_priority_search(
     cancelled: &Arc<AtomicBool>,
     evt_tx: &Sender<SearchEvent>,
     build_index_root: Option<&Path>,
+    skip_low_priority_subtrees: bool,
 ) -> (usize, Option<InstantIndex>) {
     let worker_count = thread::available_parallelism()
         .map_or(2, std::num::NonZeroUsize::get)
@@ -159,6 +160,16 @@ pub fn run_parallel_priority_search(
                         break;
                     };
 
+                    if skip_low_priority_subtrees && work.priority == Priority::Low {
+                        let (lock, cv) = &*state;
+                        let mut q = lock.lock();
+                        q.active_workers = q.active_workers.saturating_sub(1);
+                        if q.active_workers == 0 || !q.is_all_empty() {
+                            cv.notify_all();
+                        }
+                        continue;
+                    }
+
                     local_subdirs.clear();
                     let capture_arg = if capture_enabled
                         && work.priority != Priority::Low
@@ -214,6 +225,9 @@ pub fn run_parallel_priority_search(
                             && hit_count.load(Ordering::Relaxed) < max_hits
                         {
                             for sub in local_subdirs.drain(..) {
+                                if skip_low_priority_subtrees && sub.priority == Priority::Low {
+                                    continue;
+                                }
                                 q.push(sub);
                             }
                         }
@@ -416,18 +430,26 @@ fn is_low_priority_dir(low: &str) -> bool {
             | "$winreagent"
             | "$sysreset"
             | "$windows.~bt"
+            | "$windows.~ws"
+            | "windows.old"
+            | "msocache"
             | "perflogs"
             | "node_modules"
             | ".git"
             | "__pycache__"
             | "cache"
+            | "cache_data"
             | "code cache"
             | "gpucache"
             | "dawncache"
             | "grshadercache"
             | "shadercache"
+            | "shader_cache"
+            | "blob_storage"
+            | "indexeddb"
             | "cachestorage"
             | "service worker"
+            | "serviceworker"
             | "crashdumps"
             | "inetcache"
             | "webcache"

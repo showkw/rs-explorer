@@ -167,6 +167,8 @@
   "search_syntax_hint": "구문: ext:rs;md  !제외  a|b  size:>10mb  dm:today  path:  regex:",
   "search_first_indexing": "첫 검색을 위해 고속 인덱스 구축 중 (실시간 표시, 완료 후 <1ms)...",
   "search_index_ready": "고속 인덱스 준비 완료 — 이후 검색은 <1ms로 동작합니다",
+  "search_stop": "중지",
+  "search_syntax_help": "문법",
   "cmd_options": "옵션",
   "cmd_settings": "설정",
   "cmd_about": "정보",
@@ -334,5 +336,16 @@
   "upd_available": "새 버전 사용 가능",
   "upd_no_releases": "아직 공식 릴리스가 없습니다",
   "upd_failed": "업데이트 확인 실패",
-  "upd_open_release": "다운로드"
+  "upd_open_release": "다운로드",
+  "jump_list_pinned": "고정됨",
+  "jump_list_frequent": "자주 사용함",
+  "msg_undone_delete": "휴지통에서 복원했습니다",
+  "msg_redone_delete": "휴지통으로 다시 이동했습니다",
+  "msg_recycle_invalid_path": "잘못된 휴지통 복원 경로입니다",
+  "msg_recycle_missing": "휴지통 항목이 없거나 비워졌습니다",
+  "msg_recycle_parent_missing": "원래 상위 폴더가 없어 복원할 수 없습니다",
+  "msg_recycle_conflict": "대상 위치에 같은 이름의 항목이 있어 복원을 건너뛰었습니다",
+  "msg_recycle_meta_cleanup_failed": "항목을 복원했지만 휴지통 메타데이터 정리에 실패했습니다",
+  "msg_recycle_redo_modified": "대상 항목이 변경되거나 교체되어 삭제 다시 실행을 건너뛰었습니다",
+  "msg_recycle_restore_failed": "휴지통에서 복원하지 못했습니다"
 }

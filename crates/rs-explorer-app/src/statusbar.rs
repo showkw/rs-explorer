@@ -58,9 +58,17 @@ pub fn render_statusbar(
         match &tab.content_mode {
             TabContentMode::DeepSearch { engine, .. } => {
                 if app.indexing_in_progress {
-                    s.search_first_indexing.to_string()
+                    if summary.total_items > 0 {
+                        format!("{} ({})", s.search_first_indexing, summary.total_items)
+                    } else {
+                        s.search_first_indexing.to_string()
+                    }
                 } else if summary.is_loading {
-                    s.status_searching_deep.to_string()
+                    if summary.total_items > 0 {
+                        format!("{} ({})", s.status_searching_deep, summary.total_items)
+                    } else {
+                        s.status_searching_deep.to_string()
+                    }
                 } else {
                     let label = match engine {
                         SearchEngineKind::NtfsMft => s.status_engine_mft,
@@ -69,7 +77,11 @@ pub fn render_statusbar(
                         SearchEngineKind::ParallelStream => s.status_engine_stream,
                     };
                     match summary.elapsed_ms {
-                        Some(ms) => format!("{label} · {ms} ms ({})", s.status_esc_return),
+                        Some(ms) => format!(
+                            "{label} · {} ({})",
+                            crate::search_ui::format_elapsed_ms(ms),
+                            s.status_esc_return
+                        ),
                         None => format!("{label} ({})", s.status_esc_return),
                     }
                 }

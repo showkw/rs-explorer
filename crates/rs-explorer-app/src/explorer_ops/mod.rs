@@ -68,10 +68,12 @@ impl ExplorerApp {
         self.persist_config();
     }
 
-    /// Enqueue coalesced atomic config write on the background loader thread (zero UI blocking).
+    /// Enqueue coalesced atomic config write on the background loader thread (zero UI blocking)
+    /// while preserving process-wide shared host fields across sibling windows.
     pub fn persist_config(&self) {
+        let merged = crate::actions::window_host::merge_and_cache_config(&self.config);
         self.loader
-            .request_save_config(self.config_path.clone(), self.config.clone());
+            .request_save_config(self.config_path.clone(), merged);
     }
 
     pub fn focus_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {

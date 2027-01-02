@@ -14,8 +14,8 @@ use rs_explorer_core::transfer::TransferKind;
 use rs_explorer_core::updater::{ReleaseInfo, UpdateCheckResult, check_latest_github_release};
 use rs_explorer_core::win_profile::import_windows_shellbags;
 use rs_explorer_shell::{
-    ModernExplorerVerb, OleDropEffect, OleDropEvent, OleDropTargetGuard, ShellRequest,
-    discover_modern_explorer_verbs,
+    JumpListEntry, ModernExplorerVerb, OleDropEffect, OleDropEvent, OleDropTargetGuard,
+    ShellRequest, discover_modern_explorer_verbs,
 };
 use rs_explorer_view::TabLocation;
 
@@ -393,6 +393,34 @@ impl ExplorerApp {
             clsid,
             paths,
             refresh_dir,
+        });
+    }
+
+    /// Synchronize native Windows 11 Taskbar Jump List (`Pinned` + `Frequent`) off the UI thread.
+    pub(crate) fn sync_taskbar_jump_list(&self) {
+        let s = current_strings();
+        let mut pinned = Vec::new();
+        let mut frequent = Vec::new();
+        for item in &self.quick_access {
+            if item.id == "home" || !item.path.is_absolute() {
+                continue;
+            }
+            let entry = JumpListEntry {
+                label: item.label.clone(),
+                path: item.path.clone(),
+            };
+            if item.is_pinned {
+                pinned.push(entry);
+            } else {
+                frequent.push(entry);
+            }
+        }
+        // Always sync (including empty lists) so clearing Quick Access clears stale Jump Lists.
+        self.shell_worker.send(ShellRequest::SyncJumpList {
+            pinned_title: s.jump_list_pinned.to_string(),
+            pinned,
+            frequent_title: s.jump_list_frequent.to_string(),
+            frequent,
         });
     }
 

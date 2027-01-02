@@ -11,7 +11,6 @@ use rs_explorer_core::config::{AppConfig, RightPaneMode, ViewMode};
 use rs_explorer_core::entry::{DriveInfo, QuickAccessItem, RecentFileItem};
 use rs_explorer_core::fs_win::default_start_directory;
 use rs_explorer_core::i18n::current_strings;
-use rs_explorer_core::ipc::IpcServer;
 use rs_explorer_core::loader::DirectoryLoader;
 use rs_explorer_core::search::{SearchEngine, SearchOptions, SearchScope};
 use rs_explorer_core::skin::{ThemeSkin, windows11_native_skin};
@@ -55,9 +54,7 @@ pub struct ExplorerApp {
     pub shell_worker: ShellWorker,
     pub transfer: TransferUiState,
     pub integrations: IntegrationState,
-    pub ipc_server: Option<IpcServer>,
-    pub pending_ipc_opens: Vec<Option<PathBuf>>,
-    pub pending_close_tab_ids: Vec<u64>,
+    pub pending_ipc_opens: Vec<TabLocation>,
     pub is_default_folder_handler: bool,
     pub icon_cache: IconCache,
     pub quick_access: Vec<QuickAccessItem>,
@@ -86,6 +83,7 @@ pub struct ExplorerApp {
     pub address_draft: String,
     pub address_ac_index: Option<usize>,
     pub search_panel_open: bool,
+    pub search_syntax_help_open: bool,
     pub search_scope: SearchScope,
     pub search_options: SearchOptions,
     pub indexed_entries_count: usize,
@@ -128,7 +126,6 @@ impl ExplorerApp {
     pub fn new(
         initial_arg: Option<PathBuf>,
         initial_virtual: Option<String>,
-        ipc_server: Option<IpcServer>,
         config_path: PathBuf,
         config: AppConfig,
         themes_dir: PathBuf,
@@ -271,9 +268,7 @@ impl ExplorerApp {
             shell_worker,
             transfer: TransferUiState::spawn(),
             integrations: IntegrationState::default(),
-            ipc_server,
             pending_ipc_opens: Vec::new(),
-            pending_close_tab_ids: Vec::new(),
             is_default_folder_handler: false,
             icon_cache: IconCache::new(),
             quick_access: Vec::new(),
@@ -302,6 +297,7 @@ impl ExplorerApp {
             address_draft: String::new(),
             address_ac_index: None,
             search_panel_open: false,
+            search_syntax_help_open: false,
             search_scope: SearchScope::CurrentDir,
             search_options: SearchOptions::default(),
             indexed_entries_count: 0,
@@ -364,7 +360,6 @@ impl Render for ExplorerApp {
             self.apply_pending_lnk_nav(src_tab_id, expected_dir, target_dir, window, cx);
         }
         self.flush_pending_ipc_opens(window, cx);
-        self.flush_pending_detached_tabs(window, cx);
         self.sync_window_size(window);
 
         let theme =

@@ -1,3 +1,4 @@
+mod recycle_undo;
 mod transfer;
 
 use std::collections::HashSet;
@@ -6,7 +7,9 @@ use std::path::PathBuf;
 use gpui::{Context, Window};
 use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::transfer::{FileIdentity, TopLevelTransfer, TransferKind};
-use rs_explorer_shell::{RenameOrigin, ShellRequest, UndoRecycleItem};
+use rs_explorer_shell::{
+    RecycledItem, RenameOrigin, RestoredRecycleItem, ShellRequest, UndoRecycleItem,
+};
 
 use crate::explorer_view::ExplorerApp;
 
@@ -31,6 +34,12 @@ pub enum UndoEntry {
         items: Vec<TopLevelTransfer>,
         target_dir: PathBuf,
     },
+    Recycle {
+        items: Vec<RecycledItem>,
+    },
+    DeletedRedo {
+        items: Vec<RestoredRecycleItem>,
+    },
 }
 
 /// Request-scoped lock binding an active undo/redo operation to its exact background completion event
@@ -41,6 +50,14 @@ pub enum UndoInFlight {
         origin: RenameOrigin,
     },
     Recycle {
+        op_id: u64,
+        entry: UndoEntry,
+    },
+    RestoreRecycled {
+        op_id: u64,
+        entry: UndoEntry,
+    },
+    RedoRecycle {
         op_id: u64,
         entry: UndoEntry,
     },
@@ -383,11 +400,24 @@ impl ExplorerApp {
                     });
                 }
             }
+            UndoEntry::Recycle { ref items } => {
+                let to_restore = items.clone();
+                if let Some(entry) = self.undo_stack.pop() {
+                    let op_id = self.next_undo_op_id();
+                    self.undo_in_flight = Some(UndoInFlight::RestoreRecycled { op_id, entry });
+                    self.shell_worker.send(ShellRequest::RestoreRecycled {
+                        op_id,
+                        items: to_restore,
+                        refresh_dir,
+                    });
+                }
+            }
+            UndoEntry::DeletedRedo { .. } => {}
         }
         cx.notify();
     }
 
-    pub fn redo_last_action(&mut self, _window: &Window, cx: &mut Context<Self>) {
+    pub fn redo_last_action(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.undo_in_flight.is_some() {
             return;
         }
@@ -477,6 +507,20 @@ impl ExplorerApp {
                     });
                 }
             }
+            UndoEntry::DeletedRedo { ref items } => {
+                let to_delete = items.clone();
+                if let Some(entry) = self.redo_stack.pop() {
+                    let op_id = self.next_undo_op_id();
+                    self.undo_in_flight = Some(UndoInFlight::RedoRecycle { op_id, entry });
+                    self.shell_worker.send(ShellRequest::RedoRecycle {
+                        op_id,
+                        hwnd: super::extract_hwnd(window),
+                        items: to_delete,
+                        refresh_dir,
+                    });
+                }
+            }
+            UndoEntry::Recycle { .. } => {}
         }
         cx.notify();
     }

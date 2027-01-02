@@ -27,7 +27,7 @@ pub(crate) fn wire_explorer_actions(root: Div, cx: &mut Context<ExplorerApp>) ->
 
 fn wire_window_and_view_actions(root: Div, cx: &mut Context<ExplorerApp>) -> Div {
     root.on_action(cx.listener(|this, _: &NewTab, window, cx| this.open_new_tab(window, cx)))
-        .on_action(cx.listener(|this, _: &NewWindow, _, _| this.open_current_in_new_window()))
+        .on_action(cx.listener(|this, _: &NewWindow, _, cx| this.open_current_in_new_window(cx)))
         .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
             let idx = this.workspace.active_index();
             this.close_tab_at(idx, window, cx);

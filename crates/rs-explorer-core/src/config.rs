@@ -266,8 +266,13 @@ pub fn load_config_from(path: &Path) -> AppConfig {
     AppConfig::default()
 }
 
-/// Persist configuration atomically: write `.tmp` -> flush & `sync_all` -> preserve `.bak` -> rename.
+/// Persist configuration atomically: serialized across threads in this process with a unique
+/// `.tmp` filename -> flush & `sync_all` -> preserve `.bak` -> atomic replace.
 pub fn save_config_to(path: &Path, config: &AppConfig) -> Result<(), CoreError> {
+    static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+    let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| CoreError::Config(format!("创建配置目录失败: {e}")))?;
@@ -276,14 +281,20 @@ pub fn save_config_to(path: &Path, config: &AppConfig) -> Result<(), CoreError> 
     let serialized = serde_json::to_vec_pretty(config)
         .map_err(|e| CoreError::Config(format!("序列化配置失败: {e}")))?;
 
-    let tmp = temp_path(path);
-    {
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = unique_temp_path(path, seq);
+    let write_res = (|| -> Result<(), CoreError> {
         let mut file = File::create(&tmp)
             .map_err(|e| CoreError::Config(format!("创建临时配置文件失败: {e}")))?;
         file.write_all(&serialized)
             .map_err(|e| CoreError::Config(format!("写入临时配置文件失败: {e}")))?;
         file.sync_all()
             .map_err(|e| CoreError::Config(format!("刷盘临时配置文件失败: {e}")))?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
     }
 
     let bak = backup_path(path);
@@ -295,17 +306,87 @@ pub fn save_config_to(path: &Path, config: &AppConfig) -> Result<(), CoreError> 
     // handle replacement safely while keeping `.bak` intact as recovery copy.
     #[cfg(windows)]
     {
-        replace_file_windows(&tmp, path)
-            .map_err(|e| CoreError::Config(format!("原子替换配置文件失败: {e}")))?;
+        if let Err(e) = replace_file_windows(&tmp, path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(CoreError::Config(format!("原子替换配置文件失败: {e}")));
+        }
     }
 
     #[cfg(not(windows))]
     {
-        fs::rename(&tmp, path)
-            .map_err(|e| CoreError::Config(format!("原子替换配置文件失败: {e}")))?;
+        if let Err(e) = fs::rename(&tmp, path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(CoreError::Config(format!("原子替换配置文件失败: {e}")));
+        }
     }
 
     Ok(())
+}
+
+enum GlobalConfigCmd {
+    Save {
+        path: PathBuf,
+        config: Box<AppConfig>,
+    },
+    Flush(crossbeam_channel::Sender<()>),
+}
+
+fn global_config_writer() -> &'static crossbeam_channel::Sender<GlobalConfigCmd> {
+    static TX: std::sync::OnceLock<crossbeam_channel::Sender<GlobalConfigCmd>> =
+        std::sync::OnceLock::new();
+    TX.get_or_init(|| {
+        let (tx, rx) = crossbeam_channel::unbounded::<GlobalConfigCmd>();
+        let _ = std::thread::Builder::new()
+            .name("rs-explorer-config-io".to_string())
+            .spawn(move || run_global_config_loop(rx));
+        tx
+    })
+}
+
+fn run_global_config_loop(rx: crossbeam_channel::Receiver<GlobalConfigCmd>) {
+    while let Ok(cmd) = rx.recv() {
+        match cmd {
+            GlobalConfigCmd::Flush(ack) => {
+                let _ = ack.send(());
+            }
+            GlobalConfigCmd::Save { path, config } => {
+                let mut latest = (path, config);
+                let mut flush_acks = Vec::new();
+                while let Ok(next) = rx.try_recv() {
+                    match next {
+                        GlobalConfigCmd::Save { path, config } => latest = (path, config),
+                        GlobalConfigCmd::Flush(ack) => flush_acks.push(ack),
+                    }
+                }
+                if let Err(err) = save_config_to(&latest.0, &latest.1) {
+                    log::warn!("后台保存配置失败: {err}");
+                }
+                for ack in flush_acks {
+                    let _ = ack.send(());
+                }
+            }
+        }
+    }
+}
+
+/// Enqueue a coalesced atomic config write on the single process-wide background config thread.
+/// Closing individual windows never blocks the GPUI UI thread waiting for disk I/O.
+pub fn enqueue_config_save(path: PathBuf, config: AppConfig) {
+    let _ = global_config_writer().send(GlobalConfigCmd::Save {
+        path,
+        config: Box::new(config),
+    });
+}
+
+/// Wait up to `timeout` on process exit for all coalesced background config writes to finish.
+pub fn flush_pending_config_saves(timeout: std::time::Duration) {
+    let (ack_tx, ack_rx) = crossbeam_channel::bounded(1);
+    if global_config_writer()
+        .send(GlobalConfigCmd::Flush(ack_tx))
+        .is_ok()
+    {
+        let _ = ack_rx.recv_timeout(timeout);
+    }
 }
 
 fn try_read_json(path: &Path) -> Option<AppConfig> {
@@ -313,9 +394,9 @@ fn try_read_json(path: &Path) -> Option<AppConfig> {
     serde_json::from_slice(&bytes).ok()
 }
 
-fn temp_path(path: &Path) -> PathBuf {
+fn unique_temp_path(path: &Path, seq: u64) -> PathBuf {
     let mut os = path.as_os_str().to_os_string();
-    os.push(".tmp");
+    os.push(format!(".{}.{seq}.tmp", std::process::id()));
     PathBuf::from(os)
 }
 

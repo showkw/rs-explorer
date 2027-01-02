@@ -167,6 +167,8 @@
   "search_syntax_hint": "Синтаксис: ext:rs;md  !исключить  a|b  size:>10mb  dm:today  path:  regex:",
   "search_first_indexing": "Создание быстрого индекса при первом поиске (результаты сразу, затем <1 мс)...",
   "search_index_ready": "Быстрый индекс готов — дальнейший поиск займёт <1 мс",
+  "search_stop": "Стоп",
+  "search_syntax_help": "Синтаксис",
   "cmd_options": "Параметры",
   "cmd_settings": "Настройки",
   "cmd_about": "О программе",
@@ -334,5 +336,16 @@
   "upd_available": "Доступно обновление",
   "upd_no_releases": "Официальных релизов пока нет",
   "upd_failed": "Не удалось проверить обновления",
-  "upd_open_release": "Скачать"
+  "upd_open_release": "Скачать",
+  "jump_list_pinned": "Закреплено",
+  "jump_list_frequent": "Часто используемые",
+  "msg_undone_delete": "Восстановлено из корзины",
+  "msg_redone_delete": "Снова перемещено в корзину",
+  "msg_recycle_invalid_path": "Недопустимый путь восстановления из корзины",
+  "msg_recycle_missing": "Элемент отсутствует или корзина была очищена",
+  "msg_recycle_parent_missing": "Исходная родительская папка больше не существует",
+  "msg_recycle_conflict": "Объект в целевом пути уже существует; восстановление пропущено",
+  "msg_recycle_meta_cleanup_failed": "Элемент восстановлен, но не удалось удалить метаданные корзины",
+  "msg_recycle_redo_modified": "Целевой объект был изменён или заменён; повторное удаление пропущено",
+  "msg_recycle_restore_failed": "Не удалось восстановить из корзины"
 }

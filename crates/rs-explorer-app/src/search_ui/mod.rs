@@ -14,6 +14,16 @@ use crate::theme::{ExplorerTheme, fluent_icons};
 pub use self::widgets::apply_token_toggle;
 use self::widgets::{format_count, opt_chip, render_history_row, scope_pill, token_chip};
 
+/// Format search latency cleanly (`< 1000 ms` as `ms`, `>= 1000 ms` as `1.2 s`).
+#[must_use]
+pub(crate) fn format_elapsed_ms(ms: u64) -> String {
+    if ms < 1_000 {
+        format!("{ms} ms")
+    } else {
+        format!("{:.1} s", ms as f64 / 1_000.0)
+    }
+}
+
 /// Sleek, zero-VRAM, pure-flat Everything + Flow Launcher Query Studio Panel rendered directly
 /// beneath the Command Bar when toggled (`Ctrl+Shift+F` / `Ctrl+K`) or during active deep search.
 pub fn render_search_panel(
@@ -28,12 +38,32 @@ pub fn render_search_panel(
     let current_q = app.search_input.read(cx).text();
     let q_low = current_q.to_lowercase();
     let tab = app.workspace.active_tab();
+    let visible_hits = tab.visible_len();
+    let is_active_search =
+        matches!(&tab.content_mode, TabContentMode::DeepSearch { .. }) && tab.is_loading;
+    let can_stop = is_active_search || app.indexing_in_progress;
 
     let engine_badge = if app.indexing_in_progress {
-        s.search_first_indexing.to_string()
+        if visible_hits > 0 {
+            format!(
+                "{} ({})",
+                s.search_first_indexing,
+                format_count(visible_hits)
+            )
+        } else {
+            s.search_first_indexing.to_string()
+        }
     } else if let TabContentMode::DeepSearch { engine, .. } = &tab.content_mode {
         if tab.is_loading {
-            s.status_searching_deep.to_string()
+            if visible_hits > 0 {
+                format!(
+                    "{} ({})",
+                    s.status_searching_deep,
+                    format_count(visible_hits)
+                )
+            } else {
+                s.status_searching_deep.to_string()
+            }
         } else {
             let name = match engine {
                 SearchEngineKind::NtfsMft => s.status_engine_mft,
@@ -42,7 +72,7 @@ pub fn render_search_panel(
                 SearchEngineKind::ParallelStream => s.status_engine_stream,
             };
             match tab.last_elapsed_ms {
-                Some(ms) => format!("{name} · {ms} ms"),
+                Some(ms) => format!("{name} · {}", format_elapsed_ms(ms)),
                 None => name.to_string(),
             }
         }
@@ -188,6 +218,29 @@ pub fn render_search_panel(
                                 .text_color(theme.accent)
                                 .child(engine_badge),
                         )
+                        .when(can_stop, |el| {
+                            el.child(
+                                div()
+                                    .id("search-stop-btn")
+                                    .h(px(22.0))
+                                    .px_2()
+                                    .rounded(px(4.0))
+                                    .bg(theme.input_bg)
+                                    .border_1()
+                                    .border_color(theme.danger)
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .cursor_pointer()
+                                    .text_size(px(11.0))
+                                    .text_color(theme.danger)
+                                    .hover(|st| st.bg(theme.row_hover_bg))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.stop_deep_search(cx);
+                                    }))
+                                    .child(s.search_stop),
+                            )
+                        })
                         .child(
                             div()
                                 .id("search-rebuild-idx")
@@ -379,15 +432,32 @@ pub fn render_search_panel(
                             cx,
                         )),
                 )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(px(10.5))
-                        .text_color(theme.text_muted)
-                        .whitespace_nowrap()
-                        .child(s.search_syntax_hint),
-                ),
+                .child(opt_chip(
+                    "search-syntax-help-btn",
+                    s.search_syntax_help,
+                    app.search_syntax_help_open,
+                    theme,
+                    cx.listener(|this, _, _, cx| {
+                        this.search_syntax_help_open = !this.search_syntax_help_open;
+                        cx.notify();
+                    }),
+                )),
         )
+        .when(app.search_syntax_help_open, |el| {
+            el.child(
+                div()
+                    .w_full()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(4.0))
+                    .bg(theme.input_bg)
+                    .border_1()
+                    .border_color(theme.border_subtle)
+                    .text_size(px(11.0))
+                    .text_color(theme.text_secondary)
+                    .child(s.search_syntax_hint),
+            )
+        })
         .when(!app.config.search_history.is_empty(), |el| {
             el.child(render_history_row(
                 app.config.search_history.clone(),

@@ -1,4 +1,10 @@
 pub(crate) mod archive_dotnet;
+pub(crate) mod jump_list;
+pub(crate) mod recycle;
+mod recycle_sink;
+#[cfg(test)]
+mod recycle_tests;
+mod request;
 pub(crate) mod terminal;
 mod undo;
 
@@ -12,174 +18,28 @@ use std::thread;
 use crate::worker_guard::ComStaGuard;
 pub use crate::worker_guard::wait_for_in_flight_mutations;
 use crate::worker_guard::{MutationGuard, is_mutating_request};
+pub use jump_list::{JumpListEntry, escape_win32_jump_arg, set_app_user_model_id};
+pub use recycle::{
+    RecycleDeleteOutcome, RecycledItem, RestoredRecycleItem, delete_paths_capturing_recycled,
+    restore_recycled_items, sibling_recycle_metadata_path,
+};
+pub use request::ShellRequest;
 pub use undo::{RenameOrigin, ShellEvent, UndoRecycleItem};
 use undo::{created_item_event, err_only, info_evt};
 
 use crate::context_menu::show_native_context_menu;
 use crate::native_menu::{NativeMenuSession, prepare_native_menu_session};
 use crate::ops::{
-    ClipboardMode, FileOpOutcome, create_folder, delete_paths, open_in_terminal, open_path,
+    ClipboardMode, FileOpOutcome, create_folder, open_in_terminal, open_path,
     paste_clipboard_files, read_clipboard_files, rename_path, show_properties,
     write_clipboard_files,
 };
 use crate::shell_ext::{
-    CreateShellNewArgs, compress_to_zip, create_bmp_file, create_empty_zip, create_shell_new_file,
-    create_shortcut, create_shortcut_in_dir, create_text_file, extract_archive,
-    is_navigable_shortcut_target, open_folder_options, open_network_drive_dialog,
-    open_new_shortcut_wizard, open_with_dialog, pin_quick_access, resolve_shortcut_target,
-    run_as_admin,
+    compress_to_zip, create_bmp_file, create_empty_zip, create_shell_new_file, create_shortcut,
+    create_shortcut_in_dir, create_text_file, extract_archive, is_navigable_shortcut_target,
+    open_folder_options, open_network_drive_dialog, open_new_shortcut_wizard, open_with_dialog,
+    pin_quick_access, resolve_shortcut_target, run_as_admin,
 };
-
-/// Requests executed on the dedicated Windows COM STA worker thread.
-#[derive(Debug)]
-pub enum ShellRequest {
-    Open {
-        hwnd: isize,
-        path: PathBuf,
-        tab_id: u64,
-        expected_dir: Option<PathBuf>,
-    },
-    OpenZipMember {
-        hwnd: isize,
-        zip_path: PathBuf,
-        member: String,
-    },
-    OpenTarget {
-        hwnd: isize,
-        target: String,
-        work_dir: Option<PathBuf>,
-    },
-    OpenApplet {
-        hwnd: isize,
-        applet: String,
-    },
-    OpenWith {
-        hwnd: isize,
-        path: PathBuf,
-    },
-    RunAsAdmin {
-        hwnd: isize,
-        path: PathBuf,
-    },
-    ShowProperties {
-        hwnd: isize,
-        path: PathBuf,
-    },
-    OpenTerminal {
-        dir: PathBuf,
-    },
-    OpenNewWindow {
-        exe: PathBuf,
-        dir: Option<PathBuf>,
-        virtual_loc: Option<String>,
-        detach_tab_id: Option<u64>,
-    },
-    UndoRecycle {
-        op_id: u64,
-        hwnd: isize,
-        items: Vec<UndoRecycleItem>,
-        refresh_dir: PathBuf,
-    },
-    RedoCreate {
-        op_id: u64,
-        path: PathBuf,
-        is_dir: bool,
-        refresh_dir: PathBuf,
-    },
-    CreateFolder {
-        dir: PathBuf,
-        base_name: String,
-    },
-    CreateTextFile {
-        dir: PathBuf,
-        base_stem: String,
-    },
-    CreateBmpFile {
-        dir: PathBuf,
-        base_stem: String,
-    },
-    CreateEmptyZip {
-        dir: PathBuf,
-        base_stem: String,
-    },
-    CreateShellNew(CreateShellNewArgs),
-    OpenNewShortcutWizard {
-        dir: PathBuf,
-    },
-    OpenFolderOptions,
-    MapNetworkDrive {
-        connect: bool,
-    },
-    CreateShortcut {
-        target: PathBuf,
-    },
-    CreateShortcutInDir {
-        target: PathBuf,
-        dest_dir: PathBuf,
-    },
-    InvokeModernVerb {
-        clsid: String,
-        paths: Vec<PathBuf>,
-        refresh_dir: PathBuf,
-    },
-    PinQuickAccess {
-        path: PathBuf,
-        pin: bool,
-    },
-    CompressToZip {
-        paths: Vec<PathBuf>,
-        refresh_dir: PathBuf,
-    },
-    ExtractArchive {
-        archive: PathBuf,
-        refresh_dir: PathBuf,
-    },
-    Rename {
-        src: PathBuf,
-        new_name: String,
-        origin: RenameOrigin,
-    },
-    Delete {
-        hwnd: isize,
-        paths: Vec<PathBuf>,
-        permanent: bool,
-        refresh_dir: PathBuf,
-    },
-    ClipboardWrite {
-        hwnd: isize,
-        paths: Vec<PathBuf>,
-        mode: ClipboardMode,
-    },
-    Paste {
-        hwnd: isize,
-        target_dir: PathBuf,
-    },
-    ReadClipboardForPaste {
-        hwnd: isize,
-        target_dir: PathBuf,
-    },
-    ContextMenu {
-        hwnd: isize,
-        paths: Vec<PathBuf>,
-        screen_x: i32,
-        screen_y: i32,
-        refresh_dir: PathBuf,
-    },
-    PrepareContextMenu {
-        session_id: u64,
-        paths: Vec<PathBuf>,
-        is_background: bool,
-        refresh_dir: PathBuf,
-    },
-    InvokeContextMenu {
-        session_id: u64,
-        cmd_id: u32,
-    },
-    DismissContextMenu {
-        session_id: u64,
-    },
-    Shutdown,
-}
 
 struct QueuedRequest {
     req: ShellRequest,
@@ -334,12 +194,57 @@ fn handle_request(
                 message: e.to_string(),
             }),
         },
+        ShellRequest::SyncJumpList {
+            pinned_title,
+            pinned,
+            frequent_title,
+            frequent,
+        } => {
+            if let Err(err) = jump_list::sync_taskbar_jump_list(
+                &pinned_title,
+                &pinned,
+                &frequent_title,
+                &frequent,
+            ) {
+                log::debug!("Jump List sync skipped: {err}");
+            }
+            None
+        }
         ShellRequest::UndoRecycle {
             op_id,
             hwnd,
             items,
             refresh_dir,
         } => Some(undo::execute_undo_recycle(op_id, hwnd, &items, refresh_dir)),
+        ShellRequest::RestoreRecycled {
+            op_id,
+            items,
+            refresh_dir,
+        } => {
+            let (restored, remaining, error) = recycle::restore_recycled_items(&items);
+            Some(ShellEvent::RecycledRestored {
+                op_id,
+                restored,
+                remaining,
+                error,
+                refresh_dir,
+            })
+        }
+        ShellRequest::RedoRecycle {
+            op_id,
+            hwnd,
+            items,
+            refresh_dir,
+        } => {
+            let (recycled, remaining, error) = recycle::redo_recycle_items(hwnd, &items);
+            Some(ShellEvent::DeleteRedone {
+                op_id,
+                recycled,
+                remaining,
+                error,
+                refresh_dir,
+            })
+        }
         ShellRequest::RedoCreate {
             op_id,
             path,
@@ -481,13 +386,19 @@ fn handle_request(
             paths,
             permanent,
             refresh_dir,
-        } => match delete_paths(hwnd, &paths, permanent) {
-            Ok(FileOpOutcome::Completed(count)) => {
-                info_evt(s.deleted_items(count, permanent), Some(refresh_dir))
-            }
-            Ok(FileOpOutcome::Aborted) => {
-                info_evt(s.msg_delete_cancelled.to_string(), Some(refresh_dir))
-            }
+        } => match recycle::delete_paths_capturing_recycled(hwnd, &paths, permanent, true) {
+            Ok(res) => match res.outcome {
+                FileOpOutcome::Completed(count) => Some(ShellEvent::Deleted {
+                    message: s.deleted_items(count, permanent),
+                    recycled: res.recycled,
+                    refresh_dir,
+                }),
+                FileOpOutcome::Aborted => Some(ShellEvent::Deleted {
+                    message: s.msg_delete_cancelled.to_string(),
+                    recycled: res.recycled,
+                    refresh_dir,
+                }),
+            },
             Err(e) => Some(ShellEvent::Error {
                 message: e.to_string(),
             }),

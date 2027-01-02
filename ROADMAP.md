@@ -27,7 +27,8 @@
 - [x] 窗口位置、尺寸与最大化状态持久化（含多显示器安全可见性校验，最大化时不覆盖窗口还原几何）
 - [x] 标签页垂直拖出分离为独立窗口与标签右键「移至新窗口」
 - [ ] 跨窗口拖拽合并标签页
-- [x] 单实例 Named Pipe 进程唤起（SID+Session 隔离与 `FILE_FLAG_FIRST_PIPE_INSTANCE` 原子选主）与零 UAC 可选、可逆、无侵入的 HKCU 默认文件夹接管（设置页一键切换与崩溃可恢复还原）
+- [x] 单进程多窗口主宿主（1:1 对齐原生 `explorer.exe`：SID+Session 隔离 Named Pipe 原子选主，无参重开/任务栏中键/`Shift+点击`/`Ctrl+N`/右键新窗口/拖出标签页均 `< 15 ms` 秒开独立顶层窗口并共享内存搜索索引，窗口位置阶梯错开 `+28px`，同时保留 `--separate-process` 独立进程选项）与零 UAC 可选、可逆、无侵入的 HKCU 默认文件夹接管（设置页一键切换与崩溃可恢复还原）
+- [x] 原生 Windows 11 任务栏右键跳转列表（Jump List）：通过独立 `AppUserModelID` 与 COM `ICustomDestinationList` 在后台 STA 线程自动同步「已固定」与「常用」文件夹（带系统真实图标、防命令行参数注入转义，绝不污染原生 `explorer.exe`）
 
 ## 二、导航栏、面包屑地址栏与路径解析 (Navigation & Address Bar)
 - [x] 后退 / 前进 / 向上（支持 `子目录 -> 父目录 -> 此电脑 -> 主文件夹`）/ 刷新（`F5`）与鼠标侧键 4/5 导航
@@ -61,7 +62,7 @@
 ## 五、选择、键盘交互与拖放 (Selection, Keyboard & Drag-and-Drop)
 - [x] 单击选择、点击空白取消选择、Ctrl 反选、`Shift` 范围连选、全选（`Ctrl+A`）、反选、方向键导航与排序翻转保持焦点
 - [x] 中文拼音首字母与英文前缀连续循环快速定位（`Explorer && !TextField` 上下文隔离，绝不拦截输入框按键）
-- [x] 原生 Windows 11 100% 快捷键全覆盖（`Ctrl+Shift+1..8`/`Ctrl+Alt+1..8` 全 8 视图、二维方向键与 `Ctrl+方向键`/`Ctrl+Space` 离散多选、`Home`/`End`/`PageUp`/`PageDown`、`Ctrl+1..9`、`Ctrl+PageUp/Down`、`Ctrl+N`/`Ctrl+F4`/`Ctrl+D`、`Ctrl+Shift+C`/`E`/`Enter`、`Shift+F10`/菜单键、`F3`/`F4`/`F6`/`Shift+F6`/`F11`、`Alt+双击`、`Ctrl+=`/`Ctrl+Numpad+` 自动适配列宽，含 7 语分类快捷键页）
+- [x] 原生 Windows 11 100% 快捷键全覆盖（`Ctrl+Shift+1..8`/`Ctrl+Alt+1..8` 全 8 视图、二维方向键与 `Ctrl+方向键`/`Ctrl+Space` 离散多选、`Home`/`End`/`PageUp`/`PageDown`、`Ctrl+1..9`、`Ctrl+PageUp/Down`、`Ctrl+N`/`Ctrl+F4`/`Ctrl+D`、`Ctrl+Shift+C`/`E`/`Enter`、`Shift+F10`/菜单键、`F3`/`F4`/`F6`/`Shift+F6`/`F11`、`Alt+双击`、`Ctrl+=`/`Ctrl+Numpad+` 自动适配列宽，含 7 语分类快捷键页与全量 77 动作 / 102 组快捷键逐项自动化验证套件）
 - [x] 鼠标空白处拉框多选（Rubber-band Selection，基于 GPUI 真实视口几何精确支持详细信息/分组/纵向列表/图标网格全部视图、`Ctrl` 增量反选与滚屏防越界）
 - [x] 原生 Windows COM OLE 拖放接收（窗口级 `IDropTarget` 接收跨进程 `CF_HDROP` UTF-16 中文路径、非阻塞 `QueryGetData` 悬停、同卷 Optimized Move / 跨卷复制 / `Ctrl`/`Shift`/`Alt` 修饰符反馈、虚拟目录禁放保护与 Fluent 悬浮提示条；底层 `IDataObject`/`IDropSource`/`DoDragDrop` 已在 `rs-explorer-shell` 实现并验证）
 - [ ] 文件列表向外部窗口拖出手势（安全延迟触发 `DoDragDrop`）、悬停标签/目录自动展开与 7-Zip 虚拟文件拖出
@@ -72,7 +73,7 @@
 - [x] 原地 `F2` 重命名（智能仅选不含扩展名的主文件名、完整 IME/UTF-8 边界安全、鼠标拖选与点空白处失焦自动保存、删空/仅剩扩展名自动还原默认名、Windows 非法字符与保留设备名校验、`Tab`/`Shift+Tab` 连续重命名下一项）
 - [x] 系统剪贴板 `CF_HDROP` 互通（复制/剪切/粘贴）与「复制文件地址」
 - [x] 真实 Windows 回收站删除（`Delete`）与永久删除（`Shift+Delete`）
-- [x] 本地全类型操作撤销/重做栈（`Ctrl+Z` / `Ctrl+Y`：重命名、新建安全回收入回收站、复制副本撤销、移动还原，基于 `FileIdentity` 预校验与单在途锁严防误删误覆）
+- [x] 本地全类型操作撤销/重做栈（`Ctrl+Z` / `Ctrl+Y`：重命名、新建安全回收入回收站、复制副本撤销、移动还原，以及**真实 Windows 回收站删除还原**——经 COM `IFileOperationProgressSink` 精确捕获 `$R` 路径、原子非覆盖 `MoveFileExW(0)` 原路还原并清理 `$I` 元数据，基于 `FileIdentity` 预校验与单在途锁严防误删误覆）
 - [x] 「新建」菜单动态读取系统 `ShellNew` 注册表扩展类型（后台只读解析 `PostSetup\ShellNew` 与 `HKCR\.ext\ShellNew` 的 `TemplateFile`/`Data`/`NullFile`，拒绝 `Command` 注入，带系统真实扩展名图标且创建后自动触发原地重命名）
 - [x] 剪切项目半透明视觉标识（0.46 不透明度）
 - [x] 内置高速多线程异步文件传输引擎（独立后台线程零阻塞、同卷原子秒级移动、原生 Win32 `CopyFileExW` 临时文件原子落盘完整保留 NTFS ADS 与属性/时间戳、显式迭代栈免疫深层目录溢出、实时 MB/s 速度曲线、协同暂停/继续、即时取消零残留、交互式冲突解决：替换/跳过/保留两者 + 应用于所有剩余冲突、防循环子目录拷贝）
@@ -90,7 +91,7 @@
 
 ## 八、极速搜索与筛选 (Everything + Flow Launcher 超越级搜索)
 - [x] 普通目录、主文件夹与「此电脑」全覆盖实时筛选（支持中文拼音首字母与快捷清除/深度搜索按钮）
-- [x] 四层自动级联搜索引擎（零 UAC、零外部依赖）：NTFS `$MFT` + USN 增量（覆盖子目录） / 可选 Everything IPC / 内置纯 Rust 单区扁平内存池 + 3-Gram 倒排索引（热搜 `< 1 ms`，原子落盘快照 ~10 MB，LRU ≤2 盘） / 2–4 线程低优先级零分配优先扫描（冷搜首条 `4 ms` 直推并同步建索引与友好实时提示）
+- [x] 四层自动级联搜索引擎（零 UAC、零外部依赖）：NTFS `$MFT` + USN 增量（覆盖子目录） / 可选 Everything IPC / 内置纯 Rust 单区扁平内存池 + 3-Gram 倒排索引（热搜 `< 1 ms`，原子落盘快照 ~10 MB，全进程多窗口共享最多 8 盘 / 60 万项内存 LRU 上限，全部磁盘逐盘混合命中并落盘每个冷盘快照） / 2–4 线程低优先级零分配优先扫描（整盘冷扫跳过缓存垃圾子树、首条 `4 ms` 直推、实时命中数 + 可读耗时 + 可点击「停止」按钮 + 按需折叠 `? 语法` 帮助栏）
 - [x] Everything + Flow Launcher 高阶查询面板（`Ctrl+Shift+F` / `Ctrl+K`）：范围切换（当前目录/当前磁盘/全部磁盘）、一键类型/大小/时间筛选标签、完整语法（`ext:rs;md`、`!排除`、`a|b`、`"精确短语"`、`*`/`?`、`size:1mb..50mb`、`dm:today|thisweek|thismonth|thisyear`、`file:`/`folder:`、`path:`、`case:`、`regex:`）、Flow 模糊首字母相关性打分、结果行内联父目录路径与 `Ctrl+Enter` 直达所在目录
 - [x] 深度搜索历史快捷记录条（持久化最近 12 条去重查询，一键回填重搜与清除）
 - [ ] NTFS USN Journal 常驻可选提权助手服务

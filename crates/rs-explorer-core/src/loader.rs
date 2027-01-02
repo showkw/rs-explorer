@@ -4,10 +4,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::Instant;
 
-use crate::config::{AppConfig, save_config_to};
+use crate::config::{AppConfig, enqueue_config_save};
 use crate::entry::{DriveInfo, FileEntry, QuickAccessItem, RecentFileItem};
 use crate::fs_win::{list_drives, stream_directory_entries};
 use crate::skin::{ThemeSkin, ensure_theme_template, load_all_skins};
@@ -101,30 +101,20 @@ enum SidebarCommand {
     Shutdown,
 }
 
-enum ConfigCommand {
-    Save {
-        path: PathBuf,
-        config: Box<AppConfig>,
-    },
-    Shutdown,
-}
-
 /// Non-blocking directory, sidebar, skin, and config coordinator with **per-tab** generation
 /// cancellation and dedicated worker isolation:
 /// - `dir_worker`: streaming directory enumeration & skin reloads
 /// - `sidebar_worker`: drives, Windows Quick Access & Recent Shell queries (isolated so slow drives
 ///   or Shell namespaces can never stall directory navigation or config persistence)
-/// - `config_worker`: coalesced atomic `.tmp` -> `.bak` -> `MoveFileExW` saves
+/// - process-wide `config-io`: single coalesced atomic `.tmp` -> `.bak` -> `MoveFileExW` thread
 pub struct DirectoryLoader {
     cmd_tx: Sender<LoaderCommand>,
     sidebar_tx: Sender<SidebarCommand>,
-    config_tx: Sender<ConfigCommand>,
     event_rx: Receiver<LoadEvent>,
     tab_generations: Arc<Mutex<HashMap<u64, u64>>>,
     shutdown: Arc<AtomicBool>,
     #[cfg(windows)]
     device_watch_hwnd: Arc<AtomicIsize>,
-    config_worker: Option<JoinHandle<()>>,
 }
 
 impl DirectoryLoader {
@@ -132,7 +122,6 @@ impl DirectoryLoader {
     pub fn spawn() -> Self {
         let (cmd_tx, cmd_rx) = unbounded::<LoaderCommand>();
         let (sidebar_tx, sidebar_rx) = unbounded::<SidebarCommand>();
-        let (config_tx, config_rx) = unbounded::<ConfigCommand>();
         let (event_tx, event_rx) = unbounded::<LoadEvent>();
         let tab_generations = Arc::new(Mutex::new(HashMap::new()));
         let shutdown = Arc::new(AtomicBool::new(false));
@@ -172,21 +161,14 @@ impl DirectoryLoader {
             );
         }
 
-        let config_worker = thread::Builder::new()
-            .name("rs-explorer-config-io".to_string())
-            .spawn(move || run_config_loop(config_rx))
-            .ok();
-
         Self {
             cmd_tx,
             sidebar_tx,
-            config_tx,
             event_rx,
             tab_generations,
             shutdown,
             #[cfg(windows)]
             device_watch_hwnd,
-            config_worker,
         }
     }
 
@@ -237,12 +219,9 @@ impl DirectoryLoader {
         let _ = self.cmd_tx.send(LoaderCommand::ReloadSkins(themes_dir));
     }
 
-    /// Enqueue an atomic config write on the dedicated config I/O thread (coalesced).
+    /// Enqueue an atomic config write on the process-wide coalesced config I/O thread.
     pub fn request_save_config(&self, path: PathBuf, config: AppConfig) {
-        let _ = self.config_tx.send(ConfigCommand::Save {
-            path,
-            config: Box::new(config),
-        });
+        enqueue_config_save(path, config);
     }
 
     #[must_use]
@@ -274,11 +253,6 @@ impl Drop for DirectoryLoader {
         self.tab_generations.lock().clear();
         let _ = self.cmd_tx.send(LoaderCommand::Shutdown);
         let _ = self.sidebar_tx.send(SidebarCommand::Shutdown);
-        let _ = self.config_tx.send(ConfigCommand::Shutdown);
-        // Ensure pending atomic config flushes finish before process exit.
-        if let Some(handle) = self.config_worker.take() {
-            let _ = handle.join();
-        }
     }
 }
 
@@ -422,33 +396,6 @@ fn run_sidebar_loop(
                 }
                 let idx_dir = crate::search::preferred_index_dir();
                 if event_tx.send(LoadEvent::IndexDirResolved(idx_dir)).is_err() {
-                    break;
-                }
-            }
-        }
-    }
-}
-
-fn run_config_loop(rx: Receiver<ConfigCommand>) {
-    while let Ok(cmd) = rx.recv() {
-        match cmd {
-            ConfigCommand::Shutdown => break,
-            ConfigCommand::Save { path, config } => {
-                let mut latest = (path, config);
-                let mut stop_after = false;
-                while let Ok(next) = rx.try_recv() {
-                    match next {
-                        ConfigCommand::Save { path, config } => latest = (path, config),
-                        ConfigCommand::Shutdown => {
-                            stop_after = true;
-                            break;
-                        }
-                    }
-                }
-                if let Err(err) = save_config_to(&latest.0, &latest.1) {
-                    log::warn!("后台保存配置失败: {err}");
-                }
-                if stop_after {
                     break;
                 }
             }

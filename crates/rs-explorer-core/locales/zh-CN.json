@@ -167,6 +167,8 @@
   "search_syntax_hint": "语法: ext:rs;md  !排除  a|b  size:>10mb  dm:today  path:  regex:",
   "search_first_indexing": "首次搜索正在建立极速索引（结果实时显示，完成后将达 <1ms 秒搜）...",
   "search_index_ready": "极速索引已建立，后续搜索将达毫秒级响应",
+  "search_stop": "停止",
+  "search_syntax_help": "语法",
   "cmd_options": "选项",
   "cmd_settings": "设置",
   "cmd_about": "关于",
@@ -334,5 +336,16 @@
   "upd_available": "发现新版本",
   "upd_no_releases": "尚未发布正式版本",
   "upd_failed": "检查更新失败",
-  "upd_open_release": "前往下载"
+  "upd_open_release": "前往下载",
+  "jump_list_pinned": "已固定",
+  "jump_list_frequent": "常用",
+  "msg_undone_delete": "已从回收站还原",
+  "msg_redone_delete": "已重新移入回收站",
+  "msg_recycle_invalid_path": "无效的回收站还原路径",
+  "msg_recycle_missing": "回收站中的项目已不存在或已被清空",
+  "msg_recycle_parent_missing": "原所在目录已不存在，无法还原",
+  "msg_recycle_conflict": "目标位置已存在同名项目，已跳过还原",
+  "msg_recycle_meta_cleanup_failed": "已还原项目，但清理回收站元数据失败",
+  "msg_recycle_redo_modified": "目标项目已被修改或替换，已跳过重做删除",
+  "msg_recycle_restore_failed": "无法从回收站还原"
 }

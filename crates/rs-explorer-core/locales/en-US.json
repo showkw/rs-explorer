@@ -167,6 +167,8 @@
   "search_syntax_hint": "Syntax: ext:rs;md  !exclude  a|b  size:>10mb  dm:today  path:  regex:",
   "search_first_indexing": "Building instant index on first search (live results streaming, <1ms once ready)...",
   "search_index_ready": "Instant index ready — subsequent searches run in <1 ms",
+  "search_stop": "Stop",
+  "search_syntax_help": "Syntax",
   "cmd_options": "Options",
   "cmd_settings": "Settings",
   "cmd_about": "About",
@@ -334,5 +336,16 @@
   "upd_available": "Update available",
   "upd_no_releases": "No official releases yet",
   "upd_failed": "Update check failed",
-  "upd_open_release": "Download"
+  "upd_open_release": "Download",
+  "jump_list_pinned": "Pinned",
+  "jump_list_frequent": "Frequent",
+  "msg_undone_delete": "Restored from Recycle Bin",
+  "msg_redone_delete": "Moved back to Recycle Bin",
+  "msg_recycle_invalid_path": "Invalid Recycle Bin restore path",
+  "msg_recycle_missing": "Recycled item is missing or the Recycle Bin was emptied",
+  "msg_recycle_parent_missing": "Original parent folder no longer exists",
+  "msg_recycle_conflict": "Destination already exists; skipped restoring",
+  "msg_recycle_meta_cleanup_failed": "Item restored, but Recycle Bin metadata cleanup failed",
+  "msg_recycle_redo_modified": "Target item was modified or replaced; skipped redoing delete",
+  "msg_recycle_restore_failed": "Failed to restore from Recycle Bin"
 }

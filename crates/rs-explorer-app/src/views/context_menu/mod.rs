@@ -171,7 +171,7 @@ pub fn render_context_menu(
                         theme,
                         cx.listener(move |this, _, _, cx| {
                             this.dismiss_context_menu(cx);
-                            this.open_path_in_new_window(p_win.clone());
+                            this.open_path_in_new_window(p_win.clone(), cx);
                         }),
                     )
                     .into_any_element(),

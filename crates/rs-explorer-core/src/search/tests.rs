@@ -179,3 +179,71 @@ fn mft_query_filtered_honors_hidden_and_super_hidden_attributes() {
     assert_eq!(idx.query_filtered(&q, 10, true, false).len(), 3);
     assert_eq!(idx.query_filtered(&q, 10, true, true).len(), 4);
 }
+
+#[test]
+fn skip_low_priority_subtrees_matches_folder_but_skips_deep_junk_on_volume_walk() {
+    use crossbeam_channel::unbounded;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let nm = tmp.path().join("node_modules");
+    std::fs::create_dir_all(&nm).expect("mkdir node_modules");
+    std::fs::write(nm.join("deep_junk_pkg.js"), b"x").expect("write junk");
+    std::fs::write(tmp.path().join("app_main.js"), b"y").expect("write app");
+
+    let q_js = SearchQuery::parse("ext:js");
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = unbounded();
+    let (hits_skip, _) = crate::search::walker::run_parallel_priority_search(
+        1,
+        1,
+        &[tmp.path().to_path_buf()],
+        &q_js,
+        100,
+        true,
+        true,
+        &cancel,
+        &tx,
+        None,
+        true,
+    );
+    drop(tx);
+    let names_skip: Vec<String> = rx
+        .iter()
+        .flat_map(|e| match e {
+            SearchEvent::Batch { entries, .. } => entries,
+            _ => Vec::new(),
+        })
+        .map(|e| e.name)
+        .collect();
+    assert_eq!(hits_skip, 1);
+    assert_eq!(names_skip, vec!["app_main.js".to_string()]);
+
+    // Searching explicitly inside `node_modules` (`skip_low_priority_subtrees = false`) MUST find it.
+    let (tx2, rx2) = unbounded();
+    let (hits_full, _) = crate::search::walker::run_parallel_priority_search(
+        1,
+        2,
+        &[nm],
+        &q_js,
+        100,
+        true,
+        true,
+        &cancel,
+        &tx2,
+        None,
+        false,
+    );
+    drop(tx2);
+    let names_full: Vec<String> = rx2
+        .iter()
+        .flat_map(|e| match e {
+            SearchEvent::Batch { entries, .. } => entries,
+            _ => Vec::new(),
+        })
+        .map(|e| e.name)
+        .collect();
+    assert_eq!(hits_full, 1);
+    assert_eq!(names_full, vec!["deep_junk_pkg.js".to_string()]);
+}

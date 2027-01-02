@@ -167,6 +167,8 @@
   "search_syntax_hint": "語法: ext:rs;md  !排除  a|b  size:>10mb  dm:today  path:  regex:",
   "search_first_indexing": "首次搜尋正在建立極速索引（結果即時顯示，完成後可達 <1ms 秒搜）...",
   "search_index_ready": "極速索引已建立，後續搜尋將達毫秒級回應",
+  "search_stop": "停止",
+  "search_syntax_help": "語法",
   "cmd_options": "選項",
   "cmd_settings": "設定",
   "cmd_about": "關於",
@@ -334,5 +336,16 @@
   "upd_available": "發現新版本",
   "upd_no_releases": "尚未發布正式版本",
   "upd_failed": "檢查更新失敗",
-  "upd_open_release": "前往下載"
+  "upd_open_release": "前往下載",
+  "jump_list_pinned": "已釘選",
+  "jump_list_frequent": "常用",
+  "msg_undone_delete": "已從資源回收筒還原",
+  "msg_redone_delete": "已重新移至資源回收筒",
+  "msg_recycle_invalid_path": "無效的資源回收筒還原路徑",
+  "msg_recycle_missing": "資源回收筒中的項目已不存在或已被清空",
+  "msg_recycle_parent_missing": "原所在資料夾已不存在，無法還原",
+  "msg_recycle_conflict": "目標位置已存在同名項目，已略過還原",
+  "msg_recycle_meta_cleanup_failed": "已還原項目，但清理資源回收筒中繼資料失敗",
+  "msg_recycle_redo_modified": "目標項目已被修改或替換，已略過重做刪除",
+  "msg_recycle_restore_failed": "無法從資源回收筒還原"
 }

@@ -167,6 +167,8 @@
   "search_syntax_hint": "構文: ext:rs;md  !除外  a|b  size:>10mb  dm:today  path:  regex:",
   "search_first_indexing": "初回検索のため高速インデックスを作成中（結果をリアルタイム表示、完了後は <1ms）...",
   "search_index_ready": "高速インデックス作成完了 — 次回から 1ms 未満で検索できます",
+  "search_stop": "停止",
+  "search_syntax_help": "構文",
   "cmd_options": "オプション",
   "cmd_settings": "設定",
   "cmd_about": "バージョン情報",
@@ -334,5 +336,16 @@
   "upd_available": "新しいバージョンがあります",
   "upd_no_releases": "公式リリースはまだありません",
   "upd_failed": "更新の確認に失敗しました",
-  "upd_open_release": "ダウンロード"
+  "upd_open_release": "ダウンロード",
+  "jump_list_pinned": "ピン留め済み",
+  "jump_list_frequent": "よく使う項目",
+  "msg_undone_delete": "ごみ箱から復元しました",
+  "msg_redone_delete": "ごみ箱へ再度移動しました",
+  "msg_recycle_invalid_path": "ごみ箱の復元パスが無効です",
+  "msg_recycle_missing": "ごみ箱の項目が存在しないか空になっています",
+  "msg_recycle_parent_missing": "元の親フォルダーが存在しないため復元できません",
+  "msg_recycle_conflict": "元の場所に同名の項目が既に存在するためスキップしました",
+  "msg_recycle_meta_cleanup_failed": "項目を復元しましたが、ごみ箱メタデータの削除に失敗しました",
+  "msg_recycle_redo_modified": "対象項目が変更または置換されたため削除のやり直しをスキップしました",
+  "msg_recycle_restore_failed": "ごみ箱から復元できませんでした"
 }

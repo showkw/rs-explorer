@@ -66,7 +66,7 @@ pub(super) fn build_this_pc_rows(
             cx.listener(|this, _, _, cx| {
                 this.dismiss_context_menu(cx);
                 let dir = this.workspace.active_tab().current_path.clone();
-                this.open_path_in_new_window(dir);
+                this.open_path_in_new_window(dir, cx);
             }),
         )
         .into_any_element(),
@@ -208,7 +208,7 @@ pub(super) fn build_drive_rows(
             theme,
             cx.listener(move |this, _, _, cx| {
                 this.dismiss_context_menu(cx);
-                this.open_path_in_new_window(p_win.clone());
+                this.open_path_in_new_window(p_win.clone(), cx);
             }),
         )
         .into_any_element(),

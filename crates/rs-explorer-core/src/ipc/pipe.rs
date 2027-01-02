@@ -11,7 +11,7 @@ use super::win_sec::{
     PrivateSecurityDescriptor, WinHandle, verify_pipe_client_peer, verify_pipe_server_peer,
 };
 use super::{
-    IPC_ACK_FRAME, IpcCommand, MAX_IPC_FRAME_BYTES, decode_ipc_message, encode_ipc_message,
+    IPC_ACK_FRAME, IpcCommand, MAX_IPC_FRAME_BYTES, decode_ipc_message, encode_ipc_command,
 };
 
 const CLIENT_IO_TIMEOUT_MS: u32 = 1500;
@@ -93,8 +93,23 @@ pub fn try_forward_to_running_instance(path: Option<&Path>) -> bool {
     try_forward_to_pipe(&pipe, path)
 }
 
-#[cfg(windows)]
+/// Forward an arbitrary [`IpcCommand`] (tab open or in-process new window) to the primary host.
+#[must_use]
+pub fn try_forward_command_to_running_instance(cmd: &IpcCommand) -> bool {
+    let pipe = default_pipe_name();
+    try_forward_command_to_pipe(&pipe, cmd)
+}
+
+#[must_use]
 pub fn try_forward_to_pipe(pipe_name: &str, path: Option<&Path>) -> bool {
+    try_forward_command_to_pipe(
+        pipe_name,
+        &IpcCommand::OpenPath(path.map(Path::to_path_buf)),
+    )
+}
+
+#[cfg(windows)]
+pub fn try_forward_command_to_pipe(pipe_name: &str, cmd: &IpcCommand) -> bool {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::Storage::FileSystem::{
         CreateFileW, FILE_FLAG_OVERLAPPED, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ,
@@ -106,7 +121,7 @@ pub fn try_forward_to_pipe(pipe_name: &str, path: Option<&Path>) -> bool {
     use windows::Win32::System::Threading::{CreateEventW, ResetEvent};
     use windows::core::PCWSTR;
 
-    let Some(payload) = encode_ipc_message(path) else {
+    let Some(payload) = encode_ipc_command(cmd) else {
         return false;
     };
     let (my_sid, my_session) = current_token_sid_and_session();
@@ -191,7 +206,7 @@ pub fn try_forward_to_pipe(pipe_name: &str, path: Option<&Path>) -> bool {
 }
 
 #[cfg(not(windows))]
-pub fn try_forward_to_pipe(_pipe_name: &str, _path: Option<&Path>) -> bool {
+pub fn try_forward_command_to_pipe(_pipe_name: &str, _cmd: &IpcCommand) -> bool {
     false
 }
 

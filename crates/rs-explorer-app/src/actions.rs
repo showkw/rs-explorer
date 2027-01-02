@@ -1,5 +1,10 @@
 pub mod integrations;
 mod nav_ops;
+#[cfg(test)]
+mod shortcut_table;
+#[cfg(test)]
+mod shortcut_tests;
+pub(crate) mod window_host;
 mod wiring;
 
 use gpui::{App, KeyBinding, actions};

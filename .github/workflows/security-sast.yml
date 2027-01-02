@@ -131,8 +131,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Kani Rust Verifier
-        uses: model-checking/kani-github-action@f838096619a707b0f6b2118cf435eaccfa33e51f # v1.1
+      - name: Install pinned Kani Rust Verifier (0.69.0)
+        run: |
+          cargo install --locked kani-verifier --version 0.69.0
+          cargo kani setup
 
       - name: Run Kani formal proofs on security parsers & IPC bounds
         run: cargo kani -p rs-explorer-core --tests

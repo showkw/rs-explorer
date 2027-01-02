@@ -2,7 +2,6 @@ use gpui::{Context, Point, Window, point, px};
 use rs_explorer_core::config::{RightPaneMode, ViewMode};
 use rs_explorer_core::entry::format_size;
 use rs_explorer_core::sort::GroupBy;
-use rs_explorer_shell::ShellRequest;
 use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
@@ -309,19 +308,48 @@ impl ExplorerApp {
         cx.notify();
     }
 
-    /// Spawn a fresh independent `rs-explorer` window for the current location (`Ctrl+N`)
-    /// strictly off the GPUI UI thread via `ShellWorker`.
-    pub fn open_current_in_new_window(&self) {
-        self.spawn_new_window_for_location(&self.workspace.active_tab().location, None);
+    /// Stop an active deep search on the current tab (invalidating its generation so queued
+    /// background events never overwrite displayed hits) and/or cancel manual index rebuilds.
+    pub fn stop_deep_search(&mut self, cx: &mut Context<Self>) {
+        let mut changed = false;
+        if self.indexing_in_progress {
+            self.search_engine.cancel_rebuild();
+            self.indexing_in_progress = false;
+            changed = true;
+        }
+        let tab = self.workspace.active_tab_mut();
+        if matches!(
+            tab.content_mode,
+            rs_explorer_view::TabContentMode::DeepSearch { .. }
+        ) {
+            let tab_id = tab.id;
+            self.search_engine.cancel_tab(tab_id);
+            tab.active_generation = rs_explorer_core::loader::next_request_id();
+            tab.is_loading = false;
+            changed = true;
+        }
+        if changed {
+            cx.notify();
+        }
     }
 
-    /// Detach the tab at `tab_idx` into a dedicated new window; closes the source tab ONLY after
-    /// the background Shell worker confirms the child window spawned cleanly.
+    /// Open a fresh independent top-level `rs-explorer` window inside this process (`Ctrl+N`)
+    /// sharing warm RAM search indexes (< 15 ms, native Windows 11 single-process multi-window).
+    pub fn open_current_in_new_window(&self, cx: &mut Context<Self>) {
+        crate::actions::window_host::open_explorer_window_for_location(
+            &self.workspace.active_tab().location,
+            None,
+            cx,
+        );
+    }
+
+    /// Detach the tab at `tab_idx` into a dedicated in-process window; closes the source tab
+    /// ONLY after GPUI confirms the new top-level window opened cleanly.
     pub fn detach_tab_to_new_window(
         &mut self,
         tab_idx: usize,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) {
         if self.workspace.tabs().len() <= 1 {
             return;
@@ -337,62 +365,21 @@ impl ExplorerApp {
         if loc.is_settings() {
             return;
         }
-        self.spawn_new_window_for_location(&loc, Some(tab_id));
-    }
-
-    pub(crate) fn spawn_new_window_for_location(
-        &self,
-        loc: &TabLocation,
-        detach_tab_id: Option<u64>,
-    ) {
-        let Ok(exe) = std::env::current_exe() else {
-            return;
-        };
-        match loc {
-            TabLocation::Directory(dir) => {
-                self.shell_worker.send(ShellRequest::OpenNewWindow {
-                    exe,
-                    dir: Some(dir.clone()),
-                    virtual_loc: None,
-                    detach_tab_id,
+        let src_win = window.window_handle();
+        let weak_self = cx.entity().downgrade();
+        let on_opened: Box<dyn FnOnce(&mut gpui::App)> = Box::new(move |app_cx| {
+            let _ = src_win.update(app_cx, |_, src_window, cx| {
+                let _ = weak_self.update(cx, |this, cx| {
+                    if this.workspace.tabs().len() > 1
+                        && let Some(cur_idx) =
+                            this.workspace.tabs().iter().position(|t| t.id == tab_id)
+                    {
+                        this.close_tab_at(cur_idx, src_window, cx);
+                    }
                 });
-            }
-            TabLocation::Home
-            | TabLocation::ThisPc
-            | TabLocation::Network
-            | TabLocation::Linux
-            | TabLocation::Settings => {
-                let tag = match loc {
-                    TabLocation::ThisPc => "this_pc",
-                    TabLocation::Network => "network",
-                    TabLocation::Linux => "linux",
-                    _ => "home",
-                };
-                self.shell_worker.send(ShellRequest::OpenNewWindow {
-                    exe,
-                    dir: None,
-                    virtual_loc: Some(tag.to_string()),
-                    detach_tab_id,
-                });
-            }
-        }
-    }
-
-    /// Close tabs whose detached child windows were confirmed spawned by the Shell worker.
-    pub(crate) fn flush_pending_detached_tabs(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let tab_ids = std::mem::take(&mut self.pending_close_tab_ids);
-        for id in tab_ids {
-            if self.workspace.tabs().len() <= 1 {
-                break;
-            }
-            if let Some(idx) = self.workspace.tabs().iter().position(|t| t.id == id) {
-                self.close_tab_at(idx, window, cx);
-            }
-        }
+            });
+        });
+        crate::actions::window_host::open_explorer_window_for_location(&loc, Some(on_opened), cx);
     }
 
     /// Apply queued external IPC open requests cleanly once GPUI provides `&mut Window`.
@@ -403,8 +390,14 @@ impl ExplorerApp {
         let queued = std::mem::take(&mut self.pending_ipc_opens);
         for target in queued {
             match target {
-                Some(path) => self.open_path_in_new_tab(path, window, cx),
-                None => self.open_new_tab(window, cx),
+                TabLocation::Directory(path) => self.open_path_in_new_tab(path, window, cx),
+                TabLocation::Home => self.open_new_tab(window, cx),
+                vloc => {
+                    self.dismiss_context_menu(cx);
+                    let fallback = self.workspace.active_tab().current_path.clone();
+                    self.workspace.open_tab_at(vloc, fallback);
+                    self.sync_active_tab_chrome(window, cx);
+                }
             }
         }
         window.activate_window();
@@ -442,50 +435,13 @@ impl ExplorerApp {
         .detach();
     }
 
-    pub(crate) fn spawn_ipc_listener(
-        &self,
-        rx: crossbeam_channel::Receiver<rs_explorer_core::ipc::IpcCommand>,
-        cx: &mut Context<Self>,
-    ) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                let rx_bg = rx.clone();
-                let next = cx
-                    .background_executor()
-                    .spawn(async move { rx_bg.recv() })
-                    .await;
-                match next {
-                    Ok(rs_explorer_core::ipc::IpcCommand::OpenPath(opt_path)) => {
-                        if this
-                            .update(cx, |app, cx| {
-                                app.pending_ipc_opens.push(opt_path);
-                                cx.notify();
-                            })
-                            .is_err()
-                        {
-                            break;
-                        }
-                    }
-                    Err(_) => break,
-                }
-            }
-        })
-        .detach();
-    }
-
     pub fn toggle_single_instance(&mut self, cx: &mut Context<Self>) {
         self.config.single_instance = !self.config.single_instance;
-        if !self.config.single_instance {
-            // Stop the live Named Pipe listener immediately; its own listener task exits cleanly on disconnect.
-            self.ipc_server = None;
-        } else if self.ipc_server.is_none()
-            && std::env::var("RS_EXPLORER_NO_IPC").as_deref() != Ok("1")
-            && let Some(server) = rs_explorer_core::ipc::IpcServer::start_default()
-        {
-            let rx = server.receiver().clone();
-            self.ipc_server = Some(server);
-            self.spawn_ipc_listener(rx, cx);
-        }
+        crate::actions::window_host::set_host_single_instance(
+            self.config.single_instance,
+            cx.entity_id(),
+            cx,
+        );
         self.persist_config();
         cx.notify();
     }

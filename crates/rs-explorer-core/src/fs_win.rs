@@ -494,6 +494,7 @@ mod tests {
     use std::fs;
     use tempfile::tempdir;
 
+    #[cfg(windows)]
     #[test]
     fn build_win32_wildcard_normalizes_forward_slashes() {
         let wide = build_win32_wildcard(Path::new("C:/Windows/System32/"));

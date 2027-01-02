@@ -45,10 +45,6 @@ impl ExplorerApp {
         let xfer_rx = self.transfer.manager.receiver().clone();
         let ole_rx = self.integrations.ole_drop_rx.clone();
 
-        if let Some(ref server) = self.ipc_server {
-            self.spawn_ipc_listener(server.receiver().clone(), cx);
-        }
-
         let mut live = LiveChannels {
             load: true,
             search: true,
@@ -170,12 +166,12 @@ impl ExplorerApp {
                             SearchEvent::IndexStatus {
                                 total_entries,
                                 indexing,
+                                completed,
                                 ..
                             } => {
-                                let was_indexing = self.indexing_in_progress;
                                 self.indexed_entries_count = total_entries;
                                 self.indexing_in_progress = indexing;
-                                if was_indexing && !indexing && total_entries > 0 {
+                                if completed && !indexing && total_entries > 0 {
                                     self.toast_message = Some((
                                         current_strings().search_index_ready.to_string(),
                                         false,
@@ -225,8 +221,11 @@ impl ExplorerApp {
                                 self.pending_rename_path = Some(path);
                                 self.reload_if_showing_dir(&refresh_dir, cx);
                             }
-                            ShellEvent::DetachedTabSpawned { tab_id } => {
-                                self.pending_close_tab_ids.push(tab_id);
+                            ShellEvent::DetachedTabSpawned { .. } => {}
+                            evt @ (ShellEvent::Deleted { .. }
+                            | ShellEvent::RecycledRestored { .. }
+                            | ShellEvent::DeleteRedone { .. }) => {
+                                self.handle_recycle_shell_event(evt, cx);
                             }
                             ShellEvent::UndoRecycled {
                                 op_id,
@@ -546,7 +545,10 @@ impl ExplorerApp {
                 self.drives = drives;
                 self.pending_title_sync = true;
             }
-            LoadEvent::QuickAccessUpdated(items) => self.quick_access = items,
+            LoadEvent::QuickAccessUpdated(items) => {
+                self.quick_access = items;
+                self.sync_taskbar_jump_list();
+            }
             LoadEvent::RecentFilesUpdated(files) => self.recent_files = files,
             LoadEvent::ShellNewUpdated(entries) => self.shell_new_entries = entries,
             LoadEvent::IndexDirResolved(_) => {}
@@ -563,7 +565,10 @@ impl ExplorerApp {
                     self.tree_children_cache.insert(parent, children);
                 }
             }
-            LoadEvent::SkinsUpdated(skins) => self.skins = skins,
+            LoadEvent::SkinsUpdated(skins) => {
+                crate::actions::window_host::cache_latest_skins(&skins);
+                self.skins = skins;
+            }
             LoadEvent::HighContrastUpdated(hc) => {
                 self.integrations.hc_rev = self.integrations.hc_rev.wrapping_add(1);
                 self.integrations.high_contrast_skin = hc.map(|b| *b);
@@ -571,7 +576,7 @@ impl ExplorerApp {
         }
     }
 
-    fn reload_if_showing_dir(&mut self, dir: &std::path::Path, cx: &mut Context<Self>) {
+    pub(crate) fn reload_if_showing_dir(&mut self, dir: &std::path::Path, cx: &mut Context<Self>) {
         if let Some(query) = self
             .workspace
             .active_tab()

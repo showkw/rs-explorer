@@ -167,6 +167,8 @@
   "search_syntax_hint": "Syntax: ext:rs;md  !ausschließen  a|b  size:>10mb  dm:today  path:  regex:",
   "search_first_indexing": "Sofortindex wird beim ersten Suchlauf erstellt (Live-Ergebnisse, danach <1 ms)...",
   "search_index_ready": "Sofortindex bereit — weitere Suchen dauern <1 ms",
+  "search_stop": "Stopp",
+  "search_syntax_help": "Syntax",
   "cmd_options": "Optionen",
   "cmd_settings": "Einstellungen",
   "cmd_about": "Über",
@@ -334,5 +336,16 @@
   "upd_available": "Update verfügbar",
   "upd_no_releases": "Noch keine offiziellen Releases",
   "upd_failed": "Update-Prüfung fehlgeschlagen",
-  "upd_open_release": "Herunterladen"
+  "upd_open_release": "Herunterladen",
+  "jump_list_pinned": "Angeheftet",
+  "jump_list_frequent": "Häufig",
+  "msg_undone_delete": "Aus Papierkorb wiederhergestellt",
+  "msg_redone_delete": "Erneut in Papierkorb verschoben",
+  "msg_recycle_invalid_path": "Ungültiger Papierkorb-Wiederherstellungspfad",
+  "msg_recycle_missing": "Element fehlt oder Papierkorb wurde geleert",
+  "msg_recycle_parent_missing": "Ursprünglicher übergeordneter Ordner existiert nicht mehr",
+  "msg_recycle_conflict": "Ziel existiert bereits; Wiederherstellung übersprungen",
+  "msg_recycle_meta_cleanup_failed": "Element wiederhergestellt, aber Papierkorb-Metadaten konnten nicht bereinigt werden",
+  "msg_recycle_redo_modified": "Zielobjekt wurde geändert oder ersetzt; erneutes Löschen übersprungen",
+  "msg_recycle_restore_failed": "Wiederherstellung aus Papierkorb fehlgeschlagen"
 }

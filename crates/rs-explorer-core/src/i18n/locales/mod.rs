@@ -215,6 +215,8 @@ fn parse_locale_json(locale: UiLocale, raw: &str) -> UiStrings {
         search_engine_everything: take(&mut m, "search_engine_everything"),
         search_open_location: take(&mut m, "search_open_location"),
         search_syntax_hint: take(&mut m, "search_syntax_hint"),
+        search_syntax_help: take(&mut m, "search_syntax_help"),
+        search_stop: take(&mut m, "search_stop"),
         search_first_indexing: take(&mut m, "search_first_indexing"),
         search_index_ready: take(&mut m, "search_index_ready"),
         cmd_options: take(&mut m, "cmd_options"),
@@ -385,6 +387,17 @@ fn parse_locale_json(locale: UiLocale, raw: &str) -> UiStrings {
         upd_no_releases: take(&mut m, "upd_no_releases"),
         upd_failed: take(&mut m, "upd_failed"),
         upd_open_release: take(&mut m, "upd_open_release"),
+        jump_list_pinned: take(&mut m, "jump_list_pinned"),
+        jump_list_frequent: take(&mut m, "jump_list_frequent"),
+        msg_undone_delete: take(&mut m, "msg_undone_delete"),
+        msg_redone_delete: take(&mut m, "msg_redone_delete"),
+        msg_recycle_invalid_path: take(&mut m, "msg_recycle_invalid_path"),
+        msg_recycle_missing: take(&mut m, "msg_recycle_missing"),
+        msg_recycle_parent_missing: take(&mut m, "msg_recycle_parent_missing"),
+        msg_recycle_conflict: take(&mut m, "msg_recycle_conflict"),
+        msg_recycle_meta_cleanup_failed: take(&mut m, "msg_recycle_meta_cleanup_failed"),
+        msg_recycle_redo_modified: take(&mut m, "msg_recycle_redo_modified"),
+        msg_recycle_restore_failed: take(&mut m, "msg_recycle_restore_failed"),
     };
 
     assert!(

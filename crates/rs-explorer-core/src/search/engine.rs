@@ -1,85 +1,33 @@
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender};
 
-use crate::entry::{DriveKind, FileEntry};
-use crate::fs_win::list_drives;
+use crate::entry::FileEntry;
+#[cfg(windows)]
+use crate::search::MftDriveSlot;
 use crate::search::everything;
 use crate::search::index_io::index_snapshot_path;
 use crate::search::instant_index::InstantIndex;
 use crate::search::query::{SearchEngineKind, SearchQuery, SearchScope};
 use crate::search::walker;
-use crate::search::{SearchCommand, SearchEvent};
+use crate::search::{
+    MAX_RESIDENT_INDEX_DRIVES, MAX_RESIDENT_TOTAL_ENTRIES, SearchCommand, SearchEvent,
+    emit_instant_hits, extract_drive_letter, fixed_drive_letters, is_drive_root,
+    shared_engine_state,
+};
 #[cfg(windows)]
 use crate::search_mft::NtfsVolumeIndex;
 
-/// Keep resident index RAM strictly bounded: retain at most 2 active drives in RAM (LRU).
-const MAX_RESIDENT_INDEX_DRIVES: usize = 2;
-
-struct EngineState {
-    #[cfg(windows)]
-    mft_cache: HashMap<char, NtfsVolumeIndex>,
-    #[cfg(windows)]
-    mft_denied: HashSet<char>,
-    instant_cache: HashMap<char, InstantIndex>,
-    instant_lru: Vec<char>,
-}
-
-impl EngineState {
-    fn new() -> Self {
-        Self {
-            #[cfg(windows)]
-            mft_cache: HashMap::new(),
-            #[cfg(windows)]
-            mft_denied: HashSet::new(),
-            instant_cache: HashMap::new(),
-            instant_lru: Vec::new(),
-        }
-    }
-
-    fn insert_instant(&mut self, drive: char, idx: InstantIndex) {
-        self.instant_cache.insert(drive, idx);
-        self.touch_instant(drive);
-        while self.instant_lru.len() > MAX_RESIDENT_INDEX_DRIVES {
-            let evict = self.instant_lru.remove(0);
-            self.instant_cache.remove(&evict);
-        }
-    }
-
-    fn touch_instant(&mut self, drive: char) {
-        self.instant_lru.retain(|&d| d != drive);
-        self.instant_lru.push(drive);
-    }
-
-    fn total_indexed(&self) -> usize {
-        let instant: usize = self.instant_cache.values().map(InstantIndex::len).sum();
-        #[cfg(windows)]
-        {
-            let mft: usize = self.mft_cache.values().map(NtfsVolumeIndex::len).sum();
-            instant.max(mft)
-        }
-        #[cfg(not(windows))]
-        {
-            instant
-        }
-    }
-
-    fn emit_status(&self, evt_tx: &Sender<SearchEvent>, indexing: bool) {
-        let _ = evt_tx.send(SearchEvent::IndexStatus {
-            drives_indexed: self.instant_cache.len(),
-            total_entries: self.total_indexed(),
-            indexing,
-        });
-    }
-}
-
-pub(crate) fn run_search_loop(cmd_rx: Receiver<SearchCommand>, evt_tx: Sender<SearchEvent>) {
-    let mut state = EngineState::new();
-
+pub(crate) fn run_search_loop(
+    cmd_rx: Receiver<SearchCommand>,
+    evt_tx: Sender<SearchEvent>,
+    latest_rebuild_op: Arc<AtomicU64>,
+) {
     while let Ok(mut cmd) = cmd_rx.recv() {
         // Coalesce bursty keystrokes: skip superseded cancelled commands immediately.
         while let Ok(next) = cmd_rx.try_recv() {
@@ -92,7 +40,7 @@ pub(crate) fn run_search_loop(cmd_rx: Receiver<SearchCommand>, evt_tx: Sender<Se
                     break;
                 }
                 _ => {
-                    handle_command(cmd, &mut state, &evt_tx);
+                    handle_command(cmd, &evt_tx, &latest_rebuild_op);
                     cmd = next;
                 }
             }
@@ -100,50 +48,107 @@ pub(crate) fn run_search_loop(cmd_rx: Receiver<SearchCommand>, evt_tx: Sender<Se
         if matches!(cmd, SearchCommand::Shutdown) {
             break;
         }
-        handle_command(cmd, &mut state, &evt_tx);
+        handle_command(cmd, &evt_tx, &latest_rebuild_op);
     }
 }
 
-fn handle_command(cmd: SearchCommand, state: &mut EngineState, evt_tx: &Sender<SearchEvent>) {
+fn handle_command(cmd: SearchCommand, evt_tx: &Sender<SearchEvent>, latest_rebuild_op: &AtomicU64) {
     match cmd {
         SearchCommand::Shutdown => {}
         SearchCommand::WarmSnapshots => {
-            // Load up to 2 compact previously persisted drive snapshots (~15–40 ms, 0 disk crawl).
-            for drive in fixed_drive_letters() {
-                if state.instant_cache.len() >= MAX_RESIDENT_INDEX_DRIVES {
-                    break;
+            // Load compact previously persisted drive snapshots (~15–40 ms/drive, 0 disk crawl)
+            // outside the shared lock so secondary windows reuse already-warm RAM indexes in 0 ms!
+            let to_load: Vec<char> = {
+                let st = shared_engine_state()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                let mut missing = Vec::new();
+                for drive in fixed_drive_letters() {
+                    if st.instant_cache.len() + missing.len() >= MAX_RESIDENT_INDEX_DRIVES
+                        || st.total_instant_entries() >= MAX_RESIDENT_TOTAL_ENTRIES
+                    {
+                        break;
+                    }
+                    if !st.instant_cache.contains_key(&drive) {
+                        missing.push(drive);
+                    }
                 }
+                missing
+            };
+            for drive in to_load {
                 if let Some(snap) = index_snapshot_path(drive)
                     && snap.is_file()
                     && let Ok(idx) = InstantIndex::load_from_file(&snap)
                 {
-                    state.insert_instant(drive, idx);
+                    let mut st = shared_engine_state()
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    if st.total_instant_entries() < MAX_RESIDENT_TOTAL_ENTRIES
+                        || st.instant_cache.is_empty()
+                    {
+                        st.insert_instant(drive, idx);
+                    }
                 }
             }
-            if !state.instant_cache.is_empty() {
-                state.emit_status(evt_tx, false);
+            let st = shared_engine_state()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if !st.instant_cache.is_empty() {
+                st.emit_status(evt_tx, false, false);
             }
         }
-        SearchCommand::RebuildIndex { drives } => {
+        SearchCommand::RebuildIndex {
+            drives,
+            op_id,
+            cancelled,
+        } => {
+            // If cancelled BEFORE dequeueing, still clear `indexing_in_progress` when no newer
+            // rebuild superseded us so the UI never sticks in `indexing_in_progress = true`.
+            if cancelled.load(Ordering::Relaxed) {
+                if latest_rebuild_op.load(Ordering::Acquire) == op_id {
+                    shared_engine_state()
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .emit_status(evt_tx, false, false);
+                }
+                return;
+            }
             let targets = if drives.is_empty() {
                 fixed_drive_letters()
             } else {
                 drives
             };
-            state.emit_status(evt_tx, true);
-            let never_cancel = Arc::new(AtomicBool::new(false));
+            shared_engine_state()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .emit_status(evt_tx, true, false);
             for d in targets {
+                if cancelled.load(Ordering::Relaxed) {
+                    break;
+                }
                 let up = d.to_ascii_uppercase();
                 let root = PathBuf::from(format!(r"{up}:\"));
-                if let Some(idx) = walker::build_instant_index_parallel(&root, &never_cancel) {
+                if let Some(idx) = walker::build_instant_index_parallel(&root, &cancelled) {
                     if let Some(snap) = index_snapshot_path(up) {
                         let _ = idx.save_to_file(&snap);
                     }
-                    state.insert_instant(up, idx);
-                    state.emit_status(evt_tx, true);
+                    let mut st = shared_engine_state()
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    st.insert_instant(up, idx);
+                    if !cancelled.load(Ordering::Relaxed) {
+                        st.emit_status(evt_tx, true, false);
+                    }
                 }
             }
-            state.emit_status(evt_tx, false);
+            // Only emit final status if we were NOT superseded by a newer queued `RebuildIndex`.
+            if latest_rebuild_op.load(Ordering::Acquire) == op_id {
+                let completed = !cancelled.load(Ordering::Relaxed);
+                shared_engine_state()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .emit_status(evt_tx, false, completed);
+            }
         }
         SearchCommand::Run {
             tab_id,
@@ -160,7 +165,6 @@ fn handle_command(cmd: SearchCommand, state: &mut EngineState, evt_tx: &Sender<S
                 return;
             }
             execute_search(
-                state,
                 tab_id,
                 generation,
                 &root,
@@ -178,7 +182,6 @@ fn handle_command(cmd: SearchCommand, state: &mut EngineState, evt_tx: &Sender<S
 
 #[allow(clippy::too_many_arguments)]
 fn execute_search(
-    state: &mut EngineState,
     tab_id: u64,
     generation: u64,
     root: &Path,
@@ -219,30 +222,40 @@ fn execute_search(
     };
 
     // Tier 1: Direct NTFS `$MFT` + USN Journal (instant when volume handle is readable).
-    // For specific subfolders, reuse an already-warm cached volume index (USN sync < 2 ms),
-    // but NEVER block a tiny subfolder search on a cold full-volume `$MFT` build.
+    // Bypass when `query.needs_full_path()` is true (`match_path`, `path:`, `in:`, negated path)
+    // because MFT fast-path matches filenames only.
     #[cfg(windows)]
     if query.size_filter.is_none()
         && query.date_filter.is_none()
+        && !query.needs_full_path()
         && search_roots.len() == 1
         && let Some(drive) = extract_drive_letter(&search_roots[0])
-        && !state.mft_denied.contains(&drive)
-        && (is_whole_volume_scope || state.mft_cache.contains_key(&drive))
+        && let Some(slot_lock) = acquire_mft_slot_unlocked(drive, is_whole_volume_scope, cancelled)
     {
-        let ready = ensure_mft_volume(state, drive);
-        if ready && let Some(index) = state.mft_cache.get(&drive) {
-            let scope_arg = if is_drive_root(&search_roots[0]) {
-                None
-            } else {
-                scope_filter_path
-            };
-            let hits = index.query_filtered_under(
-                query,
-                scope_arg,
-                max_hits,
-                show_hidden,
-                show_super_hidden,
-            );
+        if cancelled.load(Ordering::Relaxed) {
+            return;
+        }
+        let scope_arg = if is_drive_root(&search_roots[0]) {
+            None
+        } else {
+            scope_filter_path
+        };
+        let result = {
+            let slot = slot_lock.lock().unwrap_or_else(|e| e.into_inner());
+            slot.index.as_ref().map(|index| {
+                (
+                    index.query_filtered_under(
+                        query,
+                        scope_arg,
+                        max_hits,
+                        show_hidden,
+                        show_super_hidden,
+                    ),
+                    index.len(),
+                )
+            })
+        };
+        if let Some((hits, idx_len)) = result {
             emit_instant_hits(
                 evt_tx,
                 cancelled,
@@ -251,7 +264,7 @@ fn execute_search(
                 hits,
                 start.elapsed().as_millis() as u64,
                 SearchEngineKind::NtfsMft,
-                index.len(),
+                idx_len,
             );
             return;
         }
@@ -279,86 +292,170 @@ fn execute_search(
         return;
     }
 
-    // Tier 3: Built-in pure-Rust Flat-Arena + 3-Gram `InstantIndex` (zero UAC, zero deps!).
-    // Restrict disk-snapshot lookups to whole-volume scopes (`C:\`, `CurrentDrive`, `AllDrives`)
-    // so searches inside a specific subfolder always see freshly created files & `Temp`/cache dirs live!
-    let target_drives: Vec<char> = if is_whole_volume_scope {
-        search_roots
+    // Tier 3 + Tier 4 Per-Drive Hybrid Execution for whole-volume scopes (`CurrentDrive`, `AllDrives`):
+    // - When `!query.needs_full_path()`, serve warm RAM/disk drives via lean 3-Gram `InstantIndex`
+    //   (< 5-25 ms) and only walk cold drives (skipping junk caches & persisting `drive_<X>_v2.bin`).
+    // - When `query.needs_full_path()` is true (`match_path`, `path:`, `in:`, negated path), bypass
+    //   the lean snapshot and run live Tier 4 full-tree walking so deep subtrees are never missed.
+    if is_whole_volume_scope && !query.needs_full_path() {
+        let target_drives: Vec<char> = search_roots
             .iter()
             .filter_map(|p| extract_drive_letter(p))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    for &d in &target_drives {
-        if !state.instant_cache.contains_key(&d)
-            && let Some(snap) = index_snapshot_path(d)
-            && snap.is_file()
-            && let Ok(idx) = InstantIndex::load_from_file(&snap)
-        {
-            state.insert_instant(d, idx);
-        }
-    }
-    if !target_drives.is_empty()
-        && target_drives.len() == search_roots.len()
-        && target_drives
-            .iter()
-            .all(|d| state.instant_cache.contains_key(d))
-    {
-        for &d in &target_drives {
-            state.touch_instant(d);
-        }
-        let mut merged: Vec<(u32, FileEntry)> = Vec::new();
-        let mut total_idx_entries = 0usize;
-        for &d in &target_drives {
-            if let Some(idx) = state.instant_cache.get(&d) {
-                total_idx_entries += idx.len();
-                let sub_scope = if scope == SearchScope::CurrentDir && !is_drive_root(root) {
-                    Some(root)
+            .collect();
+        if !target_drives.is_empty() && target_drives.len() == search_roots.len() {
+            let mut indexed_merged: Vec<(u32, FileEntry)> = Vec::new();
+            let mut total_idx_entries = 0usize;
+            let mut uncached_drives: Vec<char> = Vec::new();
+            let mut cold_drives: Vec<char> = Vec::new();
+
+            // Phase A: Query all drives already resident in shared RAM (< 5 ms total).
+            {
+                let mut st = shared_engine_state()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                for &d in &target_drives {
+                    if cancelled.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    if let Some(idx) = st.instant_cache.get(&d) {
+                        total_idx_entries += idx.len();
+                        indexed_merged.extend(idx.query_ranked(
+                            query,
+                            None,
+                            max_hits,
+                            show_hidden,
+                            show_super_hidden,
+                        ));
+                        st.touch_instant(d);
+                    } else {
+                        uncached_drives.push(d);
+                    }
+                }
+            }
+
+            // Phase B: Load any persisted disk snapshots OUTSIDE the shared lock.
+            for d in uncached_drives {
+                if cancelled.load(Ordering::Relaxed) {
+                    return;
+                }
+                if let Some(snap) = index_snapshot_path(d)
+                    && snap.is_file()
+                    && let Ok(idx) = InstantIndex::load_from_file(&snap)
+                {
+                    total_idx_entries += idx.len();
+                    indexed_merged.extend(idx.query_ranked(
+                        query,
+                        None,
+                        max_hits,
+                        show_hidden,
+                        show_super_hidden,
+                    ));
+                    shared_engine_state()
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert_instant(d, idx);
                 } else {
-                    None
-                };
-                merged.extend(idx.query_ranked(
+                    cold_drives.push(d);
+                }
+            }
+
+            indexed_merged.sort_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then_with(|| a.1.name_lower.cmp(&b.1.name_lower))
+            });
+            indexed_merged.truncate(max_hits);
+            let instant_hits: Vec<FileEntry> = indexed_merged.into_iter().map(|(_, e)| e).collect();
+
+            if cold_drives.is_empty() {
+                emit_instant_hits(
+                    evt_tx,
+                    cancelled,
+                    tab_id,
+                    generation,
+                    instant_hits,
+                    start.elapsed().as_millis() as u64,
+                    SearchEngineKind::InstantIndex,
+                    total_idx_entries,
+                );
+                return;
+            }
+
+            // Hybrid path: flush warm-drive hits immediately (< 20 ms), then stream + index cold drives.
+            let mut total_hits = instant_hits.len();
+            if !instant_hits.is_empty() && !cancelled.load(Ordering::Relaxed) {
+                let _ = evt_tx.send(SearchEvent::Batch {
+                    tab_id,
+                    generation,
+                    entries: instant_hits,
+                });
+            }
+
+            if !cancelled.load(Ordering::Relaxed) {
+                shared_engine_state()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .emit_status(evt_tx, true, false);
+            }
+            for drive in cold_drives {
+                if cancelled.load(Ordering::Relaxed) || total_hits >= max_hits {
+                    break;
+                }
+                let drive_root = PathBuf::from(format!(r"{drive}:\"));
+                let remaining = max_hits.saturating_sub(total_hits);
+                let (drive_hits, built_index) = walker::run_parallel_priority_search(
+                    tab_id,
+                    generation,
+                    std::slice::from_ref(&drive_root),
                     query,
-                    sub_scope,
-                    max_hits,
+                    remaining,
                     show_hidden,
                     show_super_hidden,
-                ));
+                    cancelled,
+                    evt_tx,
+                    Some(drive_root.as_path()),
+                    true,
+                );
+                total_hits = total_hits.saturating_add(drive_hits).min(max_hits);
+                if let Some(idx) = built_index {
+                    if let Some(snap) = index_snapshot_path(drive) {
+                        let _ = idx.save_to_file(&snap);
+                    }
+                    let mut st = shared_engine_state()
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    st.insert_instant(drive, idx);
+                    if !cancelled.load(Ordering::Relaxed) {
+                        st.emit_status(evt_tx, true, false);
+                    }
+                }
             }
+            let total_indexed = {
+                let st = shared_engine_state()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                let completed = !cancelled.load(Ordering::Relaxed);
+                st.emit_status(evt_tx, false, completed);
+                st.total_indexed()
+            };
+
+            if !cancelled.load(Ordering::Relaxed) {
+                let _ = evt_tx.send(SearchEvent::Finished {
+                    tab_id,
+                    generation,
+                    total_hits,
+                    elapsed_ms: start.elapsed().as_millis() as u64,
+                    used_mft: false,
+                    engine: SearchEngineKind::ParallelStream,
+                    indexed_entries: total_indexed,
+                });
+            }
+            return;
         }
-        merged.sort_by(|a, b| {
-            b.0.cmp(&a.0)
-                .then_with(|| a.1.name_lower.cmp(&b.1.name_lower))
-        });
-        merged.truncate(max_hits);
-        let hits: Vec<FileEntry> = merged.into_iter().map(|(_, e)| e).collect();
-        emit_instant_hits(
-            evt_tx,
-            cancelled,
-            tab_id,
-            generation,
-            hits,
-            start.elapsed().as_millis() as u64,
-            SearchEngineKind::InstantIndex,
-            total_idx_entries,
-        );
-        return;
     }
 
-    // Tier 4: 4-Thread Below-Normal Zero-Alloc Priority BFS Walker.
-    // Streams hit #1 in < 15 ms AND builds + persists `InstantIndex` on clean drive-root walks.
-    let capture_drive = if search_roots.len() == 1 && is_drive_root(&search_roots[0]) {
-        extract_drive_letter(&search_roots[0])
-    } else {
-        None
-    };
-    let capture_root = capture_drive.map(|d| PathBuf::from(format!(r"{d}:\")));
-    if capture_drive.is_some() {
-        state.emit_status(evt_tx, true);
-    }
-
-    let (total_hits, built_index) = walker::run_parallel_priority_search(
+    // Tier 4 (Subfolder `CurrentDir` scope): Live parallel walk without skipping subfolders so
+    // searching inside `Temp` or `node_modules` directly sees 100% of files live.
+    let (total_hits, _) = walker::run_parallel_priority_search(
         tab_id,
         generation,
         &search_roots,
@@ -368,20 +465,15 @@ fn execute_search(
         show_super_hidden,
         cancelled,
         evt_tx,
-        capture_root.as_deref(),
+        None,
+        false,
     );
 
-    if let (Some(drive), Some(idx)) = (capture_drive, built_index) {
-        if let Some(snap) = index_snapshot_path(drive) {
-            let _ = idx.save_to_file(&snap);
-        }
-        state.insert_instant(drive, idx);
-        state.emit_status(evt_tx, false);
-    } else if capture_drive.is_some() {
-        state.emit_status(evt_tx, false);
-    }
-
     if !cancelled.load(Ordering::Relaxed) {
+        let total_indexed = shared_engine_state()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .total_indexed();
         let _ = evt_tx.send(SearchEvent::Finished {
             tab_id,
             generation,
@@ -389,100 +481,71 @@ fn execute_search(
             elapsed_ms: start.elapsed().as_millis() as u64,
             used_mft: false,
             engine: SearchEngineKind::ParallelStream,
-            indexed_entries: state.total_indexed(),
+            indexed_entries: total_indexed,
         });
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn emit_instant_hits(
-    evt_tx: &Sender<SearchEvent>,
-    cancelled: &AtomicBool,
-    tab_id: u64,
-    generation: u64,
-    hits: Vec<FileEntry>,
-    elapsed_ms: u64,
-    engine: SearchEngineKind,
-    indexed_entries: usize,
-) {
-    if cancelled.load(Ordering::Relaxed) {
-        return;
-    }
-    let total_hits = hits.len();
-    if !hits.is_empty() {
-        let _ = evt_tx.send(SearchEvent::Batch {
-            tab_id,
-            generation,
-            entries: hits,
-        });
-    }
-    let _ = evt_tx.send(SearchEvent::Finished {
-        tab_id,
-        generation,
-        total_hits,
-        elapsed_ms,
-        used_mft: engine.is_indexed(),
-        engine,
-        indexed_entries,
-    });
-}
-
+/// Acquire or build a per-drive NTFS `$MFT` slot STRICTLY OUTSIDE `shared_engine_state()`:
+/// - Different drives never block each other.
+/// - Two windows cold-building the SAME drive share ONE per-drive `MftDriveSlot` mutex so cold
+///   MFT builds are coalesced instead of duplicating RAM/I/O.
 #[cfg(windows)]
-fn ensure_mft_volume(state: &mut EngineState, drive: char) -> bool {
-    match state.mft_cache.get_mut(&drive) {
-        Some(existing) => {
-            if existing.sync_incremental(drive).is_ok() {
-                return true;
-            }
-            match NtfsVolumeIndex::build_from_ntfs_volume(drive) {
-                Ok(rebuilt) => {
-                    *existing = rebuilt;
-                    true
-                }
-                Err(err) => {
-                    if err.is_access_denied() {
-                        state.mft_denied.insert(drive);
-                    }
-                    state.mft_cache.remove(&drive);
-                    false
-                }
-            }
+fn acquire_mft_slot_unlocked(
+    drive: char,
+    allow_cold_build: bool,
+    cancelled: &AtomicBool,
+) -> Option<Arc<Mutex<MftDriveSlot>>> {
+    let slot_arc = shared_engine_state()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .mft_slot(drive);
+
+    if cancelled.load(Ordering::Relaxed) {
+        return None;
+    }
+
+    let mut slot = slot_arc.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.denied || cancelled.load(Ordering::Relaxed) {
+        return None;
+    }
+    if let Some(ref mut existing) = slot.index {
+        if existing.sync_incremental(drive).is_ok() {
+            drop(slot);
+            return Some(slot_arc);
         }
-        None => match NtfsVolumeIndex::build_from_ntfs_volume(drive) {
-            Ok(built) => {
-                state.mft_cache.insert(drive, built);
-                true
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        match NtfsVolumeIndex::build_from_ntfs_volume(drive) {
+            Ok(rebuilt) => {
+                *existing = rebuilt;
+                drop(slot);
+                return Some(slot_arc);
             }
             Err(err) => {
                 if err.is_access_denied() {
-                    state.mft_denied.insert(drive);
+                    slot.denied = true;
                 }
-                false
+                slot.index = None;
+                return None;
             }
-        },
+        }
     }
-}
-
-fn extract_drive_letter(path: &Path) -> Option<char> {
-    let s = path.to_string_lossy();
-    let b = s.as_bytes();
-    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-        Some((b[0] as char).to_ascii_uppercase())
-    } else {
-        None
+    if !allow_cold_build {
+        return None;
     }
-}
-
-fn is_drive_root(path: &Path) -> bool {
-    let s = path.to_string_lossy();
-    let b = s.as_bytes();
-    b.len() == 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
-}
-
-fn fixed_drive_letters() -> Vec<char> {
-    list_drives()
-        .into_iter()
-        .filter(|d| d.drive_kind == DriveKind::Fixed)
-        .filter_map(|d| d.letter.chars().next().map(|c| c.to_ascii_uppercase()))
-        .collect()
+    match NtfsVolumeIndex::build_from_ntfs_volume(drive) {
+        Ok(built) => {
+            slot.index = Some(built);
+            drop(slot);
+            Some(slot_arc)
+        }
+        Err(err) => {
+            if err.is_access_denied() {
+                slot.denied = true;
+            }
+            None
+        }
+    }
 }

@@ -35,8 +35,10 @@ pub use shellguard::{
     SHELLGUARD_ARG, ShellGuardClient, ShellGuardRequest, ShellGuardResponse, run_shellguard_worker,
 };
 pub use worker::{
-    RenameOrigin, ShellEvent, ShellRequest, ShellWorker, UndoRecycleItem,
-    wait_for_in_flight_mutations,
+    JumpListEntry, RecycleDeleteOutcome, RecycledItem, RenameOrigin, RestoredRecycleItem,
+    ShellEvent, ShellRequest, ShellWorker, UndoRecycleItem, delete_paths_capturing_recycled,
+    escape_win32_jump_arg, restore_recycled_items, set_app_user_model_id,
+    sibling_recycle_metadata_path, wait_for_in_flight_mutations,
 };
 
 /// Errors emitted by Windows Shell integration operations.

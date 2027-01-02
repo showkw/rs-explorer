@@ -300,3 +300,79 @@ fn gate_07_named_pipe_election_and_cli_arg_parsing() {
         assert_eq!(cmd, IpcCommand::OpenPath(Some(sample)));
     }
 }
+
+/// Gate 08 — Permanent regression gates for:
+/// 1) Delete -> Recycle Bin -> `Ctrl+Z` atomic non-replacing restore + `$I` metadata cleanup;
+/// 2) Windows 11 Taskbar Jump List argument escaping (`C:\` -> `"C:\\"`, blocks `--flag` injection);
+/// 3) Single-process Multi-Window Named Pipe IPC (`NEWWIN`, `NEWLOC`) + `--separate-process`.
+#[test]
+fn gate_08_recycle_ctrl_z_jump_list_and_multi_window_ipc() {
+    use rs_explorer_core::ipc::{parse_startup_args_ext, try_forward_command_to_pipe};
+    use rs_explorer_shell::{
+        delete_paths_capturing_recycled, escape_win32_jump_arg, restore_recycled_items,
+        sibling_recycle_metadata_path,
+    };
+
+    // 1. Jump List `CommandLineToArgvW` escaping & flag-injection defense.
+    assert_eq!(
+        escape_win32_jump_arg(Path::new(r"C:\")),
+        Some(r#""C:\\""#.to_string())
+    );
+    assert_eq!(escape_win32_jump_arg(Path::new("--shellguard")), None);
+    assert_eq!(escape_win32_jump_arg(Path::new("--new-window")), None);
+
+    // 2. Single-process Multi-Window IPC (`NEWWIN` / `NEWLOC`) & `--separate-process`.
+    let parsed = parse_startup_args_ext(["rs-explorer.exe", "--separate-process", "--loc=this_pc"]);
+    assert!(parsed.separate_process);
+    assert_eq!(parsed.initial_virtual.as_deref(), Some("this_pc"));
+
+    #[cfg(windows)]
+    {
+        let pipe = format!(
+            r"\\.\pipe\rs-explorer-gate08-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        );
+        let server = IpcServer::start_named(pipe.clone()).expect("bind multi-window pipe");
+        let nw = IpcCommand::NewWindow {
+            path: Some(PathBuf::from(r"C:\Contoso\Window2")),
+            virtual_loc: None,
+        };
+        assert!(try_forward_command_to_pipe(&pipe, &nw));
+        assert_eq!(
+            server
+                .receiver()
+                .recv_timeout(Duration::from_secs(2))
+                .expect("recv NEWWIN"),
+            nw
+        );
+
+        // 3. Real Windows Recycle Bin Delete -> Ctrl+Z Restore -> $I cleanup -> permanent cleanup.
+        let dir = tempdir().expect("tempdir");
+        let f = dir.path().join("gate08_undo_delete.txt");
+        std::fs::write(&f, b"gate08-recycle-payload").expect("write");
+        let del = delete_paths_capturing_recycled(0, std::slice::from_ref(&f), false, false)
+            .expect("delete to recycle bin");
+        assert!(!f.exists());
+        assert_eq!(del.recycled.len(), 1);
+        let meta_i =
+            sibling_recycle_metadata_path(&del.recycled[0].recycled_path).expect("$I sibling");
+
+        let (restored, rem, err) = restore_recycled_items(&del.recycled);
+        assert!(err.is_none(), "restore error: {err:?}");
+        assert!(rem.is_empty());
+        assert_eq!(restored.len(), 1);
+        assert_eq!(
+            std::fs::read(&f).expect("read restored"),
+            b"gate08-recycle-payload"
+        );
+        assert!(!meta_i.exists(), "$I metadata must be cleaned up");
+
+        let perm = delete_paths_capturing_recycled(0, std::slice::from_ref(&f), true, false)
+            .expect("permanent cleanup");
+        assert!(perm.recycled.is_empty());
+        assert!(!f.exists());
+    }
+}

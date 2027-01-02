@@ -439,14 +439,7 @@ impl ExplorerApp {
         cx.notify();
     }
 
-    pub fn open_path_in_new_window(&self, dir: PathBuf) {
-        if let Ok(exe) = std::env::current_exe() {
-            self.shell_worker.send(ShellRequest::OpenNewWindow {
-                exe,
-                dir: Some(dir),
-                virtual_loc: None,
-                detach_tab_id: None,
-            });
-        }
+    pub fn open_path_in_new_window(&self, dir: PathBuf, cx: &mut Context<Self>) {
+        crate::actions::window_host::open_explorer_window(Some(dir), None, cx);
     }
 }
