@@ -378,5 +378,22 @@
   "skin_crisp_opaque": "清爽纯色 (远程优化)",
   "skin_fluent_ocean": "深海晴空",
   "skin_high_contrast_dark": "Windows 高对比度 (深色)",
-  "skin_high_contrast_light": "Windows 高对比度 (浅色)"
+  "skin_high_contrast_light": "Windows 高对比度 (浅色)",
+  "upd_download": "下载更新",
+  "upd_downloading": "正在下载更新",
+  "upd_verifying": "正在校验 SHA-256...",
+  "upd_ready_install": "已通过 SHA-256 校验，可立即安装",
+  "upd_install_restart": "安装并重启",
+  "upd_skip_version": "跳过此版本",
+  "upd_cancel": "取消",
+  "upd_cancelled": "已取消更新下载",
+  "upd_auto_title": "启动时自动检查更新",
+  "upd_auto_desc": "启动后静默检查一次 GitHub Releases（零遥测，仅在您确认后下载与安装）",
+  "upd_installing": "正在启动已校验的更新...",
+  "star_prompt_text": "喜欢 RS 文件资源管理器吗？欢迎去 GitHub 点亮一颗 Star 支持开源开发",
+  "star_prompt_cta": "前往点亮 Star",
+  "star_prompt_later": "稍后再说",
+  "star_prompt_never": "不再提示",
+  "star_prompt_thanks": "感谢您对 RS 文件资源管理器的支持！",
+  "about_link_star": "点亮 Star"
 }

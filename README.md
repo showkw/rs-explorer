@@ -75,7 +75,7 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/demos/undo-transfer.gif"><img src="docs/images/demos/undo-transfer-light.gif" width="380" alt="Real Recycle Bin Ctrl+Z undo and auto inline rename"></picture><br><b>♻️ Real Recycle Bin <code>Ctrl+Z</code> &amp; Async Transfers</b><br>Atomically restores deleted files from the Windows Recycle Bin, auto-renames on create, and copies/moves off-thread with pause/resume, conflict resolution, and live MB/s graph.</td>
 </tr>
 <tr>
-<td colspan="2" align="center" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/demos/settings-themes.gif"><img src="docs/images/demos/settings-themes-light.gif" width="780" alt="Dual-pane Settings, live skin switching, and 7-language no-restart switching"></picture><br><b>🎨 Dual-Pane Settings, Replaceable Skins &amp; Live 7-Language Switching</b><br>One-click titlebar Light/Dark &amp; JSON skin switcher with automatic High-Contrast adaptation; Argus-style Settings tab switches 7 languages (380 external JSON keys) live with zero restart.</td>
+<td colspan="2" align="center" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/demos/settings-themes.gif"><img src="docs/images/demos/settings-themes-light.gif" width="780" alt="Dual-pane Settings, live skin switching, and 7-language no-restart switching"></picture><br><b>🎨 Dual-Pane Settings, Replaceable Skins &amp; Live 7-Language Switching</b><br>One-click titlebar Light/Dark &amp; JSON skin switcher with automatic High-Contrast adaptation; Argus-style Settings tab switches 7 languages (397 external JSON keys) live with zero restart.</td>
 </tr>
 </table>
 
@@ -94,10 +94,18 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 
 ## 📦 Download
 
-Download official portable Windows archives (`x64` & `ARM64`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/showkw/rs-explorer/releases).
+Download official Windows builds (`x64` & `ARM64`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/showkw/rs-explorer/releases):
 
+| Package Format | File Pattern | Best For |
+| --- | --- | --- |
+| **Windows Installer (`.msi`)** | `rs-explorer-vX.Y.Z-{x64,arm64}.msi` | Native WiX v5 per-user MSI install, clean upgrades & enterprise deployment |
+| **Setup Wizard (`-setup.exe`)** | `rs-explorer-vX.Y.Z-{x64,arm64}-setup.exe` | Classic guided Inno Setup installer with Start Menu & optional Desktop shortcut |
+| **Standalone Portable (`.exe`)** | `rs-explorer-vX.Y.Z-{x64,arm64}-portable.exe` | Zero-install single binary — drop anywhere and run immediately |
+| **Portable Archive (`.zip`)** | `rs-explorer-vX.Y.Z-{x64,arm64}-portable.zip` | Complete portable folder with `bench-probe.exe`, docs & license notices |
+
+- **Built-In SHA-256 Remote OTA Updater**: Automatically detects your install mode (`.msi`, `-setup.exe`, or portable), verifies every download against `SHA256SUMS.txt` in pure Rust, and upgrades cleanly with one click (configurable in `Settings -> General`).
 - Official build provenance & Authenticode signing roadmap: [Code Signing Policy](docs/CODE_SIGNING.md) ([简体中文](docs/zh-CN/CODE_SIGNING.md))
-- Update channels, checksum verification & config safety: [Updates Guide](docs/guide/settings/updates.md) ([简体中文](docs/zh-CN/guide/settings/updates.md))
+- SemVer policy, OTA verification & config safety: [Updates Guide](docs/guide/settings/updates.md) ([简体中文](docs/zh-CN/guide/settings/updates.md))
 
 ## 🔒 Privacy Policy
 

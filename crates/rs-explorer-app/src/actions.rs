@@ -1,6 +1,8 @@
 pub(crate) mod dnd_zones;
 pub mod integrations;
 mod nav_ops;
+pub mod ota_bar;
+pub mod ota_ops;
 #[cfg(test)]
 mod shortcut_table;
 #[cfg(test)]

@@ -17,7 +17,9 @@ mod views;
 
 use gpui::App;
 use gpui_platform::application;
-use rs_explorer_core::config::{default_config_path, load_or_inherit_config_from};
+use rs_explorer_core::config::{
+    default_config_path, enqueue_config_save, load_or_inherit_config_from,
+};
 use rs_explorer_core::i18n::{UiLocale, set_runtime_locale};
 use rs_explorer_core::ipc::{
     IpcCommand, IpcServer, parse_startup_args_ext, try_forward_command_to_running_instance,
@@ -46,6 +48,17 @@ fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     let mut args = parse_startup_args_ext(std::env::args_os());
+    // When relaunched right after an atomic portable OTA swap, verify & wait for the retiring
+    // PID to release the Named Pipe, then clean up ONLY our dedicated `.rs-explorer-ota.old`.
+    if let Some((old_pid, creation_ft)) = args.post_ota_wait {
+        rs_explorer_core::updater::complete_post_ota_handoff(old_pid, creation_ft);
+    }
+    // Pre-warm InstallMode cache off the UI thread so render frames perform ZERO registry/FS I/O.
+    let _ = std::thread::Builder::new()
+        .name("rs-explorer-ota-mode".to_string())
+        .spawn(|| {
+            let _ = rs_explorer_core::updater::detect_current_install_mode();
+        });
     // Resolve relative CLI paths (e.g. `rs-explorer.exe --new-window .`) against the caller's
     // working directory BEFORE forwarding over Named Pipe IPC to the primary host process.
     if let Some(ref p) = args.initial_path
@@ -55,7 +68,7 @@ fn main() {
         args.initial_path = Some(cwd.join(p));
     }
     let config_path = default_config_path();
-    let config = load_or_inherit_config_from(&config_path);
+    let mut config = load_or_inherit_config_from(&config_path);
     let ipc_disabled = std::env::var("RS_EXPLORER_NO_IPC").as_deref() == Ok("1");
     let use_shared_host = !ipc_disabled && !args.separate_process;
 
@@ -99,6 +112,11 @@ fn main() {
     } else {
         None
     };
+
+    if ipc_server.is_some() && !args.start_in_background {
+        config.launch_count = config.launch_count.saturating_add(1);
+        enqueue_config_save(config_path.clone(), config.clone());
+    }
 
     if let Some(ref lang_tag) = config.language {
         set_runtime_locale(Some(UiLocale::from_tag(lang_tag)));

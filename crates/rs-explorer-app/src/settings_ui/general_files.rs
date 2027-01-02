@@ -99,6 +99,21 @@ pub(super) fn render_general_cards(
         ));
     }
 
+    if matches_filter(query, s.upd_auto_title, s.upd_auto_desc) {
+        cards.push(setting_card(
+            fluent_icons::REFRESH,
+            s.upd_auto_title,
+            s.upd_auto_desc,
+            toggle_btn(
+                "set-auto-update-toggle",
+                app.config.auto_check_updates,
+                theme,
+                cx.listener(|this, _, _, cx| this.toggle_auto_check_updates(cx)),
+            ),
+            theme,
+        ));
+    }
+
     if matches_filter(
         query,
         s.set_single_instance_title,

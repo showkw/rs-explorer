@@ -73,33 +73,36 @@ jobs:
       - name: Smoke test release bench-probe binary
         run: ./target/release/bench-probe.exe --synthetic 25000
 
-      - name: Stage portable ZIP and SHA-256 checksums
+      - name: Install pinned WiX v5 and Inno Setup 6 (SHA-256 + Authenticode verified)
+        run: ./scripts/install-packaging-tools.ps1
+
+      - name: Stage Windows multi-format packages (portable .exe/.zip, setup .exe, .msi)
         run: |
           $ErrorActionPreference = "Stop"
           $shortSha = $env:GITHUB_SHA.Substring(0, 8)
           $label = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "nightly-$shortSha" }
-          $pkgName = "rs-explorer-$label-${{ matrix.target }}"
-          $stageDir = Join-Path "dist" $pkgName
-          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
-
-          Copy-Item -LiteralPath "target/release/rs-explorer.exe" -Destination $stageDir
-          Copy-Item -LiteralPath "target/release/bench-probe.exe" -Destination $stageDir
-          Copy-Item -LiteralPath "LICENSE" -Destination $stageDir
-          Copy-Item -LiteralPath "README.md" -Destination $stageDir
-          Copy-Item -LiteralPath "PRIVACY.md" -Destination $stageDir
-          Copy-Item -LiteralPath "THIRD-PARTY-NOTICES.txt" -Destination $stageDir
-
-          $zipPath = Join-Path "dist" "$pkgName.zip"
-          Compress-Archive -Path "$stageDir/*" -DestinationPath $zipPath -Force
-          $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          $sumLine = "$hash  $pkgName.zip`n"
-          [System.IO.File]::WriteAllText((Join-Path (Resolve-Path "dist").Path "SHA256SUMS-${{ matrix.arch }}.txt"), $sumLine, [System.Text.UTF8Encoding]::new($false))
+          $cargoText = Get-Content -LiteralPath "Cargo.toml" -Raw -Encoding UTF8
+          if ($cargoText -notmatch '(?m)^version\s*=\s*"([^"]+)"') {
+            Write-Error "Unable to parse workspace version from Cargo.toml"
+            exit 1
+          }
+          $version = $Matches[1]
+          ./scripts/package-windows.ps1 `
+            -Arch "${{ matrix.arch }}" `
+            -Target "${{ matrix.target }}" `
+            -Label $label `
+            -Version $version `
+            -BinDir "target/release" `
+            -OutDir "dist" `
+            -RequireInstallers
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rs-explorer-${{ matrix.arch }}-${{ github.sha }}
           path: |
             dist/*.zip
+            dist/*.exe
+            dist/*.msi
             dist/SHA256SUMS-${{ matrix.arch }}.txt
           if-no-files-found: error
           retention-days: ${{ inputs.retention-days || 14 }}

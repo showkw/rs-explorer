@@ -116,7 +116,23 @@ pub struct AppConfig {
     pub single_instance: bool,
     /// Release GPU memory and stay resident in the Windows System Tray when the last window closes.
     pub keep_in_tray: bool,
+    /// Automatically check GitHub Releases once in the background after interactive startup (default `true`).
+    pub auto_check_updates: bool,
+    /// SemVer tag explicitly skipped by the user so update banners do not nag for that version.
+    pub skipped_update_version: Option<String>,
+    /// Total interactive desktop launches (used solely for the local non-intrusive Star prompt).
+    pub launch_count: u32,
+    /// User clicked Star or "Don't ask again" — permanently hides the non-intrusive Star bar.
+    pub star_prompt_dismissed: bool,
+    /// Earliest `launch_count` at which a snoozed Star bar may appear again.
+    pub star_prompt_snooze_until: u32,
 }
+
+/// First interactive launch count at which the non-intrusive GitHub Star bar may appear.
+pub const STAR_PROMPT_FIRST_LAUNCH: u32 = 3;
+
+/// Number of additional interactive launches to wait after clicking "Later".
+pub const STAR_PROMPT_SNOOZE_LAUNCHES: u32 = 15;
 
 impl Default for AppConfig {
     fn default() -> Self {
@@ -163,6 +179,11 @@ impl Default for AppConfig {
             search_history: Vec::new(),
             single_instance: true,
             keep_in_tray: true,
+            auto_check_updates: true,
+            skipped_update_version: None,
+            launch_count: 0,
+            star_prompt_dismissed: false,
+            star_prompt_snooze_until: 0,
         }
     }
 }
@@ -210,6 +231,27 @@ impl AppConfig {
             .retain(|existing| !existing.eq_ignore_ascii_case(trimmed));
         self.search_history.insert(0, trimmed.to_string());
         self.search_history.truncate(12);
+    }
+
+    /// Return `true` iff the non-intrusive GitHub Star bar is eligible to appear in this session.
+    #[must_use]
+    pub fn should_show_star_prompt(&self, interactive: bool) -> bool {
+        interactive
+            && !self.star_prompt_dismissed
+            && self.launch_count >= STAR_PROMPT_FIRST_LAUNCH
+            && self.launch_count >= self.star_prompt_snooze_until
+    }
+
+    /// Snooze the non-intrusive GitHub Star prompt for [`STAR_PROMPT_SNOOZE_LAUNCHES`] launches.
+    pub fn snooze_star_prompt(&mut self) {
+        self.star_prompt_snooze_until = self
+            .launch_count
+            .saturating_add(STAR_PROMPT_SNOOZE_LAUNCHES);
+    }
+
+    /// Permanently dismiss the non-intrusive GitHub Star prompt.
+    pub fn dismiss_star_prompt(&mut self) {
+        self.star_prompt_dismissed = true;
     }
 }
 
@@ -482,5 +524,27 @@ mod tests {
         cfg.push_search_history("QUERY-10");
         assert_eq!(cfg.search_history[0], "QUERY-10");
         assert_eq!(cfg.search_history.len(), 12);
+    }
+
+    #[test]
+    fn star_prompt_schedule_snooze_and_permanent_dismiss_work() {
+        let mut cfg = AppConfig::default();
+        assert!(cfg.auto_check_updates);
+        assert!(!cfg.should_show_star_prompt(true));
+        cfg.launch_count = 2;
+        assert!(!cfg.should_show_star_prompt(true));
+        cfg.launch_count = STAR_PROMPT_FIRST_LAUNCH;
+        assert!(!cfg.should_show_star_prompt(false));
+        assert!(cfg.should_show_star_prompt(true));
+
+        cfg.snooze_star_prompt();
+        assert!(!cfg.should_show_star_prompt(true));
+        cfg.launch_count = STAR_PROMPT_FIRST_LAUNCH + STAR_PROMPT_SNOOZE_LAUNCHES - 1;
+        assert!(!cfg.should_show_star_prompt(true));
+        cfg.launch_count = STAR_PROMPT_FIRST_LAUNCH + STAR_PROMPT_SNOOZE_LAUNCHES;
+        assert!(cfg.should_show_star_prompt(true));
+
+        cfg.dismiss_star_prompt();
+        assert!(!cfg.should_show_star_prompt(true));
     }
 }

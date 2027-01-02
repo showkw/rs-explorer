@@ -378,5 +378,22 @@
   "skin_crisp_opaque": "Klares Vollton (RDP)",
   "skin_fluent_ocean": "Fluent Ozean",
   "skin_high_contrast_dark": "Windows Hoher Kontrast (Dunkel)",
-  "skin_high_contrast_light": "Windows Hoher Kontrast (Hell)"
+  "skin_high_contrast_light": "Windows Hoher Kontrast (Hell)",
+  "upd_download": "Update herunterladen",
+  "upd_downloading": "Update wird heruntergeladen",
+  "upd_verifying": "SHA-256 wird geprüft...",
+  "upd_ready_install": "SHA-256 geprüft, bereit zur Installation",
+  "upd_install_restart": "Installieren & neu starten",
+  "upd_skip_version": "Version überspringen",
+  "upd_cancel": "Abbrechen",
+  "upd_cancelled": "Update-Download abgebrochen",
+  "upd_auto_title": "Beim Start automatisch nach Updates suchen",
+  "upd_auto_desc": "Prüft GitHub Releases einmalig beim Start (keine Telemetrie; Download nur nach Bestätigung)",
+  "upd_installing": "Verifiziertes Update wird gestartet...",
+  "star_prompt_text": "Gefällt Ihnen RS Datei-Explorer? Unterstützen Sie das Projekt mit einem Star auf GitHub",
+  "star_prompt_cta": "Star auf GitHub",
+  "star_prompt_later": "Später",
+  "star_prompt_never": "Nicht mehr fragen",
+  "star_prompt_thanks": "Vielen Dank für Ihre Unterstützung von RS Datei-Explorer!",
+  "about_link_star": "Star auf GitHub"
 }

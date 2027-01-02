@@ -75,7 +75,7 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/undo-transfer.gif"><img src="../images/demos/undo-transfer-light.gif" width="380" alt="真实回收站 Ctrl+Z 还原与新建自动重命名"></picture><br><b>♻️ 真实回收站 <code>Ctrl+Z</code> 与异步传输引擎</b><br>支持从真实 Windows 回收站原子还原删除项、新建自动进入原地重命名，以及带实时 MB/s 速度曲线、暂停续传与冲突解决的异步文件传输引擎。</td>
 </tr>
 <tr>
-<td colspan="2" align="center" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/settings-themes.gif"><img src="../images/demos/settings-themes-light.gif" width="780" alt="独立双栏设置页、自由换肤与 7 语免重启热切"></picture><br><b>🎨 独立双栏设置、自由换肤与 7 语免重启切换</b><br>标题栏一键切换浅/深色主题与自定义 JSON 皮肤，自动适配高对比度；全画幅设置页免重启即时切换 7 种语言（380 键），并原样只读保留系统原生配置。</td>
+<td colspan="2" align="center" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/settings-themes.gif"><img src="../images/demos/settings-themes-light.gif" width="780" alt="独立双栏设置页、自由换肤与 7 语免重启热切"></picture><br><b>🎨 独立双栏设置、自由换肤与 7 语免重启切换</b><br>标题栏一键切换浅/深色主题与自定义 JSON 皮肤，自动适配高对比度；全画幅设置页免重启即时切换 7 种语言（397 键），并原样只读保留系统原生配置。</td>
 </tr>
 </table>
 
@@ -94,10 +94,18 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 
 ## 📦 下载
 
-从官方 [GitHub Releases](https://github.com/showkw/rs-explorer/releases) 获取 Windows 便携版压缩包（`x64` / `ARM64`）与 `SHA256SUMS.txt` 校验文件。
+从官方 [GitHub Releases](https://github.com/showkw/rs-explorer/releases) 获取全形态 Windows 官方包（`x64` / `ARM64`）与 `SHA256SUMS.txt` 校验文件：
 
+| 安装形态 | 文件名格式 | 适用场景 |
+| --- | --- | --- |
+| **Windows 原生安装包（`.msi`）** | `rs-explorer-vX.Y.Z-{x64,arm64}.msi` | WiX v5 原生每用户安装、平滑覆盖升级与标准卸载 |
+| **安装向导版（`-setup.exe`）** | `rs-explorer-vX.Y.Z-{x64,arm64}-setup.exe` | 经典 Inno Setup 多语言向导，支持开始菜单与可选桌面快捷方式 |
+| **免安装单文件版（`-portable.exe`）** | `rs-explorer-vX.Y.Z-{x64,arm64}-portable.exe` | 单个可执行文件，随拷随用，无需安装 |
+| **完整便携压缩包（`-portable.zip`）** | `rs-explorer-vX.Y.Z-{x64,arm64}-portable.zip` | 含 `bench-probe.exe`、说明文档与开源许可声明的完整绿色目录 |
+
+- **内置纯 Rust SHA-256 远程 OTA 更新**：自动识别当前安装形态（`.msi` / `-setup.exe` / 绿色便携版），强制核验 `SHA256SUMS.txt` 后一键升级重启（可在「设置 → 常规与启动」自由开关）。
 - 官方构建溯源与开源免费代码签名策略：[代码签名策略](../zh-CN/CODE_SIGNING.md)
-- 更新通道、签名校验与升级数据保护：[更新说明](../zh-CN/guide/settings/updates.md)
+- 版本递增策略、OTA 校验与升级数据保护：[更新说明](../zh-CN/guide/settings/updates.md)
 
 ## 🔒 隐私政策
 

@@ -35,6 +35,8 @@ pub struct StartupArgs {
     pub separate_process: bool,
     pub start_in_background: bool,
     pub initial_virtual: Option<String>,
+    /// Verified `(retiring_pid, creation_filetime)` passed across atomic portable OTA handoff.
+    pub post_ota_wait: Option<(u32, u64)>,
 }
 
 /// Parse startup CLI arguments cleanly into [`StartupArgs`].
@@ -64,6 +66,14 @@ where
             let low = loc.to_ascii_lowercase();
             if is_allowed_virtual_loc(&low) {
                 out.initial_virtual = Some(low);
+            }
+        } else if let Some(raw_wait) = s.strip_prefix(crate::updater::POST_OTA_WAIT_ARG_PREFIX) {
+            if let Some((pid_s, ft_s)) = raw_wait.trim().split_once(':')
+                && let (Ok(pid), Ok(ft)) = (pid_s.parse::<u32>(), ft_s.parse::<u64>())
+                && pid > 0
+                && ft > 0
+            {
+                out.post_ota_wait = Some((pid, ft));
             }
         } else if out.initial_path.is_none() && !s.starts_with("--") {
             out.initial_path = Some(PathBuf::from(os));

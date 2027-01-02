@@ -1,12 +1,41 @@
-//! Strictly opt-in, zero-telemetry GitHub Releases update checker.
+//! Zero-telemetry GitHub Releases update checker and SHA-256 verified OTA engine.
 //!
-//! This module NEVER spawns background polling threads, NEVER telephones home on startup,
-//! and sends zero user/host telemetry. Network requests occur ONLY when the caller explicitly
-//! invokes [`check_latest_github_release`] after a manual user action, strictly querying the
-//! official repository (`showkw/rs-explorer`) over TLS and verifying that release links stay
-//! within `https://github.com/showkw/rs-explorer/`.
+//! Network requests strictly target the official repository (`showkw/rs-explorer`) over TLS 1.2+
+//! with explicit host allowlists on every redirect hop, mandatory `SHA256SUMS.txt` verification,
+//! and zero user/host telemetry.
 
+mod ota;
+mod ota_apply;
+mod ota_fs;
+pub mod sha256;
 mod winhttp;
+#[cfg(windows)]
+mod winhttp_ffi;
+mod winhttp_url;
+
+#[cfg(test)]
+mod tests;
+
+pub use ota::{
+    ALLOWED_ASSET_DOWNLOAD_PREFIX, InstallLaunchOutcome, InstallMode, MAX_CHECKSUMS_BYTES,
+    MAX_OTA_ASSET_BYTES, OtaDownloadProgress, OtaError, OtaPackageKind, ReleaseAsset,
+    VerifiedOtaPackage, cached_install_mode, current_arch_tag, detect_current_install_mode,
+    detect_install_mode_with_dirs, download_and_verify_ota_package, find_checksums_asset,
+    is_safe_asset_filename, sanitize_tag_dir_name, select_ota_asset, validate_official_asset_url,
+    validate_release_asset_binding,
+};
+pub use ota_apply::{
+    OtaInstallOptions, PORTABLE_BACKUP_SUFFIX, POST_OTA_WAIT_ARG_PREFIX, complete_post_ota_handoff,
+    launch_verified_ota_install, launch_verified_ota_install_with_options,
+};
+pub use ota_fs::is_local_disk_path_clean;
+pub use winhttp::ALLOWED_DOWNLOAD_HOSTS;
+
+/// Return `true` iff `url` is a valid HTTPS URL pointing strictly to an allowlisted GitHub host.
+#[must_use]
+pub fn is_allowed_download_url(url: &str) -> bool {
+    winhttp::parse_allowed_https_url(url).is_ok()
+}
 
 use serde::Deserialize;
 use std::cmp::Ordering;
@@ -201,6 +230,7 @@ pub struct ReleaseInfo {
     pub html_url: String,
     pub published_at: Option<String>,
     pub summary: String,
+    pub assets: Vec<ReleaseAsset>,
 }
 
 /// Outcome of a manual GitHub Releases update check.
@@ -215,6 +245,14 @@ pub enum UpdateCheckResult {
 }
 
 #[derive(Debug, Deserialize)]
+struct GitHubAssetDto {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: u64,
+}
+
+#[derive(Debug, Deserialize)]
 struct GitHubReleaseDto {
     tag_name: String,
     html_url: String,
@@ -226,6 +264,8 @@ struct GitHubReleaseDto {
     body: Option<String>,
     #[serde(default)]
     draft: bool,
+    #[serde(default)]
+    assets: Vec<GitHubAssetDto>,
 }
 
 /// Validate that `url` strictly belongs to `https://github.com/showkw/rs-explorer/` with no
@@ -300,6 +340,19 @@ pub fn parse_github_release_json(json: &str) -> Result<ReleaseInfo, String> {
         .filter(|s| !s.is_empty());
 
     let summary = sanitize_summary(dto.body.as_deref(), dto.name.as_deref());
+    let mut assets = Vec::with_capacity(dto.assets.len());
+    for raw_asset in dto.assets {
+        let name = raw_asset.name.trim().to_string();
+        if !is_safe_asset_filename(&name) {
+            return Err(format!("Rejected unsafe release asset filename: '{name}'"));
+        }
+        let download_url = validate_official_asset_url(&raw_asset.browser_download_url)?;
+        assets.push(ReleaseAsset {
+            name,
+            download_url,
+            size: raw_asset.size,
+        });
+    }
 
     Ok(ReleaseInfo {
         tag_name,
@@ -307,6 +360,7 @@ pub fn parse_github_release_json(json: &str) -> Result<ReleaseInfo, String> {
         html_url,
         published_at,
         summary,
+        assets,
     })
 }
 
@@ -364,182 +418,4 @@ pub fn check_latest_github_release(current_version: &str) -> Result<UpdateCheckR
     )?;
 
     process_http_response(current_version, resp.status_code, &resp.body)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn semver_parses_prefixes_prereleases_and_build_metadata() {
-        assert_eq!(
-            parse_semver("v0.2.0"),
-            Some(SemVer {
-                major: 0,
-                minor: 2,
-                patch: 0,
-                pre: None,
-            })
-        );
-        assert_eq!(
-            parse_semver("V1.4.9-rc.1+20260101"),
-            Some(SemVer {
-                major: 1,
-                minor: 4,
-                patch: 9,
-                pre: Some("rc.1".to_string()),
-            })
-        );
-        assert_eq!(parse_semver("0.1.0-beta.2"), parse_semver("v0.1.0-beta.2"));
-
-        // Reject malformed SemVer strings.
-        assert_eq!(parse_semver(""), None);
-        assert_eq!(parse_semver("vv1.0.0"), None);
-        assert_eq!(parse_semver("1.2"), None);
-        assert_eq!(parse_semver("1.2.3.4"), None);
-        assert_eq!(parse_semver("01.2.3"), None);
-        assert_eq!(parse_semver("1.0.0-"), None);
-        assert_eq!(parse_semver("1.0.0-rc.01"), None);
-        assert_eq!(parse_semver("1.0.0-alpha..1"), None);
-        assert_eq!(parse_semver("1.0.0+"), None);
-    }
-
-    #[test]
-    fn semver_ordering_follows_semver_2_spec_for_prereleases() {
-        let v_old = parse_semver("0.1.9").expect("valid");
-        let v_alpha = parse_semver("0.2.0-alpha").expect("valid");
-        let v_alpha1 = parse_semver("0.2.0-alpha.1").expect("valid");
-        let v_num = parse_semver("0.2.0-1").expect("valid");
-        let v_rc1 = parse_semver("0.2.0-rc.1").expect("valid");
-        let v_rc2 = parse_semver("0.2.0-rc.2").expect("valid");
-        let v_rc10 = parse_semver("0.2.0-rc.10").expect("valid");
-        let v_stable = parse_semver("0.2.0").expect("valid");
-
-        assert!(v_old < v_num);
-        assert!(v_num < v_alpha);
-        assert!(v_alpha < v_alpha1);
-        assert!(v_alpha1 < v_rc1);
-        assert!(v_rc1 < v_rc2);
-        assert!(v_rc2 < v_rc10);
-        assert!(v_rc10 < v_stable);
-
-        assert!(is_newer_version("0.1.9", "0.2.0-rc.1"));
-        assert!(is_newer_version("0.2.0-rc.1", "0.2.0"));
-        assert!(is_newer_version("0.2.0-rc.2", "0.2.0-rc.10"));
-        assert!(!is_newer_version("0.2.0", "0.2.0-rc.1"));
-        assert!(!is_newer_version("0.2.0", "0.2.0"));
-        assert!(!is_newer_version("0.2.0", "invalid"));
-    }
-
-    #[test]
-    fn parses_valid_github_release_json_and_normalizes_summary() {
-        let payload = r#"{
-            "tag_name": "v0.2.0",
-            "name": "rs-explorer 0.2.0",
-            "html_url": "https://github.com/showkw/rs-explorer/releases/tag/v0.2.0",
-            "published_at": "2026-05-01T12:00:00Z",
-            "body": "Highlights:\r\n- Faster MFT search\r\n- High contrast theme",
-            "draft": false
-        }"#;
-
-        let info = parse_github_release_json(payload).expect("valid release JSON");
-        assert_eq!(info.tag_name, "v0.2.0");
-        assert_eq!(info.version, parse_semver("0.2.0").expect("valid"));
-        assert_eq!(
-            info.html_url,
-            "https://github.com/showkw/rs-explorer/releases/tag/v0.2.0"
-        );
-        assert_eq!(info.published_at.as_deref(), Some("2026-05-01T12:00:00Z"));
-        assert_eq!(
-            info.summary,
-            "Highlights:\n- Faster MFT search\n- High contrast theme"
-        );
-    }
-
-    #[test]
-    fn rejects_untrusted_or_spoofed_release_urls_and_drafts() {
-        let bad_urls = [
-            "https://evil.example/showkw/rs-explorer/releases/tag/v0.2.0",
-            "http://github.com/showkw/rs-explorer/releases/tag/v0.2.0",
-            "https://github.com.evil.example/showkw/rs-explorer/releases/tag/v0.2.0",
-            "https://github.com/showkw/rs-explorer-fork/releases/tag/v0.2.0",
-            "https://github.com/showkw/rs-explorer/../../attacker/repo/releases/tag/v0.2.0",
-            "https://github.com/showkw/rs-explorer/releases/tag/v0.2.0\\evil",
-            "https://github.com/showkw/rs-explorer/@evil.example",
-        ];
-
-        for url in bad_urls {
-            let payload = serde_json::json!({
-                "tag_name": "v0.2.0",
-                "html_url": url,
-                "body": "spoof"
-            })
-            .to_string();
-            let err = parse_github_release_json(&payload)
-                .expect_err(&format!("URL must be rejected: {url}"));
-            assert!(err.contains("Rejected"), "unexpected error: {err}");
-        }
-
-        let draft_payload = r#"{
-            "tag_name": "v0.2.0",
-            "html_url": "https://github.com/showkw/rs-explorer/releases/tag/v0.2.0",
-            "draft": true
-        }"#;
-        assert!(parse_github_release_json(draft_payload).is_err());
-    }
-
-    #[test]
-    fn evaluates_update_transitions_and_enforces_anti_rollback() {
-        let release = parse_github_release_json(
-            r#"{
-                "tag_name": "v0.2.0",
-                "html_url": "https://github.com/showkw/rs-explorer/releases/tag/v0.2.0",
-                "body": "Release notes"
-            }"#,
-        )
-        .expect("valid release");
-
-        assert_eq!(
-            evaluate_release("0.1.0", release.clone()).expect("eval"),
-            UpdateCheckResult::UpdateAvailable(release.clone())
-        );
-        assert_eq!(
-            evaluate_release("0.2.0-rc.1", release.clone()).expect("eval"),
-            UpdateCheckResult::UpdateAvailable(release.clone())
-        );
-        assert_eq!(
-            evaluate_release("0.2.0", release.clone()).expect("eval"),
-            UpdateCheckResult::UpToDate {
-                current: "0.2.0".to_string(),
-                latest: "0.2.0".to_string(),
-            }
-        );
-        // Anti-rollback: newer local build than latest tag reports UpToDate.
-        assert_eq!(
-            evaluate_release("0.3.0", release).expect("eval"),
-            UpdateCheckResult::UpToDate {
-                current: "0.3.0".to_string(),
-                latest: "0.2.0".to_string(),
-            }
-        );
-        // Invalid current version fails fast without network.
-        assert!(check_latest_github_release("not-a-version").is_err());
-
-        // HTTP 404 maps cleanly to `NoReleasesYet`; unexpected statuses fail explicitly.
-        assert_eq!(
-            process_http_response("0.1.0", 404, "").expect("404 handling"),
-            UpdateCheckResult::NoReleasesYet
-        );
-        assert!(process_http_response("0.1.0", 503, "").is_err());
-    }
-
-    #[test]
-    fn user_agent_strips_control_chars_and_crlf() {
-        assert_eq!(winhttp::format_user_agent("0.1.0"), "rs-explorer/0.1.0");
-        assert_eq!(
-            winhttp::format_user_agent("0.1.0\r\nX-Injected: 1"),
-            "rs-explorer/0.1.0X-Injected1"
-        );
-        assert_eq!(winhttp::format_user_agent("   "), "rs-explorer/unknown");
-    }
 }

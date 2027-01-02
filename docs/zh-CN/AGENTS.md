@@ -92,4 +92,5 @@ tools/bench-probe         → 量化性能探针（目录枚举、10 万条自�
 
 - **欢迎社区 PR**：提交前请先阅读 [贡献指南](CONTRIBUTING.md)。
 - **分支与提交**：主分支为 `master`；使用 Conventional Commits（`feat(ui): ...`、`fix(shell): ...`、`perf(core): ...`、`docs: ...`）。仅提交本任务改动，推送与打发布标签（`v*`）由维护者确认执行。
+- **语义化版本发布规则（`v1.0.0+`）**：严格遵守 SemVer 2.0.0——Bug 修复合并发布累加第三位修订号（`1.0.x`），大功能更新累加第二位次版本号（`1.x.0`），架构重构或破坏性更新累加第一位主版本号（`x.0.0`）。每个正式版本同时为 `x64` 与 `ARM64` 产出 4 种 Windows 分发包（`-setup.exe`、`.msi`、`-portable.exe`、`-portable.zip`）与统一 `SHA256SUMS.txt`。
 - **高信任供应链防线**：CI 自动运行最小权限 SHA 固定检查、`cargo-deny`、Trojan Source 拦截、600 行/10 文件治理、`THIRD-PARTY-NOTICES.txt` 校验、四层安全防线与全量 E2E。

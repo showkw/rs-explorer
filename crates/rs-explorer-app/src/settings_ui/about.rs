@@ -138,7 +138,7 @@ pub(super) fn render_about_page(
                                         .child(s.about_copyright),
                                 )
                                 .when_some(
-                                    render_update_status_badge(
+                                    crate::actions::ota_bar::render_about_update_panel(
                                         &app.integrations.update_state,
                                         theme,
                                         cx,
@@ -327,8 +327,25 @@ pub(super) fn render_about_page(
                             div()
                                 .flex()
                                 .items_center()
+                                .flex_wrap()
                                 .gap_3()
                                 .child(link_chip("lnk-repo", s.about_link_repo, REPO_URL, theme, cx))
+                                .child(
+                                    div()
+                                        .id("lnk-star")
+                                        .px_2()
+                                        .py_1()
+                                        .rounded(px(4.0))
+                                        .cursor_pointer()
+                                        .text_xs()
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(theme.accent)
+                                        .hover(|st| st.bg(theme.row_hover_bg))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.star_repo_clicked(window, cx);
+                                        }))
+                                        .child(s.about_link_star),
+                                )
                                 .child(link_chip("lnk-issues", s.about_issues, ISSUES_URL, theme, cx))
                                 .child(link_chip(
                                     "lnk-disc",
@@ -414,83 +431,6 @@ pub(super) fn render_about_page(
             theme,
         ))
         .into_any_element()
-}
-
-fn render_update_status_badge(
-    state: &UpdateUiState,
-    theme: &ExplorerTheme,
-    cx: &mut Context<ExplorerApp>,
-) -> Option<AnyElement> {
-    let s = current_strings();
-    match state {
-        UpdateUiState::Idle => None,
-        UpdateUiState::Checking => Some(
-            div()
-                .mt_1()
-                .text_xs()
-                .text_color(theme.text_secondary)
-                .child(s.upd_checking)
-                .into_any_element(),
-        ),
-        UpdateUiState::UpToDate { latest } => Some(
-            div()
-                .mt_1()
-                .text_xs()
-                .text_color(theme.accent)
-                .child(format!("{} ({latest})", s.upd_up_to_date))
-                .into_any_element(),
-        ),
-        UpdateUiState::NoReleases => Some(
-            div()
-                .mt_1()
-                .text_xs()
-                .text_color(theme.text_muted)
-                .child(s.upd_no_releases)
-                .into_any_element(),
-        ),
-        UpdateUiState::Failed(err) => Some(
-            div()
-                .mt_1()
-                .text_xs()
-                .text_color(theme.danger)
-                .child(format!("{}: {err}", s.upd_failed))
-                .into_any_element(),
-        ),
-        UpdateUiState::Available(info) => {
-            let url = info.html_url.clone();
-            let tag = info.tag_name.clone();
-            Some(
-                div()
-                    .mt_1()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.accent)
-                            .child(format!("{}: {tag}", s.upd_available)),
-                    )
-                    .child(
-                        div()
-                            .id("about-open-release-btn")
-                            .px_2()
-                            .py_0p5()
-                            .rounded(px(4.0))
-                            .bg(theme.accent)
-                            .text_xs()
-                            .text_color(theme.surface_bg)
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, window, _| {
-                                this.open_external_url(&url, window);
-                            }))
-                            .child(s.upd_open_release),
-                    )
-                    .into_any_element(),
-            )
-        }
-    }
 }
 
 fn link_chip(

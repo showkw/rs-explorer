@@ -108,13 +108,14 @@
 - [x] 预览窗格与 Quick Look 零依赖纯 Rust 20+ 语言代码语法高亮（浅/深色自适应）、详细信息窗格零依赖 JPEG EXIF 相机元数据与纯 Rust 音视频媒体元数据解析（WAV/FLAC/MP3/MP4 时长、比特率、标题、艺术家、唱片集，总 I/O ≤ 256 KiB）；持续扩展 PDF 翻页与音视频播放
 
 ## 十、多语言、皮肤、开源治理、性能与发布 (i18n, Skins, Governance & Release)
-- [x] 全部界面文案外置为 7 语独立 JSON 词典（`crates/rs-explorer-core/locales/*.json`，380 项零代码内嵌翻译），自动跟随 Windows 系统显示语言（`GetUserDefaultUILanguage` / `RS_EXPLORER_LANG`）并支持在独立「设置」页内免重启即时切换语言，由 CI 自动校验键一致性
+- [x] 全部界面文案外置为 7 语独立 JSON 词典（`crates/rs-explorer-core/locales/*.json`，397 项零代码内嵌翻译），自动跟随 Windows 系统显示语言（`GetUserDefaultUILanguage` / `RS_EXPLORER_LANG`）并支持在独立「设置」页内免重启即时切换语言，由 CI 自动校验键一致性
 - [x] 参考 Argus 风格的独立双栏「设置」与「关于」标签页（语言与外观 / 常规与启动 / 文件与查看 / 搜索与索引 / 快捷键 / 数据与重置 / 含脱敏诊断复制与 AGPL 声明的关于页）
 - [x] 可替换 JSON 皮肤引擎（内置原汁原味 Windows 11 / 清爽纯色 / 深海晴空，支持 `%APPDATA%\rs-explorer\themes\*.json` 异步热加载）
 - [x] 原子配置持久化（`.tmp` + `sync_all` + `.bak` + `MoveFileExW`）与损坏自动恢复
 - [x] 全量真实 E2E 自动化验证工程（`crates/rs-explorer-e2e` / `cargo e2e`）与 `bench-probe` 性能基准探针
 - [x] 自由开源 `AGPL-3.0-or-later` 协议、自动生成与校验 `THIRD-PARTY-NOTICES.txt`、[隐私政策](PRIVACY.md)、[代码签名策略](CODE_SIGNING.md)、[更新说明](guide/settings/updates.md)、完整中英双语文档体系及全套 CI/CD 工作流
-- [x] 应用内零遥测手动 GitHub Releases 更新检查（关于页按需触发、SemVer 2.0.0 防回退校验、官方仓库 HTTPS 链接防劫持与 WinHTTP TLS 1.2+ 直连）
+- [x] 内置零新增依赖纯 Rust SHA-256 远程 OTA 更新引擎（WinHTTP TLS 1.2+ 白名单逐跳校验、SemVer 2.0.0 防降级、句柄锁定零 TOCTOU 重校验、`.msi`/`-setup.exe`/原子 NTFS 便携版热替换）与无干扰 GitHub Star 提示栏
+- [x] Windows 多形态双架构发布（`x64` 与 `ARM64`：`.msi`、`-setup.exe`、`-portable.exe`、`-portable.zip` 与交叉核验 `SHA256SUMS.txt`）
 - [ ] 接入 SignPath Foundation 免费开源 Authenticode 代码签名与 WinGet / Scoop / MSIX 多渠道分发
 - [x] 自动化性能/内存、四层 SAST/Miri/Kani/LibAFL/红队安全与全历史缺陷防回归门禁接入 CI（`scripts/ci-perf-gate.ps1` + `e2e_regression_gates.rs` + `e2e_redteam_gates.rs` + `e2e_redteam_corpus.rs`）
 - [x] 系统高对比度无障碍模式自动检测与 WCAG ≥ 4.5:1 系统色自适应皮肤（`SPI_GETHIGHCONTRAST` + `GetSysColor`）

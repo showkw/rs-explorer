@@ -1,0 +1,70 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="RS File Explorer"
+           Manufacturer="rs-explorer contributors"
+           Version="$(var.Version)"
+           UpgradeCode="7B2C8A5E-4F1D-4C3B-9E8A-2D6F1B8C9E04"
+           Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed."
+                  AllowSameVersionUpgrades="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="AppIcon.ico" SourceFile="$(var.AssetsDir)\rs-explorer.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/showkw/rs-explorer" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/showkw/rs-explorer/issues" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="RS File Explorer" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="RS File Explorer" />
+    </StandardDirectory>
+
+    <Feature Id="MainFeature" Title="RS File Explorer" Level="1">
+      <ComponentRef Id="MainFiles" />
+      <ComponentRef Id="ApplicationShortcuts" />
+    </Feature>
+
+    <Component Id="MainFiles" Directory="INSTALLFOLDER" Guid="2F8A4D1C-9E3B-4A72-8C5E-1D9B7F4A2E01">
+      <File Id="RsExplorerExe" Source="$(var.BinDir)\rs-explorer.exe" />
+      <File Id="BenchProbeExe" Source="$(var.BinDir)\bench-probe.exe" />
+      <File Id="LicenseFile" Source="$(var.RepoRoot)\LICENSE" />
+      <File Id="ReadmeFile" Source="$(var.RepoRoot)\README.md" />
+      <File Id="PrivacyFile" Source="$(var.RepoRoot)\PRIVACY.md" />
+      <File Id="NoticesFile" Source="$(var.RepoRoot)\THIRD-PARTY-NOTICES.txt" />
+      <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\rs-explorer\Install\Msi" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="ApplicationShortcuts" Directory="ApplicationProgramsFolder" Guid="8C1E5F9A-3D24-4B68-A9E1-5F7C2B8D4A02">
+      <Shortcut Id="StartMenuShortcut"
+                Name="RS File Explorer"
+                Description="Ultra-fast native Windows 11 File Explorer built in Rust + GPUI"
+                Target="[INSTALLFOLDER]rs-explorer.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="AppIcon.ico">
+        <ShortcutProperty Key="System.AppUserModel.ID" Value="showkw.rs-explorer.Desktop" />
+      </Shortcut>
+      <RemoveFolder Id="RemoveAppProgramsFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\rs-explorer\Install\Msi" Name="StartMenuInstalled" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <CustomAction Id="LaunchAppAfterOta"
+                  FileRef="RsExplorerExe"
+                  ExeCommand=""
+                  Execute="immediate"
+                  Return="asyncNoWait" />
+    <CustomAction Id="LaunchAppAfterOtaSeparate"
+                  FileRef="RsExplorerExe"
+                  ExeCommand="--separate-process"
+                  Execute="immediate"
+                  Return="asyncNoWait" />
+
+    <InstallExecuteSequence>
+      <Custom Action="LaunchAppAfterOta" After="InstallFinalize" Condition='OTA_RELAUNCH="1" AND NOT OTA_SEPARATE="1" AND NOT REMOVE="ALL"' />
+      <Custom Action="LaunchAppAfterOtaSeparate" After="InstallFinalize" Condition='OTA_RELAUNCH="1" AND OTA_SEPARATE="1" AND NOT REMOVE="ALL"' />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

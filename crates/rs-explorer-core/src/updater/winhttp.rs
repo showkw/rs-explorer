@@ -1,163 +1,35 @@
-//! Minimal, zero-dependency Windows `winhttp.dll` HTTPS GET client for opt-in release checks.
+//! Minimal, zero-dependency Windows `winhttp.dll` HTTPS client for release checks & OTA downloads.
 //!
-//! Enforces TLS (`WINHTTP_FLAG_SECURE`, TLS 1.2+), disallows HTTPS-to-HTTP redirect downgrades,
-//! applies strict 8-second timeouts, caps response body size at 256 KiB, and releases all WinHTTP
-//! handles deterministically via RAII guards.
+//! Enforces TLS 1.2+, explicit timeouts, strict host allowlists on manual redirect hops
+//! (`WINHTTP_OPTION_REDIRECT_POLICY_NEVER`), bounded payload caps, streaming SHA-256 hashing,
+//! cooperative cancellation, and deterministic RAII handle cleanup.
 
-/// Hard cap on response payload size (256 KiB) to bound memory allocation on untrusted input.
-pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+use std::sync::atomic::AtomicBool;
 
-/// Network timeout applied to DNS resolve, TCP connect, send, and receive (8 seconds).
-pub const REQUEST_TIMEOUT_MS: i32 = 8_000;
-
-/// Sanitize a version string into an RFC 7230-safe `User-Agent` value (`rs-explorer/<ver>`).
-///
-/// Strips control characters, whitespace, and non-token symbols so user-agent formatting can
-/// never inject HTTP headers or leak host/OS telemetry.
-#[must_use]
-pub(crate) fn format_user_agent(current_version: &str) -> String {
-    let clean: String = current_version
-        .trim()
-        .bytes()
-        .filter(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+' | b'_'))
-        .take(64)
-        .map(char::from)
-        .collect();
-    if clean.is_empty() {
-        "rs-explorer/unknown".to_string()
-    } else {
-        format!("rs-explorer/{clean}")
-    }
-}
-
-/// Raw HTTP status code and UTF-8 body returned by [`https_get_github_release`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct HttpGetResponse {
-    pub status_code: u32,
-    pub body: String,
-}
+pub use super::winhttp_url::ALLOWED_DOWNLOAD_HOSTS;
+#[cfg(not(windows))]
+use super::winhttp_url::{DownloadOutcome, HttpGetResponse};
+pub(crate) use super::winhttp_url::{WinHttpDownloadError, parse_allowed_https_url};
+#[cfg(test)]
+pub(crate) use super::winhttp_url::{format_user_agent, resolve_redirect_url};
 
 #[cfg(windows)]
 mod imp {
-    use super::{HttpGetResponse, MAX_RESPONSE_BYTES, REQUEST_TIMEOUT_MS, format_user_agent};
+    use super::super::sha256::Sha256;
+    use super::super::winhttp_ffi as ffi;
+    use super::super::winhttp_ffi::WinHttpHandle;
+    use super::super::winhttp_url::{
+        DOWNLOAD_RECEIVE_TIMEOUT_MS, DownloadOutcome, HttpGetResponse, MAX_REDIRECT_HOPS,
+        MAX_RESPONSE_BYTES, REQUEST_TIMEOUT_MS, WinHttpDownloadError, format_user_agent,
+        parse_allowed_https_url, resolve_redirect_url,
+    };
     use std::ffi::c_void;
-    use windows::Win32::Foundation::GetLastError;
+    use std::io::Write;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, GetLastError};
     use windows_core::{BOOL, PCWSTR, w};
 
-    const WINHTTP_ACCESS_TYPE_DEFAULT_PROXY: u32 = 0;
-    const WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY: u32 = 4;
-    const INTERNET_DEFAULT_HTTPS_PORT: u16 = 443;
-    const WINHTTP_FLAG_REFRESH: u32 = 0x0000_0100;
-    const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
-    const WINHTTP_OPTION_SECURE_PROTOCOLS: u32 = 84;
-    const WINHTTP_OPTION_REDIRECT_POLICY: u32 = 88;
-    const WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP: u32 = 1;
-    const WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2: u32 = 0x0000_0800;
-    const WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3: u32 = 0x0000_2000;
-    const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
-    const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
-
-    mod ffi {
-        use std::ffi::c_void;
-        use windows_core::{BOOL, PCWSTR};
-
-        windows_core::link!("winhttp.dll" "system" fn WinHttpOpen(
-            pszagentw: PCWSTR,
-            dwaccesstype: u32,
-            pszproxyw: PCWSTR,
-            pszproxybypassw: PCWSTR,
-            dwflags: u32
-        ) -> *mut c_void);
-
-        windows_core::link!("winhttp.dll" "system" fn WinHttpSetTimeouts(
-            hinternet: *mut c_void,
-            nresolvetimeout: i32,
-            nconnecttimeout: i32,
-            nsendtimeout: i32,
-            nreceivetimeout: i32
-        ) -> BOOL);
-
-        windows_core::link!("winhttp.dll" "system" fn WinHttpSetOption(
-            hinternet: *const c_void,
-            dwoption: u32,
-            lpbuffer: *const c_void,
-            dwbufferlength: u32
-        ) -> BOOL);
-
-        windows_core::link!("winhttp.dll" "system" fn WinHttpConnect(
-            hsession: *mut c_void,
-            pswzservername: PCWSTR,
-            nserverport: u16,
-            dwreserved: u32
-        ) -> *mut c_void);
-
-        windows_core::link!("winhttp.dll" "system" fn WinHttpOpenRequest(
-            hconnect: *mut c_void,
-            pwszverb: PCWSTR,
-            pwszobjectname: PCWSTR,
-            pwszversion: PCWSTR,
-            pwszreferrer: PCWSTR,
-            ppwszaccepttypes: *const PCWSTR,
-            dwflags: u32
-        ) -> *mut c_void);
-
-        windows_core::link!("winhttp.dll" "system" fn WinHttpSendRequest(
-            hrequest: *mut c_void,
-            lpszheaders: PCWSTR,
-            dwheaderslength: u32,
-            lpoptional: *const c_void,
-            dwoptionallength: u32,
-            dwtotallength: u32,
-            dwcontext: usize
-        ) -> BOOL);
-
-        windows_core::link!("winhttp.dll" "system" fn WinHttpReceiveResponse(
-            hrequest: *mut c_void,
-            lpreserved: *mut c_void
-        ) -> BOOL);
-
-        windows_core::link!("winhttp.dll" "system" fn WinHttpQueryHeaders(
-            hrequest: *mut c_void,
-            dwinfolevel: u32,
-            pwszname: PCWSTR,
-            lpbuffer: *mut c_void,
-            lpdwbufferlength: *mut u32,
-            lpdwindex: *mut u32
-        ) -> BOOL);
-
-        windows_core::link!("winhttp.dll" "system" fn WinHttpReadData(
-            hrequest: *mut c_void,
-            lpbuffer: *mut c_void,
-            dwnumberofbytestoread: u32,
-            lpdwnumberofbytesread: *mut u32
-        ) -> BOOL);
-
-        windows_core::link!("winhttp.dll" "system" fn WinHttpCloseHandle(
-            hinternet: *mut c_void
-        ) -> BOOL);
-    }
-
-    /// RAII wrapper guaranteeing `WinHttpCloseHandle` runs on all exits in LIFO order.
-    struct WinHttpHandle(*mut c_void);
-
-    impl WinHttpHandle {
-        fn new(raw: *mut c_void) -> Option<Self> {
-            (!raw.is_null()).then_some(Self(raw))
-        }
-
-        fn raw(&self) -> *mut c_void {
-            self.0
-        }
-    }
-
-    impl Drop for WinHttpHandle {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                // SAFETY: `self.0` is an exclusively owned live WinHTTP handle.
-                let _ = unsafe { ffi::WinHttpCloseHandle(self.0) };
-            }
-        }
-    }
+    const MAX_HEADER_BYTES: u32 = 16 * 1024;
 
     fn to_wide_null(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -180,21 +52,16 @@ mod imp {
         }
     }
 
-    /// Perform a single HTTPS GET request to `https://api.github.com/repos/showkw/rs-explorer/releases/latest`.
-    pub(crate) fn https_get_github_release(
-        host: &str,
-        path: &str,
+    fn open_tls_session(
         current_version: &str,
-    ) -> Result<HttpGetResponse, String> {
+        receive_timeout_ms: i32,
+    ) -> Result<WinHttpHandle, String> {
         let user_agent = to_wide_null(&format_user_agent(current_version));
-        let host_w = to_wide_null(host);
-        let path_w = to_wide_null(path);
-
-        // SAFETY: `user_agent` is a valid NUL-terminated UTF-16 string; proxy pointers are null.
+        // SAFETY: `user_agent` is NUL-terminated UTF-16; proxy pointers are null.
         let session_raw = unsafe {
             let h = ffi::WinHttpOpen(
                 PCWSTR(user_agent.as_ptr()),
-                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                ffi::WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                 PCWSTR::null(),
                 PCWSTR::null(),
                 0,
@@ -202,7 +69,7 @@ mod imp {
             if h.is_null() {
                 ffi::WinHttpOpen(
                     PCWSTR(user_agent.as_ptr()),
-                    WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                    ffi::WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                     PCWSTR::null(),
                     PCWSTR::null(),
                     0,
@@ -214,14 +81,14 @@ mod imp {
         let session = WinHttpHandle::new(session_raw)
             .ok_or_else(|| format!("WinHttpOpen failed (Win32 error {})", last_error_code()))?;
 
-        // SAFETY: `session` is a valid WinHTTP session handle; timeouts are positive milliseconds.
+        // SAFETY: `session` is a valid WinHTTP handle; all timeouts are positive milliseconds.
         if !unsafe {
             ffi::WinHttpSetTimeouts(
                 session.raw(),
                 REQUEST_TIMEOUT_MS,
                 REQUEST_TIMEOUT_MS,
                 REQUEST_TIMEOUT_MS,
-                REQUEST_TIMEOUT_MS,
+                receive_timeout_ms,
             )
         }
         .as_bool()
@@ -233,21 +100,111 @@ mod imp {
         }
 
         // Enforce TLS 1.2+ (preferring TLS 1.3 when supported by Windows Schannel).
-        let tls12_13 = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
-        if !set_u32_option(&session, WINHTTP_OPTION_SECURE_PROTOCOLS, tls12_13).as_bool() {
-            let _ = set_u32_option(
+        let tls12_13 =
+            ffi::WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | ffi::WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+        if !set_u32_option(&session, ffi::WINHTTP_OPTION_SECURE_PROTOCOLS, tls12_13).as_bool()
+            && !set_u32_option(
                 &session,
-                WINHTTP_OPTION_SECURE_PROTOCOLS,
-                WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2,
-            );
+                ffi::WINHTTP_OPTION_SECURE_PROTOCOLS,
+                ffi::WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2,
+            )
+            .as_bool()
+        {
+            return Err(format!(
+                "Failed to enforce TLS 1.2+ on WinHTTP session (Win32 error {})",
+                last_error_code()
+            ));
         }
+        Ok(session)
+    }
+
+    fn query_status_code(request: &WinHttpHandle) -> Result<u32, String> {
+        let mut status_code: u32 = 0;
+        let mut status_len = std::mem::size_of::<u32>() as u32;
+        let mut header_index: u32 = 0;
+        // SAFETY: `request` received a response; `status_code` is a 4-byte buffer for `QUERY_FLAG_NUMBER`.
+        if !unsafe {
+            ffi::WinHttpQueryHeaders(
+                request.raw(),
+                ffi::WINHTTP_QUERY_STATUS_CODE | ffi::WINHTTP_QUERY_FLAG_NUMBER,
+                PCWSTR::null(),
+                (&mut status_code as *mut u32).cast::<c_void>(),
+                &mut status_len,
+                &mut header_index,
+            )
+        }
+        .as_bool()
+        {
+            return Err(format!(
+                "WinHttpQueryHeaders(status) failed (Win32 error {})",
+                last_error_code()
+            ));
+        }
+        Ok(status_code)
+    }
+
+    fn query_wide_header(request: &WinHttpHandle, info_level: u32) -> Option<String> {
+        let mut byte_len: u32 = 0;
+        let mut idx: u32 = 0;
+        // SAFETY: Sizing query with null buffer per WinHTTP contract.
+        let _ = unsafe {
+            ffi::WinHttpQueryHeaders(
+                request.raw(),
+                info_level,
+                PCWSTR::null(),
+                std::ptr::null_mut(),
+                &mut byte_len,
+                &mut idx,
+            )
+        };
+        if last_error_code() != ERROR_INSUFFICIENT_BUFFER.0
+            || byte_len == 0
+            || byte_len > MAX_HEADER_BYTES
+        {
+            return None;
+        }
+        let mut buf = vec![0u16; (byte_len as usize).div_ceil(2)];
+        let mut out_bytes = (buf.len() * 2) as u32;
+        idx = 0;
+        // SAFETY: `buf` is writable for `out_bytes` bytes.
+        let ok = unsafe {
+            ffi::WinHttpQueryHeaders(
+                request.raw(),
+                info_level,
+                PCWSTR::null(),
+                buf.as_mut_ptr().cast::<c_void>(),
+                &mut out_bytes,
+                &mut idx,
+            )
+        };
+        if !ok.as_bool() {
+            return None;
+        }
+        let units = ((out_bytes as usize) / 2).min(buf.len());
+        let trimmed = buf[..units]
+            .iter()
+            .take_while(|&&u| u != 0)
+            .copied()
+            .collect::<Vec<u16>>();
+        Some(String::from_utf16_lossy(&trimmed))
+    }
+
+    fn send_https_get(
+        session: &WinHttpHandle,
+        host: &str,
+        path: &str,
+        extra_headers: Option<&str>,
+        redirect_policy: u32,
+    ) -> Result<(WinHttpHandle, WinHttpHandle), String> {
+        let host_w = to_wide_null(host);
+        let path_w = to_wide_null(path);
 
         // SAFETY: `session` is valid and `host_w` is NUL-terminated UTF-16.
         let connect = WinHttpHandle::new(unsafe {
             ffi::WinHttpConnect(
                 session.raw(),
                 PCWSTR(host_w.as_ptr()),
-                INTERNET_DEFAULT_HTTPS_PORT,
+                ffi::INTERNET_DEFAULT_HTTPS_PORT,
                 0,
             )
         })
@@ -262,7 +219,7 @@ mod imp {
                 PCWSTR::null(),
                 PCWSTR::null(),
                 std::ptr::null(),
-                WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH,
+                ffi::WINHTTP_FLAG_SECURE | ffi::WINHTTP_FLAG_REFRESH,
             )
         })
         .ok_or_else(|| {
@@ -272,23 +229,30 @@ mod imp {
             )
         })?;
 
-        // Prevent silent HTTPS -> HTTP downgrade redirects.
-        let _ = set_u32_option(
+        if !set_u32_option(
             &request,
-            WINHTTP_OPTION_REDIRECT_POLICY,
-            WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP,
-        );
+            ffi::WINHTTP_OPTION_REDIRECT_POLICY,
+            redirect_policy,
+        )
+        .as_bool()
+        {
+            return Err(format!(
+                "WinHttpSetOption(REDIRECT_POLICY) failed (Win32 error {})",
+                last_error_code()
+            ));
+        }
 
-        let headers = to_wide_null(
-            "Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n",
-        );
-        let headers_len = headers.len().saturating_sub(1) as u32;
+        let headers_w = extra_headers.map(to_wide_null);
+        let (headers_ptr, headers_len) = match &headers_w {
+            Some(buf) => (PCWSTR(buf.as_ptr()), buf.len().saturating_sub(1) as u32),
+            None => (PCWSTR::null(), 0),
+        };
 
-        // SAFETY: `request` is valid and `headers` is NUL-terminated UTF-16 with exact length `headers_len`.
+        // SAFETY: `request` is valid; `headers_ptr` is null or NUL-terminated UTF-16 with `headers_len`.
         if !unsafe {
             ffi::WinHttpSendRequest(
                 request.raw(),
-                PCWSTR(headers.as_ptr()),
+                headers_ptr,
                 headers_len,
                 std::ptr::null(),
                 0,
@@ -312,36 +276,31 @@ mod imp {
             ));
         }
 
-        let mut status_code: u32 = 0;
-        let mut status_len = std::mem::size_of::<u32>() as u32;
-        let mut header_index: u32 = 0;
-        // SAFETY: `request` received a response; `status_code` is a 4-byte buffer matching `QUERY_FLAG_NUMBER`.
-        if !unsafe {
-            ffi::WinHttpQueryHeaders(
-                request.raw(),
-                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                PCWSTR::null(),
-                (&mut status_code as *mut u32).cast::<c_void>(),
-                &mut status_len,
-                &mut header_index,
-            )
-        }
-        .as_bool()
-        {
-            return Err(format!(
-                "WinHttpQueryHeaders(status) failed (Win32 error {})",
-                last_error_code()
-            ));
-        }
+        Ok((connect, request))
+    }
 
-        // Short-circuit 404 (no published releases yet) without allocating body storage.
+    /// Perform a single HTTPS GET request to the official GitHub Releases latest endpoint.
+    pub(crate) fn https_get_github_release(
+        host: &str,
+        path: &str,
+        current_version: &str,
+    ) -> Result<HttpGetResponse, String> {
+        let session = open_tls_session(current_version, REQUEST_TIMEOUT_MS)?;
+        let (_connect, request) = send_https_get(
+            &session,
+            host,
+            path,
+            Some("Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n"),
+            ffi::WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
+        )?;
+        let status_code = query_status_code(&request)?;
+
         if status_code == 404 {
             return Ok(HttpGetResponse {
                 status_code,
                 body: String::new(),
             });
         }
-
         if status_code != 200 {
             return Err(format!("GitHub Releases API returned HTTP {status_code}"));
         }
@@ -350,7 +309,7 @@ mod imp {
         let mut chunk = [0u8; 8192];
         loop {
             let mut bytes_read: u32 = 0;
-            // SAFETY: `request` is open with an active response body; `chunk` is writable for `chunk.len()` bytes.
+            // SAFETY: `request` has an active response body; `chunk` is writable for `chunk.len()` bytes.
             let ok = unsafe {
                 ffi::WinHttpReadData(
                     request.raw(),
@@ -382,14 +341,149 @@ mod imp {
 
         let body = String::from_utf8(raw_body)
             .map_err(|err| format!("GitHub Releases API returned non-UTF-8 payload: {err}"))?;
-
         Ok(HttpGetResponse { status_code, body })
+    }
+
+    /// Stream an HTTPS asset to `writer` while enforcing [`super::ALLOWED_DOWNLOAD_HOSTS`] on
+    /// every manual redirect hop, computing SHA-256 on the fly, and honoring cooperative cancel.
+    pub(crate) fn https_download_stream<W, F>(
+        initial_url: &str,
+        current_version: &str,
+        max_bytes: u64,
+        writer: &mut W,
+        cancelled: &AtomicBool,
+        mut on_progress: F,
+    ) -> Result<DownloadOutcome, WinHttpDownloadError>
+    where
+        W: Write,
+        F: FnMut(u64, Option<u64>),
+    {
+        if cancelled.load(Ordering::Acquire) {
+            return Err(WinHttpDownloadError::Cancelled);
+        }
+        let mut current =
+            parse_allowed_https_url(initial_url).map_err(WinHttpDownloadError::Network)?;
+        let session = open_tls_session(current_version, DOWNLOAD_RECEIVE_TIMEOUT_MS)
+            .map_err(WinHttpDownloadError::Network)?;
+
+        for hop in 0..=MAX_REDIRECT_HOPS {
+            if cancelled.load(Ordering::Acquire) {
+                return Err(WinHttpDownloadError::Cancelled);
+            }
+            let (_connect, request) = send_https_get(
+                &session,
+                &current.host,
+                &current.path_and_query,
+                None,
+                ffi::WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
+            )
+            .map_err(WinHttpDownloadError::Network)?;
+
+            let status = query_status_code(&request).map_err(WinHttpDownloadError::Network)?;
+            if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                if hop == MAX_REDIRECT_HOPS {
+                    return Err(WinHttpDownloadError::Network(format!(
+                        "Exceeded maximum redirect hops ({MAX_REDIRECT_HOPS})"
+                    )));
+                }
+                let loc =
+                    query_wide_header(&request, ffi::WINHTTP_QUERY_LOCATION).ok_or_else(|| {
+                        WinHttpDownloadError::Network(format!(
+                            "HTTP {status} redirect missing Location header"
+                        ))
+                    })?;
+                current =
+                    resolve_redirect_url(&current, &loc).map_err(WinHttpDownloadError::Network)?;
+                continue;
+            }
+            if status != 200 {
+                return Err(WinHttpDownloadError::Network(format!(
+                    "Asset download returned unexpected HTTP {status}"
+                )));
+            }
+
+            let content_length = query_wide_header(&request, ffi::WINHTTP_QUERY_CONTENT_LENGTH)
+                .and_then(|s| s.trim().parse::<u64>().ok());
+            if let Some(len) = content_length
+                && len > max_bytes
+            {
+                return Err(WinHttpDownloadError::Network(format!(
+                    "Remote file size ({len} bytes) exceeds {max_bytes}-byte safety limit"
+                )));
+            }
+
+            let mut hasher = Sha256::new();
+            let mut bytes_written: u64 = 0;
+            let mut chunk = [0u8; 32 * 1024];
+            on_progress(0, content_length);
+
+            loop {
+                if cancelled.load(Ordering::Acquire) {
+                    return Err(WinHttpDownloadError::Cancelled);
+                }
+                let mut bytes_read: u32 = 0;
+                // SAFETY: `request` has an active HTTP 200 body; `chunk` is writable for `chunk.len()`.
+                let ok = unsafe {
+                    ffi::WinHttpReadData(
+                        request.raw(),
+                        chunk.as_mut_ptr().cast::<c_void>(),
+                        chunk.len() as u32,
+                        &mut bytes_read,
+                    )
+                };
+                if !ok.as_bool() {
+                    return Err(WinHttpDownloadError::Network(format!(
+                        "WinHttpReadData failed (Win32 error {})",
+                        last_error_code()
+                    )));
+                }
+                if bytes_read == 0 {
+                    break;
+                }
+                let n = bytes_read as usize;
+                if n > chunk.len() {
+                    return Err(WinHttpDownloadError::Network(
+                        "WinHttpReadData reported invalid byte count".to_string(),
+                    ));
+                }
+                let next_total = bytes_written.saturating_add(n as u64);
+                if next_total > max_bytes {
+                    return Err(WinHttpDownloadError::Network(format!(
+                        "Downloaded stream exceeded {max_bytes}-byte safety limit"
+                    )));
+                }
+                writer
+                    .write_all(&chunk[..n])
+                    .map_err(|e| WinHttpDownloadError::Io(e.to_string()))?;
+                hasher.update(&chunk[..n]);
+                bytes_written = next_total;
+                on_progress(bytes_written, content_length);
+            }
+
+            if let Some(expected_len) = content_length
+                && bytes_written != expected_len
+            {
+                return Err(WinHttpDownloadError::Network(format!(
+                    "Truncated download: received {bytes_written} of {expected_len} bytes"
+                )));
+            }
+            return Ok(DownloadOutcome {
+                bytes_written,
+                sha256_hex: hasher.finalize_hex(),
+            });
+        }
+
+        Err(WinHttpDownloadError::Network(
+            "Redirect loop terminated unexpectedly".to_string(),
+        ))
     }
 }
 
 #[cfg(not(windows))]
 mod imp {
-    use super::HttpGetResponse;
+    use super::{DownloadOutcome, HttpGetResponse, WinHttpDownloadError};
+    use std::io::Write;
+    use std::sync::atomic::AtomicBool;
 
     pub(crate) fn https_get_github_release(
         _host: &str,
@@ -398,6 +492,43 @@ mod imp {
     ) -> Result<HttpGetResponse, String> {
         Err("WinHTTP update checking is only supported on Windows".to_string())
     }
+
+    pub(crate) fn https_download_stream<W, F>(
+        _initial_url: &str,
+        _current_version: &str,
+        _max_bytes: u64,
+        _writer: &mut W,
+        _cancelled: &AtomicBool,
+        _on_progress: F,
+    ) -> Result<DownloadOutcome, WinHttpDownloadError>
+    where
+        W: Write,
+        F: FnMut(u64, Option<u64>),
+    {
+        Err(WinHttpDownloadError::Network(
+            "WinHTTP OTA download is only supported on Windows".to_string(),
+        ))
+    }
 }
 
-pub(crate) use imp::https_get_github_release;
+pub(crate) use imp::{https_download_stream, https_get_github_release};
+
+/// Download a bounded UTF-8 text asset (such as `SHA256SUMS.txt`) using strict redirect rules.
+pub(crate) fn https_download_text(
+    url: &str,
+    current_version: &str,
+    max_bytes: u64,
+    cancelled: &AtomicBool,
+) -> Result<String, WinHttpDownloadError> {
+    let mut buf = Vec::new();
+    let _ = https_download_stream(
+        url,
+        current_version,
+        max_bytes,
+        &mut buf,
+        cancelled,
+        |_, _| {},
+    )?;
+    String::from_utf8(buf)
+        .map_err(|e| WinHttpDownloadError::Network(format!("Non-UTF-8 text asset: {e}")))
+}

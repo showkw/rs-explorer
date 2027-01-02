@@ -429,6 +429,23 @@ fn parse_locale_json(locale: UiLocale, raw: &str) -> UiStrings {
         skin_fluent_ocean: take(&mut m, "skin_fluent_ocean"),
         skin_high_contrast_dark: take(&mut m, "skin_high_contrast_dark"),
         skin_high_contrast_light: take(&mut m, "skin_high_contrast_light"),
+        upd_download: take(&mut m, "upd_download"),
+        upd_downloading: take(&mut m, "upd_downloading"),
+        upd_verifying: take(&mut m, "upd_verifying"),
+        upd_ready_install: take(&mut m, "upd_ready_install"),
+        upd_install_restart: take(&mut m, "upd_install_restart"),
+        upd_skip_version: take(&mut m, "upd_skip_version"),
+        upd_cancel: take(&mut m, "upd_cancel"),
+        upd_cancelled: take(&mut m, "upd_cancelled"),
+        upd_auto_title: take(&mut m, "upd_auto_title"),
+        upd_auto_desc: take(&mut m, "upd_auto_desc"),
+        upd_installing: take(&mut m, "upd_installing"),
+        star_prompt_text: take(&mut m, "star_prompt_text"),
+        star_prompt_cta: take(&mut m, "star_prompt_cta"),
+        star_prompt_later: take(&mut m, "star_prompt_later"),
+        star_prompt_never: take(&mut m, "star_prompt_never"),
+        star_prompt_thanks: take(&mut m, "star_prompt_thanks"),
+        about_link_star: take(&mut m, "about_link_star"),
     };
 
     assert!(

@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | 日常文件浏览与本地搜索 | **完全不联网**（仅访问用户主动打开的本地路径或局域网 UNC/SMB 共享路径）。 | 默认 100% 离线运行。 |
 | 外部链接与反馈 | 仅在用户主动点击项目主页、GitHub Releases、Issues 或 Discussions 链接时，由系统默认浏览器访问对应网页。关于页「复制诊断信息」已自动脱敏。 | 完全由用户手动触发。 |
-| 手动检查更新（`关于 -> 检查更新`） | 仅在用户**手动点击检查更新按钮**时经 WinHTTP TLS 1.2+ 请求 GitHub Releases 接口（`https://api.github.com/repos/showkw/rs-explorer/releases/latest`），仅暴露常规 HTTP 请求元数据（IP、时间、User-Agent），不附带任何本地文件或用户标识。详见 [更新说明](guide/settings/updates.md)。 | 后台绝不静默联网；不点击即 100% 离线。 |
+| 检查更新与 OTA 下载（`设置 -> 常规与启动` / `关于`） | 当开启「启动时自动检查更新」时，正式版在交互式启动 4 秒后仅通过 WinHTTP TLS 1.2+ 向 `https://api.github.com/repos/showkw/rs-explorer/releases/latest` 发起一次静默检查，不上传任何本地文件、用户名或设备标识。安装包与 `SHA256SUMS.txt` 仅在**您主动点击「下载更新」**后从受限的 GitHub 官方 CDN 白名单下载，并通过 SHA-256 校验与点击「安装并重启」确认后才执行安装。详见 [更新说明](guide/settings/updates.md)。 | 可在 `设置 -> 常规与启动` 一键关闭自动检查以保持 100% 离线；支持「跳过此版本」。 |
 
 相关第三方服务隐私声明：
 - GitHub 仓库、Releases 与 Issues：[GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)

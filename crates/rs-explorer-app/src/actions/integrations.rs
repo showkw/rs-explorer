@@ -11,7 +11,6 @@ use rs_explorer_core::preview::{MediaMetadata, format_duration};
 use rs_explorer_core::skin::ThemeSkin;
 use rs_explorer_core::skin::high_contrast::system_high_contrast_skin;
 use rs_explorer_core::transfer::TransferKind;
-use rs_explorer_core::updater::{ReleaseInfo, UpdateCheckResult, check_latest_github_release};
 use rs_explorer_core::win_profile::import_windows_shellbags;
 use rs_explorer_shell::{
     JumpListEntry, ModernExplorerVerb, OleDropEffect, OleDropEvent, OleDropTargetGuard,
@@ -23,6 +22,8 @@ use crate::explorer_ops::extract_hwnd;
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
 
+pub use crate::actions::ota_ops::UpdateUiState;
+
 /// Transient visual overlay shown while external files are dragged over the Explorer window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OleDropBanner {
@@ -30,22 +31,8 @@ pub struct OleDropBanner {
     pub effect: OleDropEffect,
 }
 
-/// Live UI state of the strictly opt-in, manual GitHub Releases update checker.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum UpdateUiState {
-    #[default]
-    Idle,
-    Checking,
-    UpToDate {
-        latest: String,
-    },
-    Available(ReleaseInfo),
-    NoReleases,
-    Failed(String),
-}
-
-/// Bundled state for Milestones H, I, and J desktop integrations (OLE DnD, Win11 modern verbs,
-/// system High-Contrast accessibility skin, and manual GitHub Releases update checker).
+/// Bundled state for desktop integrations (OLE DnD, Win11 modern verbs, system High-Contrast
+/// accessibility skin, SHA-256 OTA updater, and non-intrusive Star prompt session state).
 #[derive(Default)]
 pub struct IntegrationState {
     pub ole_drop_guard: Option<OleDropTargetGuard>,
@@ -59,10 +46,16 @@ pub struct IntegrationState {
     pub high_contrast_skin: Option<ThemeSkin>,
     pub hc_rev: u64,
     pub update_state: UpdateUiState,
+    pub update_banner_dismissed: bool,
+    pub star_banner_dismissed_session: bool,
+    pub interactive_session: bool,
 }
 
 impl Drop for IntegrationState {
     fn drop(&mut self) {
+        if let UpdateUiState::Downloading { cancel, .. } = &self.update_state {
+            cancel.store(true, std::sync::atomic::Ordering::Release);
+        }
         for (_, op_id) in self.pending_ole_drops.drain() {
             rs_explorer_shell::complete_async_ole_drop(op_id, false);
         }
@@ -101,7 +94,11 @@ impl ExplorerApp {
         }
 
         // 1. Independent High-Contrast detection (never blocked by 3rd-party COM extensions).
+        self.integrations.interactive_session = cx
+            .try_global::<crate::actions::window_host::WindowHostGlobal>()
+            .is_some_and(|h| h.allow_ipc_host);
         self.refresh_high_contrast_async(cx);
+        self.maybe_auto_check_updates_on_startup(cx);
 
         // 2. Runtime watch for Windows High-Contrast / system appearance changes.
         let weak_app = cx.entity().downgrade();
@@ -479,50 +476,6 @@ impl ExplorerApp {
             frequent_title: s.jump_list_frequent.to_string(),
             frequent,
         });
-    }
-
-    /// Manually check GitHub Releases for updates (zero background polling, zero telemetry).
-    pub fn check_github_updates_async(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.integrations.update_state, UpdateUiState::Checking) {
-            return;
-        }
-        self.integrations.update_state = UpdateUiState::Checking;
-        cx.notify();
-
-        let current_ver = env!("CARGO_PKG_VERSION").to_string();
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { check_latest_github_release(&current_ver) })
-                .await;
-            let _ = this.update(cx, |app, cx| {
-                let s = current_strings();
-                match res {
-                    Ok(UpdateCheckResult::UpToDate { latest, .. }) => {
-                        app.integrations.update_state = UpdateUiState::UpToDate {
-                            latest: latest.clone(),
-                        };
-                        app.toast_message =
-                            Some((format!("{} ({latest})", s.upd_up_to_date), false));
-                    }
-                    Ok(UpdateCheckResult::UpdateAvailable(info)) => {
-                        let tag = info.tag_name.clone();
-                        app.integrations.update_state = UpdateUiState::Available(info);
-                        app.toast_message = Some((format!("{}: {tag}", s.upd_available), false));
-                    }
-                    Ok(UpdateCheckResult::NoReleasesYet) => {
-                        app.integrations.update_state = UpdateUiState::NoReleases;
-                        app.toast_message = Some((s.upd_no_releases.to_string(), false));
-                    }
-                    Err(err) => {
-                        app.integrations.update_state = UpdateUiState::Failed(err.clone());
-                        app.toast_message = Some((format!("{}: {err}", s.upd_failed), true));
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
     }
 }
 

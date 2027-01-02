@@ -120,3 +120,56 @@ fn e2e_async_atomic_config_recovery_and_replaceable_skins() {
     assert_eq!(parse_hex_rgba("#FFB000FF", 0), 0xFFB0_00FF);
     assert_eq!(load_all_skins(&themes_dir).len(), skins.len());
 }
+
+#[test]
+fn e2e_ota_and_star_prompt_config_roundtrip_and_compat() {
+    use rs_explorer_core::config::{
+        STAR_PROMPT_FIRST_LAUNCH, STAR_PROMPT_SNOOZE_LAUNCHES, save_config_to,
+    };
+    use rs_explorer_core::ipc::parse_startup_args_ext;
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let cfg_path = tmp.path().join("config.json");
+
+    // 1. Legacy v0.1.0 config lacking new OTA/Star fields must deserialize with safe defaults.
+    fs::write(
+        &cfg_path,
+        r#"{"show_hidden": true, "window_width": 1280.0}"#,
+    )
+    .expect("write legacy");
+    let mut cfg = load_config_from(&cfg_path);
+    assert!(cfg.show_hidden);
+    assert!(cfg.auto_check_updates);
+    assert_eq!(cfg.launch_count, 0);
+    assert!(!cfg.star_prompt_dismissed);
+    assert!(!cfg.should_show_star_prompt(true));
+
+    // 2. Launch count, Star prompt threshold, snooze, permanent dismiss, and skipped version persist.
+    cfg.launch_count = STAR_PROMPT_FIRST_LAUNCH;
+    assert!(cfg.should_show_star_prompt(true));
+    assert!(!cfg.should_show_star_prompt(false));
+
+    cfg.snooze_star_prompt();
+    assert!(!cfg.should_show_star_prompt(true));
+    cfg.launch_count = STAR_PROMPT_FIRST_LAUNCH + STAR_PROMPT_SNOOZE_LAUNCHES;
+    assert!(cfg.should_show_star_prompt(true));
+
+    cfg.dismiss_star_prompt();
+    cfg.auto_check_updates = false;
+    cfg.skipped_update_version = Some("v1.0.1".to_string());
+    save_config_to(&cfg_path, &cfg).expect("save updated");
+
+    let reloaded = load_config_from(&cfg_path);
+    assert!(!reloaded.auto_check_updates);
+    assert_eq!(reloaded.skipped_update_version.as_deref(), Some("v1.0.1"));
+    assert!(reloaded.star_prompt_dismissed);
+    assert!(!reloaded.should_show_star_prompt(true));
+
+    // 3. Post-OTA wait flag parses verified (pid, creation_filetime) cleanly and rejects bare PIDs.
+    let parsed =
+        parse_startup_args_ext(["rs-explorer.exe", "--post-ota-wait=4242:133800000000000000"]);
+    assert_eq!(parsed.post_ota_wait, Some((4242, 133_800_000_000_000_000)));
+    assert!(parsed.initial_path.is_none());
+    let bare = parse_startup_args_ext(["rs-explorer.exe", "--post-ota-wait=4242"]);
+    assert_eq!(bare.post_ota_wait, None);
+}

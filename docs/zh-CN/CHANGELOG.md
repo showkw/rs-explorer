@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 2027-01-02
+
+`rs-explorer` 面向 Windows 10 22H2 与 Windows 11（`x64` / `ARM64`）的首个正式生产版本。后续版本严格遵守语义化版本 2.0.0：Bug 修复合并发布累加第三位（`1.0.x`）、大功能更新累加第二位（`1.x.0`）、架构重构与破坏性更新累加第一位（`x.0.0`）。
+
+### 新增（v1.0.0 正式发布亮点）
+- **Windows 全形态多架构安装包（`x64` 与 `ARM64`）**：每个正式版本同时提供 4 种原生 Windows 分发形态——Inno Setup 6 安装向导（`-setup.exe`）、WiX Toolset v5 原生安装程序（`.msi`）、免安装单文件绿色版（`-portable.exe`）与完整便携压缩包（`-portable.zip`），全部附带交叉核验后的统一 `SHA256SUMS.txt`（由 `scripts/package-windows.ps1`、`scripts/install-packaging-tools.ps1` 固定 SHA-256 + Authenticode 校验的 WiX `5.0.2` / Inno Setup `6.7.4` 以及 `.github/workflows/signing.yml` 两阶段内外层代码签名流水线驱动）。
+- **零新增依赖纯 Rust SHA-256 远程 OTA 在线更新引擎**：内置工业级应用内更新链路（`crates/rs-explorer-core/src/updater/{sha256,winhttp,winhttp_url,ota,ota_fs,ota_apply}.rs`、`actions/{ota_ops,ota_bar}.rs`）：
+  - 纯 Rust FIPS 180-4 流式 SHA-256 与恒定时间比对（`ct_eq_hex`），WinHTTP TLS 1.2+ 禁用自动跳转并逐跳强制校验官方 GitHub CDN 域名白名单（`ALLOWED_DOWNLOAD_HOSTS`）。
+  - 强制 SemVer 2.0.0 防降级、跨版本资产与 `SHA256SUMS.txt` 标签精确绑定、`SHGetKnownFolderPath(FOLDERID_LocalAppData)` 私有受保护 DACL 暂存目录、句柄锁定零 TOCTOU 执行前重哈希（`FILE_SHARE_READ`、`nNumberOfLinks == 1`、`FILE_FLAG_OPEN_REPARSE_POINT` 与 NTFS `FileIdentity`）以及跨进程安装互斥锁。
+  - 基于隔离注册表标记（`HKCU\Software\rs-explorer\Install\{Msi,Setup}`）自动识别当前运行形态：安装版调用静默 Inno Setup（`/OTA_RELAUNCH`）或 `System32\msiexec.exe /passive OTA_RELAUNCH=1` 升级并自动重启；便携版通过零脚本原子 NTFS `MoveFileExW` 热替换 + 失败显式回滚保护 + `--post-ota-wait=<pid>:<creation_ft>` 身份核验交接完成平滑升级。
+  - 设置页「常规与启动」提供「启动时自动检查更新」开关（启动 4 秒后静默检查一次，零遥测，支持取消下载、跳过此版本及关于页完整控制）。
+- **无干扰 GitHub 点亮 Star 通知栏**：在第 3 次交互式启动后于状态栏上方展示极简 1 行 Fluent 轻提示条（绝不弹窗、绝不抢焦点、不与更新条叠层、设置页与自动化测试自动静默），提供「前往点亮 Star」（跳转仓库并永久隐藏 + 感谢提示）、「稍后再说」（延后 15 次启动）、「不再提示」及关于页快捷点亮入口；全 7 语外置 JSON 词典同步扩充至 **397 项一致词条**，并沉淀为永久红队与 E2E 防回归门禁。
+
 ### 变更（Changed）
 - **自由软件协议**：切换至 **GNU Affero General Public License v3.0 or later（`AGPL-3.0-or-later`）**，开放社区 Pull Request 与 GitHub Discussions，并集成自动化 `THIRD-PARTY-NOTICES.txt` 生成与校验（`scripts/notices.ps1`）。
 - **CI/CD 与开源治理**：补齐固定 40 位 Commit SHA 的全套 GitHub Actions 工作流（`Check`、`Package` x64 & ARM64、`Release`、`Code Signing`（SignPath.io）、`Nightly`、`Comment Guard`、`Issue & PR Triage`），新增 `deny.toml`（`cargo-deny`）、`.rust-version`、[隐私政策](PRIVACY.md)、[代码签名策略](CODE_SIGNING.md)、[更新说明](guide/settings/updates.md)、[CI/CD 代理规范](GITHUB_AGENTS.md) 与英文主版 + 完整中文镜像文档体系。

@@ -2,55 +2,61 @@
 
 **English** · [简体中文](../../zh-CN/guide/settings/updates.md)
 
-This guide explains `rs-explorer`'s release channels, manual zero-telemetry update checking, integrity & signature verification rules, and local configuration protection during upgrades or downgrades.
+This guide explains `rs-explorer`'s Semantic Versioning policy, built-in SHA-256 remote OTA updater, Windows distribution formats, mandatory security gates, and local configuration safety.
 
 > [!NOTE]
-> **Current Model (v0.1.x)**: `rs-explorer` distributes portable ZIP archives + `SHA256SUMS.txt` on [GitHub Releases](https://github.com/showkw/rs-explorer/releases). Background auto-updates are **disabled** — the app makes **zero automatic network requests**. You can check for updates strictly on demand via **Settings -> About -> Check for updates** (WinHTTP TLS 1.2+, SemVer 2.0.0 anti-rollback, strict official GitHub URL validation).
+> **v1.0.0+ In-App SHA-256 OTA**: `rs-explorer` ships 4 official Windows formats for both `x64` and `ARM64` (`.msi`, `-setup.exe`, `-portable.exe`, `-portable.zip`) plus `SHA256SUMS.txt` on [GitHub Releases](https://github.com/showkw/rs-explorer/releases). The app performs zero telemetry and downloads or installs updates **only when you click confirm**.
 
 ---
 
-## 1. Update Settings Roadmap (Settings -> Updates)
+## 1. Semantic Versioning Policy (SemVer 2.0.0)
 
-When optional in-app download/install is enabled in future installer/WinGet builds, every setting remains opt-in and stored with `#[serde(default)]` in `%APPDATA%\rs-explorer\config.json`:
+Starting with **`v1.0.0`**, releases follow strict [SemVer 2.0.0](https://semver.org/):
 
-- **Check for updates automatically**: Can be turned completely off so network checks happen only on manual click.
-- **Non-intrusive notification**: Shows a subtle status-bar badge once per release (with "Skip this version") — never steals focus or interrupts file operations.
-- **Release channels**: **Stable** (default, SemVer releases) and **Beta** (opt-in prereleases).
-- **Download routes**: **GitHub Direct** (no third-party proxy) or optional user-configured HTTPS mirror/proxy.
+- **`PATCH` (`1.0.x`)**: Merged bug fixes, crash/security patches, and stability updates.
+- **`MINOR` (`1.x.0`)**: Major new backward-compatible capabilities and UI/engine enhancements.
+- **`MAJOR` (`x.0.0`)**: Breaking architectural refactors or incompatible schema/platform changes.
 
-## 2. Build Modes
+## 2. Update Settings (`Settings -> General` & `About`)
 
-- **Development builds (`dev` / local source)**: Skip automatic update checks.
-- **Portable ZIP (current default)**: Displays version diff & official release URL so you manually verify `SHA256SUMS.txt` and replace files; never silently mutates its own executable.
-- **Installer / WinGet / MSIX (planned)**: Resumable download into `%LOCALAPPDATA%\rs-explorer\updates\` with cryptographic & Authenticode verification before user-confirmed restart.
+All update preferences are stored locally with `#[serde(default)]` in `%APPDATA%\rs-explorer\config.json`:
 
-## 3. Mandatory Verification Gates
+- **Check for updates automatically**: Performs a single delayed (4s) zero-telemetry HTTPS check on interactive release launch. Turn it off anytime for 100% offline operation; manual checks remain available under **Settings -> About -> Check for updates**.
+- **Non-intrusive notification bar**: Displays a slim 1-line bar above the status bar with **Download update**, **Release notes**, **Skip version**, and dismiss — never modal and never steals focus.
+- **Development / E2E builds**: Debug builds, `RS_EXPLORER_NO_IPC=1`, and `--separate-process` sessions skip automatic startup update checks.
 
-> [!IMPORTANT]
-> Any third-party download proxy sees your IP address and requested public URL. Choose direct GitHub Releases whenever zero-intermediary transfers are desired.
+## 3. Distribution Modes & In-App OTA Handoff
 
-All update paths enforce the same non-negotiable gates:
+`rs-explorer` detects its installation mode off the UI thread via isolated per-user registry markers (`HKCU\Software\rs-explorer\Install\{Msi,Setup}`):
 
-1. **Strict Anti-Rollback**: Only SemVer 2.0.0 versions strictly newer than the running binary are accepted.
-2. **SHA-256 Integrity**: Downloaded packages must match `SHA256SUMS.txt` before extraction or replacement.
-3. **Cryptographic & Authenticode Verification**: Release URLs must strictly match `https://github.com/showkw/rs-explorer/`; once Authenticode signing is active (see [docs/CODE_SIGNING.md](../../CODE_SIGNING.md)), Windows signature chains and RFC 3161 timestamps are verified prior to installation.
-4. **File-Lock Resilience**: If `rs-explorer.exe` is locked by another process, the update fails safely with clear guidance while leaving the existing installation intact.
+- **Inno Setup Installer (`-setup.exe`)**: Downloads the matching architecture `-setup.exe`, verifies SHA-256, and launches `/SILENT /SP- /CLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /OTA_RELAUNCH` upon confirmation.
+- **Windows Installer (`.msi`)**: Downloads the matching architecture `.msi`, verifies SHA-256, and launches trusted `System32\msiexec.exe /i <msi> /passive OTA_RELAUNCH=1` upon confirmation.
+- **Portable Executable (`-portable.exe` / `-portable.zip`)**: Downloads the matching `-portable.exe`, verifies SHA-256, performs a script-free atomic NTFS `MoveFileExW` swap with automatic rollback protection, and relaunches with a verified `--post-ota-wait=<pid>:<creation_ft>` handoff that cleans up `.rs-explorer-ota.old` once the retiring process exits.
 
-## 4. Upgrade, Downgrade & Data Safety
+## 4. Mandatory Security Gates (Fail-Closed)
 
-- **Zero-Destruction Upgrades**: Upgrading `rs-explorer` never alters or clears your native Windows Explorer settings, Quick Access, Recent files, Favorites, or `desktop.ini` traces.
-- **Atomic Config Preservation**: `%APPDATA%\rs-explorer\config.json` (plus `.bak` backup) and `%APPDATA%\rs-explorer\themes\` carry forward cleanly across releases.
+Every OTA update enforces all of the following gates before touching any executable:
+
+1. **Strict Anti-Rollback & Release Binding**: Only SemVer 2.0.0 tags strictly newer than the running binary are accepted, and every asset filename + download URL (including `SHA256SUMS.txt`) must bind verbatim to that exact `tag_name`.
+2. **TLS 1.2+ & Manual Redirect Host Allowlist**: WinHTTP runs with `WINHTTP_OPTION_REDIRECT_POLICY_NEVER` and validates every redirect hop against `github.com`, `api.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, and `github-releases.githubusercontent.com`.
+3. **Mandatory Pure-Rust SHA-256 Verification**: Downloads stream into a private non-inherited DACL directory under `SHGetKnownFolderPath(FOLDERID_LocalAppData)\rs-explorer\updates\<tag>` and are compared in constant time against `SHA256SUMS.txt`.
+4. **Handle-Locked Zero-TOCTOU Pre-Execution Check**: Right before launching an installer or swapping a portable binary, `rs-explorer` locks the file (`FILE_SHARE_READ`, `FILE_FLAG_OPEN_REPARSE_POINT`, `nNumberOfLinks == 1`), verifies current-user ownership + protected DACL, and recomputes its SHA-256 hash directly from the locked handle.
+
+## 5. Upgrade, Downgrade & Data Safety
+
+- **Zero-Destruction Upgrades**: Upgrading never alters or clears native Windows Explorer settings, Quick Access, Recent files, Favorites, or `desktop.ini` traces.
+- **Atomic Config Preservation**: `%APPDATA%\rs-explorer\config.json` (plus `.bak`) and `%APPDATA%\rs-explorer\themes\` carry forward cleanly across releases.
 
 > [!WARNING]
 > Before manually downgrading to an older release, back up `%APPDATA%\rs-explorer\config.json` — older versions may drop newly introduced optional fields when saving settings.
 
-## 5. Manual Update & Checksum Verification
+## 6. Manual Verification
 
-1. Open official releases: [https://github.com/showkw/rs-explorer/releases](https://github.com/showkw/rs-explorer/releases)
-2. Download the matching portable `.zip` (`x86_64-pc-windows-msvc` or `aarch64-pc-windows-msvc`) and `SHA256SUMS.txt`.
-3. Verify SHA-256 in PowerShell before extracting over your folder:
+1. Open [GitHub Releases](https://github.com/showkw/rs-explorer/releases).
+2. Download your preferred format (`-setup.exe`, `.msi`, `-portable.exe`, or `-portable.zip`) for `x64` or `arm64`, along with `SHA256SUMS.txt`.
+3. Verify the SHA-256 digest in PowerShell:
 
 ```powershell
-Get-FileHash .\rs-explorer-vX.Y.Z-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+Get-FileHash .\rs-explorer-v1.0.0-x64.msi -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```

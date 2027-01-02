@@ -378,5 +378,22 @@
   "skin_crisp_opaque": "Чёткий сплошной (RDP)",
   "skin_fluent_ocean": "Глубокий океан",
   "skin_high_contrast_dark": "Высокая контрастность Windows (тёмная)",
-  "skin_high_contrast_light": "Высокая контрастность Windows (светлая)"
+  "skin_high_contrast_light": "Высокая контрастность Windows (светлая)",
+  "upd_download": "Скачать обновление",
+  "upd_downloading": "Загрузка обновления",
+  "upd_verifying": "Проверка SHA-256...",
+  "upd_ready_install": "SHA-256 проверен, готово к установке",
+  "upd_install_restart": "Установить и перезапустить",
+  "upd_skip_version": "Пропустить версию",
+  "upd_cancel": "Отмена",
+  "upd_cancelled": "Загрузка обновления отменена",
+  "upd_auto_title": "Автоматически проверять обновления при запуске",
+  "upd_auto_desc": "Тихо проверяет GitHub Releases при запуске (без телеметрии; загрузка только после подтверждения)",
+  "upd_installing": "Запуск проверенного обновления...",
+  "star_prompt_text": "Нравится RS Проводник? Поддержите проект с открытым исходным кодом звездой на GitHub",
+  "star_prompt_cta": "Поставить Star на GitHub",
+  "star_prompt_later": "Позже",
+  "star_prompt_never": "Больше не спрашивать",
+  "star_prompt_thanks": "Спасибо за поддержку RS Проводник!",
+  "about_link_star": "Star на GitHub"
 }

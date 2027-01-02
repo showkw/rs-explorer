@@ -92,4 +92,5 @@ tools/bench-probe         → Reproducible quantitative benchmark probe (directo
 
 - **Community PRs Welcome**: Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening Issues, Discussions, or PRs.
 - **Branches & Commits**: Default branch is `master`; create feature branches (`feat/...`, `fix/...`, `perf/...`, `docs/...`) with Conventional Commits. Pushing and release tags (`v*`) require maintainer approval.
+- **Semantic Versioning Policy (`v1.0.0+`)**: Follow strict SemVer 2.0.0 — merged bug-fix releases increment `PATCH` (`1.0.x`), major backward-compatible feature releases increment `MINOR` (`1.x.0`), and breaking architectural refactors increment `MAJOR` (`x.0.0`). Every official release builds 4 Windows formats for both `x64` and `ARM64` (`-setup.exe`, `.msi`, `-portable.exe`, `-portable.zip`) plus unified `SHA256SUMS.txt`.
 - **Supply-Chain Defense**: CI enforces least-privilege SHA-pinned Actions, `cargo-deny`, Trojan Source scanning, 600-line/10-file limits, `THIRD-PARTY-NOTICES.txt` parity, 4-layer SAST/Miri/Kani/LibAFL/Red-Team checks, and full E2E.

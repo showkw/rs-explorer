@@ -378,5 +378,22 @@
   "skin_crisp_opaque": "깔끔한 단색 (원격 최적화)",
   "skin_fluent_ocean": "딥 오션",
   "skin_high_contrast_dark": "Windows 고대비 (다크)",
-  "skin_high_contrast_light": "Windows 고대비 (라이트)"
+  "skin_high_contrast_light": "Windows 고대비 (라이트)",
+  "upd_download": "업데이트 다운로드",
+  "upd_downloading": "업데이트 다운로드 중",
+  "upd_verifying": "SHA-256 검증 중...",
+  "upd_ready_install": "SHA-256 검증 완료, 설치 준비됨",
+  "upd_install_restart": "설치 후 재시작",
+  "upd_skip_version": "이 버전 건너뛰기",
+  "upd_cancel": "취소",
+  "upd_cancelled": "업데이트 다운로드가 취소되었습니다",
+  "upd_auto_title": "시작 시 자동으로 업데이트 확인",
+  "upd_auto_desc": "시작 시 GitHub Releases를 한 번 조용히 확인합니다 (원격 측정 없음, 확인 후에만 다운로드)",
+  "upd_installing": "검증된 업데이트를 실행하는 중...",
+  "star_prompt_text": "RS 파일 탐색기가 마음에 드시나요? GitHub에서 Star를 눌러 오픈소스 개발을 응원해 주세요",
+  "star_prompt_cta": "GitHub에서 Star",
+  "star_prompt_later": "나중에",
+  "star_prompt_never": "다시 묻지 않기",
+  "star_prompt_thanks": "RS 파일 탐색기를 응원해 주셔서 감사합니다!",
+  "about_link_star": "GitHub에서 Star"
 }

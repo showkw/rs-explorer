@@ -389,3 +389,121 @@ fn corpus_04_dll_search_order_hijack_and_decoy_binary_audit() {
         "rs-explorer --shellguard did not exit cleanly after EOF: {exited:?}"
     );
 }
+
+/// Red-Team Gate — OTA SHA-256 integrity, redirect host allowlist, anti-rollback, and zero-TOCTOU
+/// pre-execution tamper rejection.
+#[test]
+fn redteam_ota_sha256_redirect_and_toctou_gate() {
+    use rs_explorer_core::updater::sha256::{
+        ct_eq_hex, parse_sha256sums, sha256_bytes_hex, sha256_file,
+    };
+    use rs_explorer_core::updater::{
+        InstallMode, OtaError, OtaPackageKind, ReleaseAsset, VerifiedOtaPackage,
+        detect_install_mode_with_dirs, find_checksums_asset, is_allowed_download_url,
+        is_local_disk_path_clean, launch_verified_ota_install, parse_semver, select_ota_asset,
+    };
+
+    // 1. NIST FIPS 180-4 vectors + constant-time tamper check.
+    let h_abc = sha256_bytes_hex(b"abc");
+    assert_eq!(
+        h_abc,
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert!(ct_eq_hex(&h_abc, &h_abc.to_ascii_uppercase()));
+    assert!(!ct_eq_hex(
+        &h_abc,
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ae"
+    ));
+
+    // 2. SHA256SUMS.txt conflict & path-traversal fail-closed parsing.
+    let conflict = format!(
+        "{h_abc}  rs-explorer-v1.0.0-x64.msi\n{}  rs-explorer-v1.0.0-x64.msi\n",
+        "0".repeat(64)
+    );
+    assert!(parse_sha256sums(&conflict, "rs-explorer-v1.0.0-x64.msi").is_none());
+    assert!(parse_sha256sums(&conflict, "../rs-explorer-v1.0.0-x64.msi").is_none());
+
+    // 3. Strict HTTPS redirect host allowlist.
+    assert!(is_allowed_download_url(
+        "https://github.com/showkw/rs-explorer/releases/download/v1.0.0/SHA256SUMS.txt"
+    ));
+    assert!(is_allowed_download_url(
+        "https://release-assets.githubusercontent.com/asset/123?sig=ok"
+    ));
+    for evil in [
+        "http://github.com/showkw/rs-explorer/releases/download/v1.0.0/a.exe",
+        "https://evil.example/a.exe",
+        "https://github.com.evil.example/a.exe",
+        "https://github.com:444/showkw/rs-explorer/a.exe",
+        "https://user@github.com/showkw/rs-explorer/a.exe",
+        "https://objects.githubusercontent.com/../escape/a.exe",
+        "https://objects.githubusercontent.com/%2e%2e/escape/a.exe",
+    ] {
+        assert!(!is_allowed_download_url(evil), "must block: {evil}");
+    }
+
+    // 4. Zero-TOCTOU pre-exec tamper check + forbidden extension check.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let fake_exe = tmp.path().join("rs-explorer-v1.0.0-x64-setup.exe");
+    std::fs::write(&fake_exe, b"trusted-installer-payload").expect("write");
+    let orig_hash = sha256_file(&fake_exe).expect("hash");
+    // Simulate post-download TOCTOU tampering on disk before user clicks Install.
+    std::fs::write(&fake_exe, b"tampered-installer-payload").expect("tamper");
+    let pkg = VerifiedOtaPackage {
+        tag_name: "v1.0.0".into(),
+        version: parse_semver("1.0.0").expect("semver"),
+        asset_name: "rs-explorer-v1.0.0-x64-setup.exe".into(),
+        kind: OtaPackageKind::SetupExe,
+        file_path: fake_exe,
+        expected_sha256: orig_hash,
+        size_bytes: 25,
+    };
+    assert!(matches!(
+        launch_verified_ota_install(&pkg),
+        Err(OtaError::ChecksumMismatch { .. })
+    ));
+
+    let bat_path = tmp.path().join("evil.bat");
+    std::fs::write(&bat_path, b"echo pwned").expect("write bat");
+    let bat_pkg = VerifiedOtaPackage {
+        file_path: bat_path,
+        expected_sha256: sha256_bytes_hex(b"echo pwned"),
+        ..pkg
+    };
+    assert!(matches!(
+        launch_verified_ota_install(&bat_pkg),
+        Err(OtaError::Launch(_))
+    ));
+
+    // 5. Cross-release asset/manifest downgrade mix-and-match defense + UNC path rejection.
+    let v0_assets = vec![
+        ReleaseAsset {
+            name: "rs-explorer-v0.1.0-x64.msi".into(),
+            download_url: "https://github.com/showkw/rs-explorer/releases/download/v0.1.0/rs-explorer-v0.1.0-x64.msi".into(),
+            size: 1024,
+        },
+        ReleaseAsset {
+            name: "SHA256SUMS.txt".into(),
+            download_url: "https://github.com/showkw/rs-explorer/releases/download/v0.1.0/SHA256SUMS.txt".into(),
+            size: 128,
+        },
+    ];
+    assert!(select_ota_asset(&v0_assets, "v9.9.9", "x64", InstallMode::Msi).is_none());
+    assert!(find_checksums_asset(&v0_assets, "v9.9.9").is_none());
+    assert!(!is_local_disk_path_clean(std::path::Path::new(
+        r"\\attacker\share\rs-explorer"
+    )));
+    assert!(!is_local_disk_path_clean(std::path::Path::new(
+        r"C:\Users\..\evil\rs-explorer"
+    )));
+
+    // 6. InstallMode isolation: portable binary outside InstallDir stays Portable.
+    assert_eq!(
+        detect_install_mode_with_dirs(
+            &tmp.path().join("rs-explorer.exe"),
+            Some(std::path::Path::new(r"C:\Program Files\Other")),
+            None,
+        ),
+        InstallMode::Portable
+    );
+}

@@ -44,9 +44,106 @@ pub(crate) fn merge_and_cache_config(cfg: &AppConfig) -> AppConfig {
     if let Some(ref prev) = *slot {
         merged.single_instance = prev.single_instance;
         merged.keep_in_tray = prev.keep_in_tray;
+        merged.auto_check_updates = prev.auto_check_updates;
+        merged.skipped_update_version = prev.skipped_update_version.clone();
+        merged.launch_count = merged.launch_count.max(prev.launch_count);
+        merged.star_prompt_dismissed = merged.star_prompt_dismissed || prev.star_prompt_dismissed;
+        merged.star_prompt_snooze_until = merged
+            .star_prompt_snooze_until
+            .max(prev.star_prompt_snooze_until);
     }
     *slot = Some(merged.clone());
     merged
+}
+
+/// Sync OTA preference fields across cached config and all open sibling windows.
+pub(crate) fn sync_host_ota_prefs(
+    auto_check_updates: bool,
+    skipped_update_version: Option<String>,
+    caller_id: gpui::EntityId,
+    cx: &mut App,
+) {
+    {
+        let mut slot = cached_config_slot()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(ref mut cfg) = *slot {
+            cfg.auto_check_updates = auto_check_updates;
+            cfg.skipped_update_version = skipped_update_version.clone();
+        }
+    }
+    if !cx.has_global::<WindowHostGlobal>() {
+        return;
+    }
+    let entities: Vec<_> = {
+        let host = cx.global_mut::<WindowHostGlobal>();
+        host.windows.retain(|(_, weak)| weak.upgrade().is_some());
+        host.windows
+            .iter()
+            .filter_map(|(_, w)| w.upgrade())
+            .filter(|e| e.entity_id() != caller_id)
+            .collect()
+    };
+    for entity in entities {
+        let skipped = skipped_update_version.clone();
+        entity.update(cx, |app, cx| {
+            app.config.auto_check_updates = auto_check_updates;
+            app.config.skipped_update_version = skipped;
+            cx.notify();
+        });
+    }
+}
+
+/// Sync Star prompt dismissal/snooze state across cached config and all open sibling windows.
+pub(crate) fn sync_host_star_state(
+    dismissed: bool,
+    snooze_until: u32,
+    caller_id: gpui::EntityId,
+    cx: &mut App,
+) {
+    {
+        let mut slot = cached_config_slot()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(ref mut cfg) = *slot {
+            cfg.star_prompt_dismissed |= dismissed;
+            cfg.star_prompt_snooze_until = cfg.star_prompt_snooze_until.max(snooze_until);
+        }
+    }
+    if !cx.has_global::<WindowHostGlobal>() {
+        return;
+    }
+    let entities: Vec<_> = {
+        let host = cx.global_mut::<WindowHostGlobal>();
+        host.windows.retain(|(_, weak)| weak.upgrade().is_some());
+        host.windows
+            .iter()
+            .filter_map(|(_, w)| w.upgrade())
+            .filter(|e| e.entity_id() != caller_id)
+            .collect()
+    };
+    for entity in entities {
+        entity.update(cx, |app, cx| {
+            app.config.star_prompt_dismissed |= dismissed;
+            app.config.star_prompt_snooze_until =
+                app.config.star_prompt_snooze_until.max(snooze_until);
+            app.integrations.star_banner_dismissed_session = true;
+            cx.notify();
+        });
+    }
+}
+
+/// Gracefully tear down tray/IPC handles and exit GPUI so an OTA installer or swapped portable
+/// executable can immediately complete the upgrade.
+pub(crate) fn quit_app_for_ota(cx: &mut App) {
+    if cx.has_global::<WindowHostGlobal>() {
+        let host = cx.global_mut::<WindowHostGlobal>();
+        host.tray_rev = host.tray_rev.wrapping_add(1);
+        host.tray_host = None;
+        host.ipc_server = None;
+    }
+    cx.set_quit_mode(QuitMode::LastWindowClosed);
+    cx.quit();
 }
 
 /// Update in-memory cached config directly (used on cold init and explicit host toggle).

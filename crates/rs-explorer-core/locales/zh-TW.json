@@ -378,5 +378,22 @@
   "skin_crisp_opaque": "清爽純色 (遠端最佳化)",
   "skin_fluent_ocean": "深海晴空",
   "skin_high_contrast_dark": "Windows 高對比 (深色)",
-  "skin_high_contrast_light": "Windows 高對比 (淺色)"
+  "skin_high_contrast_light": "Windows 高對比 (淺色)",
+  "upd_download": "下載更新",
+  "upd_downloading": "正在下載更新",
+  "upd_verifying": "正在驗證 SHA-256...",
+  "upd_ready_install": "已通過 SHA-256 驗證，可立即安裝",
+  "upd_install_restart": "安裝並重新啟動",
+  "upd_skip_version": "略過此版本",
+  "upd_cancel": "取消",
+  "upd_cancelled": "已取消更新下載",
+  "upd_auto_title": "啟動時自動檢查更新",
+  "upd_auto_desc": "啟動後靜默檢查一次 GitHub Releases（零遙測，僅在確認後下載與安裝）",
+  "upd_installing": "正在啟動已驗證的更新...",
+  "star_prompt_text": "喜歡 RS 檔案總管嗎？歡迎到 GitHub 點亮一顆 Star 支持開源開發",
+  "star_prompt_cta": "前往點亮 Star",
+  "star_prompt_later": "稍後再說",
+  "star_prompt_never": "不再提示",
+  "star_prompt_thanks": "感謝您對 RS 檔案總管的支持！",
+  "about_link_star": "點亮 Star"
 }

@@ -108,12 +108,62 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Consolidate SHA256SUMS.txt
+      - name: Verify per-arch checksums, assert all 8 assets, and consolidate SHA256SUMS.txt
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $sums = Get-ChildItem -Path "release-assets" -Filter "*.zip" | Sort-Object Name | ForEach-Object {
-            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+          $tag = $env:GITHUB_REF_NAME
+          $expected = @{}
+          foreach ($arch in @("x64", "arm64")) {
+            $sumFile = Join-Path "release-assets" "SHA256SUMS-$arch.txt"
+            if (-not (Test-Path -LiteralPath $sumFile)) {
+              Write-Error "Missing per-architecture checksum manifest: $sumFile"
+              exit 1
+            }
+            foreach ($line in (Get-Content -LiteralPath $sumFile -Encoding UTF8)) {
+              $trimmed = $line.Trim()
+              if (-not $trimmed) { continue }
+              if ($trimmed -notmatch '^([0-9a-f]{64})\s+(.+)$') {
+                Write-Error "Malformed checksum line in ${sumFile}: $trimmed"
+                exit 1
+              }
+              $expected[$Matches[2]] = $Matches[1]
+            }
+          }
+
+          $requiredNames = @(
+            "rs-explorer-$tag-x64-portable.exe",
+            "rs-explorer-$tag-x64-portable.zip",
+            "rs-explorer-$tag-x64-setup.exe",
+            "rs-explorer-$tag-x64.msi",
+            "rs-explorer-$tag-arm64-portable.exe",
+            "rs-explorer-$tag-arm64-portable.zip",
+            "rs-explorer-$tag-arm64-setup.exe",
+            "rs-explorer-$tag-arm64.msi"
+          ) | Sort-Object
+
+          $assets = Get-ChildItem -Path "release-assets" -File | Where-Object {
+            $_.Extension -in '.exe', '.msi', '.zip'
+          } | Sort-Object Name
+
+          $actualNames = @($assets | ForEach-Object { $_.Name })
+          if (($actualNames -join ",") -ne ($requiredNames -join ",")) {
+            Write-Error "Release asset set mismatch!`nExpected: $($requiredNames -join ', ')`nActual:   $($actualNames -join ', ')"
+            exit 1
+          }
+
+          $sums = New-Object System.Collections.Generic.List[string]
+          foreach ($asset in $assets) {
+            if (-not $expected.ContainsKey($asset.Name)) {
+              Write-Error "Asset missing from build-side SHA256SUMS manifest: $($asset.Name)"
+              exit 1
+            }
+            $actualHash = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualHash -ne $expected[$asset.Name]) {
+              Write-Error "Cross-check SHA-256 mismatch for $($asset.Name): expected $($expected[$asset.Name]), got $actualHash"
+              exit 1
+            }
+            $sums.Add("$actualHash  $($asset.Name)")
           }
           [System.IO.File]::WriteAllText(
             (Join-Path (Resolve-Path "release-assets").Path "SHA256SUMS.txt"),
@@ -130,5 +180,7 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
           files: |
+            release-assets/*.exe
+            release-assets/*.msi
             release-assets/*.zip
             release-assets/SHA256SUMS.txt

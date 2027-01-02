@@ -463,6 +463,10 @@ impl Render for ExplorerApp {
                     .child(main_pane)
                     .when_some(side_pane, |el, sp| el.child(sp)),
             )
+            .when_some(
+                crate::actions::ota_bar::render_notification_bar(self, is_settings, &theme, cx),
+                |el, bar| el.child(bar),
+            )
             .child(statusbar)
             .when_some(marquee_overlay, |el, mq| el.child(mq))
             .when_some(self.render_ole_drop_banner(&theme), |el, dnd| el.child(dnd))

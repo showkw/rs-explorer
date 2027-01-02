@@ -378,5 +378,22 @@
   "skin_crisp_opaque": "クリア単色 (RDP最適化)",
   "skin_fluent_ocean": "ディープオーシャン",
   "skin_high_contrast_dark": "Windows ハイコントラスト (ダーク)",
-  "skin_high_contrast_light": "Windows ハイコントラスト (ライト)"
+  "skin_high_contrast_light": "Windows ハイコントラスト (ライト)",
+  "upd_download": "更新をダウンロード",
+  "upd_downloading": "更新をダウンロード中",
+  "upd_verifying": "SHA-256 を検証中...",
+  "upd_ready_install": "SHA-256 検証済み・インストール可能",
+  "upd_install_restart": "インストールして再起動",
+  "upd_skip_version": "このバージョンをスキップ",
+  "upd_cancel": "キャンセル",
+  "upd_cancelled": "更新のダウンロードをキャンセルしました",
+  "upd_auto_title": "起動時に更新を自動確認",
+  "upd_auto_desc": "起動時に GitHub Releases を 1 回静かに確認します（テレメトリなし・確認後のみダウンロード）",
+  "upd_installing": "検証済みの更新を起動中...",
+  "star_prompt_text": "RS ファイル エクスプローラーを気に入っていただけましたか？GitHub で Star を付けて応援してください",
+  "star_prompt_cta": "GitHub で Star",
+  "star_prompt_later": "後で",
+  "star_prompt_never": "今後表示しない",
+  "star_prompt_thanks": "RS ファイル エクスプローラーへのご支援ありがとうございます！",
+  "about_link_star": "GitHub で Star"
 }

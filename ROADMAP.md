@@ -107,13 +107,14 @@ This document tracks an **item-by-item parity checklist against Windows 11 23H2 
 - [x] Pure-Rust 20+ language syntax highlighting (Light/Dark adaptive), JPEG EXIF camera metadata, and bounded (≤256 KiB) WAV/FLAC/MP3/MP4 media metadata; ongoing expansion for multi-page PDF & inline media playback
 
 ## 10. i18n, Skins, Open-Source Governance, Performance & Release
-- [x] All 380 UI strings externalized to 7 JSON dictionaries (`crates/rs-explorer-core/locales/*.json`), auto-matching Windows UI language (`GetUserDefaultUILanguage` / `RS_EXPLORER_LANG`) with live no-restart switching in Settings and CI key-parity validation
+- [x] All 397 UI strings externalized to 7 JSON dictionaries (`crates/rs-explorer-core/locales/*.json`), auto-matching Windows UI language (`GetUserDefaultUILanguage` / `RS_EXPLORER_LANG`) with live no-restart switching in Settings and CI key-parity validation
 - [x] Argus-inspired dual-pane Settings & About tab (Language & appearance, General & startup, Files & view, Search & index, Shortcuts, Data & reset, About with sanitized diagnostics & AGPL/Notices viewers)
 - [x] Replaceable JSON skin engine (`%APPDATA%\rs-explorer\themes\*.json` hot-reload)
 - [x] Crash-safe atomic config persistence (`.tmp` + `sync_all` + `.bak` + `MoveFileExW`)
 - [x] Automated E2E verification suite (`crates/rs-explorer-e2e` / `cargo e2e`) & `bench-probe` benchmark tool
 - [x] `AGPL-3.0-or-later` Free Software license, automated `THIRD-PARTY-NOTICES.txt`, `PRIVACY.md`, `docs/CODE_SIGNING.md`, `docs/guide/settings/updates.md`, complete bilingual English + Simplified Chinese documentation, and SHA-pinned CI/CD workflows
-- [x] Strictly opt-in zero-telemetry GitHub Releases update checker (WinHTTP TLS 1.2+, SemVer 2.0.0 anti-rollback, official repo URL validation)
+- [x] Built-in zero-dependency SHA-256 remote OTA updater (WinHTTP TLS 1.2+ allowlisted redirects, SemVer 2.0.0 anti-rollback, handle-locked zero-TOCTOU verification, `.msi`/`-setup.exe`/atomic NTFS portable swap) & non-intrusive GitHub Star prompt
+- [x] Multi-format Windows releases (`x64` & `ARM64`: `.msi`, `-setup.exe`, `-portable.exe`, `-portable.zip`, cross-verified `SHA256SUMS.txt`)
 - [ ] SignPath Foundation free open-source Authenticode code signing & WinGet / Scoop / MSIX distribution channels
 - [x] CI performance/memory, 4-layer SAST/Miri/Kani/LibAFL/Red-Team security & permanent bug-regression gates (`ci-perf-gate.ps1`, `e2e_regression_gates.rs`, `e2e_redteam_gates.rs`, `e2e_redteam_corpus.rs`)
 - [x] Automatic Windows High-Contrast accessibility skin detection (`SPI_GETHIGHCONTRAST` + `GetSysColor`, WCAG ≥ 4.5:1)
