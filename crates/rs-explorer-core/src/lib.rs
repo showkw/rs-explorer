@@ -12,6 +12,7 @@ pub mod search_mft;
 pub mod skin;
 pub mod sort;
 pub mod transfer;
+pub mod updater;
 pub mod watcher;
 pub mod win_profile;
 

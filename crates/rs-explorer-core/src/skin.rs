@@ -1,3 +1,5 @@
+pub mod high_contrast;
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
