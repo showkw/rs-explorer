@@ -1,8 +1,10 @@
+pub mod libarchive;
+mod libarchive_io;
 pub mod tar;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use chrono::{Local, TimeZone};
@@ -63,15 +65,54 @@ pub fn split_zip_virtual_path(path: &Path) -> Option<(PathBuf, String)> {
     None
 }
 
+/// Recognized read-only browsable archive format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArchiveFormat {
+    Zip,
+    Tar,
+    LibArchive,
+}
+
+/// Pure lexical check determining whether a filename (not full path) has a browsable archive
+/// extension (`.zip`, `.tar`, `.7z`, `.tar.gz`, `.tgz`, `.tar.xz`, `.tar.zst`, `.rar`).
+#[must_use]
+pub fn is_browsable_archive_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    const SUFFIXES: &[&str] = &[
+        ".tar.gz", ".tar.xz", ".tar.zst", ".zip", ".tar", ".7z", ".tgz", ".rar",
+    ];
+    SUFFIXES
+        .iter()
+        .any(|ext| lower.len() > ext.len() && lower.ends_with(ext))
+}
+
+/// Detect the browsing backend format for a filesystem path by its filename suffix.
+#[must_use]
+pub fn detect_archive_format(path: &Path) -> Option<ArchiveFormat> {
+    let lower = path.file_name()?.to_string_lossy().to_ascii_lowercase();
+    for ext in [".tar.gz", ".tar.xz", ".tar.zst", ".7z", ".tgz", ".rar"] {
+        if lower.len() > ext.len() && lower.ends_with(ext) {
+            return Some(ArchiveFormat::LibArchive);
+        }
+    }
+    if lower.len() > 4 && lower.ends_with(".zip") {
+        return Some(ArchiveFormat::Zip);
+    }
+    if lower.len() > 4 && lower.ends_with(".tar") {
+        return Some(ArchiveFormat::Tar);
+    }
+    None
+}
+
 #[inline]
 #[must_use]
 pub fn is_zip_ext(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("tar"))
+    path.file_name()
+        .is_some_and(|n| is_browsable_archive_name(&n.to_string_lossy()))
 }
 
-/// Read ONLY the ZIP/ZIP64 Central Directory (zero decompression) and materialize immediate
-/// children under `inner_prefix`, suitable for synchronous calls/tests.
+/// Read immediate virtual children under `inner_prefix` from any browsable archive
+/// (`.zip`, `.tar`, `.7z`, `.tar.gz`, `.tgz`, `.tar.xz`, `.tar.zst`, `.rar`).
 pub fn list_zip_directory(
     zip_path: &Path,
     inner_prefix: &str,
@@ -89,7 +130,40 @@ pub fn list_zip_directory(
     Ok(all)
 }
 
-/// Stream immediate children under `inner_prefix` from a ZIP/ZIP64 Central Directory with
+/// Alias of [`list_zip_directory`] covering `.zip`, `.tar`, `.7z`, `.tar.gz`, `.tgz`,
+/// `.tar.xz`, `.tar.zst`, and `.rar` virtual directories.
+pub fn read_zip_directory(
+    archive_path: &Path,
+    inner_prefix: &str,
+) -> Result<Vec<FileEntry>, CoreError> {
+    list_zip_directory(archive_path, inner_prefix)
+}
+
+/// Safely extract a single member from any browsable archive into a unique temporary file,
+/// preserving the member's basename and blocking Zip-Slip / Tar-Slip / symlink escapes.
+pub fn extract_archive_member(archive_path: &Path, inner_path: &str) -> io::Result<PathBuf> {
+    match detect_archive_format(archive_path) {
+        Some(ArchiveFormat::Tar) => {
+            let clean = sanitize_zip_member_path(inner_path).ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Invalid or unsafe archive member path",
+                )
+            })?;
+            libarchive_io::extract_pure_tar_member_to_temp(archive_path, &clean)
+        }
+        Some(ArchiveFormat::Zip | ArchiveFormat::LibArchive) => {
+            libarchive::extract_libarchive_member_to_temp(archive_path, inner_path)
+        }
+        None => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Unsupported archive format",
+        )),
+    }
+}
+
+/// Stream immediate children under `inner_prefix` from a ZIP/ZIP64 Central Directory, `.tar`,
+/// or `libarchive`-supported archive (`.7z`/`.tar.gz`/`.tgz`/`.tar.xz`/`.tar.zst`/`.rar`) with
 /// periodic generation cancellation (`is_cancelled`) and batched delivery (`on_batch`),
 /// failing explicitly on corrupt, truncated, or over-limit archives instead of silently dropping entries.
 pub fn stream_zip_directory<F, C>(
@@ -105,11 +179,19 @@ where
     if is_cancelled() {
         return Ok(0);
     }
-    if zip_path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("tar"))
-    {
-        return tar::stream_tar_directory(zip_path, inner_prefix, on_batch, is_cancelled);
+    match detect_archive_format(zip_path) {
+        Some(ArchiveFormat::Tar) => {
+            return tar::stream_tar_directory(zip_path, inner_prefix, on_batch, is_cancelled);
+        }
+        Some(ArchiveFormat::LibArchive) => {
+            return libarchive::stream_libarchive_directory(
+                zip_path,
+                inner_prefix,
+                on_batch,
+                is_cancelled,
+            );
+        }
+        Some(ArchiveFormat::Zip) | None => {}
     }
     let mut file = File::open(zip_path).map_err(|source| CoreError::Io {
         path: zip_path.to_path_buf(),
@@ -322,9 +404,17 @@ where
     Ok(emitted)
 }
 
-/// Sanitize a ZIP member path against Zip-Slip (`..` traversal or leading drive/slash).
+/// Sanitize an archive member path against Zip-Slip / Tar-Slip (`..` traversal, leading
+/// absolute slash/UNC, drive letters/ADS `:`, and NUL/control bytes).
 #[must_use]
 pub fn sanitize_zip_member_path(raw: &str) -> Option<String> {
+    if raw.is_empty()
+        || raw.starts_with('/')
+        || raw.starts_with('\\')
+        || raw.contains(['\0', '\r', '\n'])
+    {
+        return None;
+    }
     let mut parts = Vec::new();
     for seg in raw.split(['/', '\\']) {
         if seg.is_empty() || seg == "." {
@@ -462,138 +552,5 @@ fn read_u64(b: &[u8], off: usize) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Write;
-    use tempfile::tempdir;
-
-    /// Build a minimal valid uncompressed (stored) ZIP file with the given `(name, data)` entries.
-    fn write_test_zip(dest: &Path, items: &[(&str, &[u8])]) {
-        let mut f = File::create(dest).expect("create zip");
-        let mut cd = Vec::new();
-        let mut offset = 0u32;
-
-        for &(name, data) in items {
-            let nb = name.as_bytes();
-            let mut lfh = Vec::new();
-            lfh.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
-            lfh.extend_from_slice(&20u16.to_le_bytes());
-            lfh.extend_from_slice(&0x0800u16.to_le_bytes());
-            lfh.extend_from_slice(&0u16.to_le_bytes()); // store
-            lfh.extend_from_slice(&0u16.to_le_bytes());
-            lfh.extend_from_slice(&0x5821u16.to_le_bytes());
-            lfh.extend_from_slice(&0u32.to_le_bytes());
-            lfh.extend_from_slice(&(data.len() as u32).to_le_bytes());
-            lfh.extend_from_slice(&(data.len() as u32).to_le_bytes());
-            lfh.extend_from_slice(&(nb.len() as u16).to_le_bytes());
-            lfh.extend_from_slice(&0u16.to_le_bytes());
-            lfh.extend_from_slice(nb);
-            f.write_all(&lfh).expect("lfh");
-            f.write_all(data).expect("data");
-
-            cd.extend_from_slice(&SIG_CD_HEADER.to_le_bytes());
-            cd.extend_from_slice(&20u16.to_le_bytes());
-            cd.extend_from_slice(&20u16.to_le_bytes());
-            cd.extend_from_slice(&0x0800u16.to_le_bytes());
-            cd.extend_from_slice(&0u16.to_le_bytes());
-            cd.extend_from_slice(&0u16.to_le_bytes());
-            cd.extend_from_slice(&0x5821u16.to_le_bytes());
-            cd.extend_from_slice(&0u32.to_le_bytes());
-            cd.extend_from_slice(&(data.len() as u32).to_le_bytes());
-            cd.extend_from_slice(&(data.len() as u32).to_le_bytes());
-            cd.extend_from_slice(&(nb.len() as u16).to_le_bytes());
-            cd.extend_from_slice(&0u16.to_le_bytes());
-            cd.extend_from_slice(&0u16.to_le_bytes());
-            cd.extend_from_slice(&0u16.to_le_bytes());
-            cd.extend_from_slice(&0u16.to_le_bytes());
-            cd.extend_from_slice(&0u32.to_le_bytes());
-            cd.extend_from_slice(&offset.to_le_bytes());
-            cd.extend_from_slice(nb);
-
-            offset += (lfh.len() + data.len()) as u32;
-        }
-
-        let cd_size = cd.len() as u32;
-        f.write_all(&cd).expect("cd");
-        let mut eocd = Vec::new();
-        eocd.extend_from_slice(&SIG_EOCD.to_le_bytes());
-        eocd.extend_from_slice(&0u16.to_le_bytes());
-        eocd.extend_from_slice(&0u16.to_le_bytes());
-        eocd.extend_from_slice(&(items.len() as u16).to_le_bytes());
-        eocd.extend_from_slice(&(items.len() as u16).to_le_bytes());
-        eocd.extend_from_slice(&cd_size.to_le_bytes());
-        eocd.extend_from_slice(&offset.to_le_bytes());
-        eocd.extend_from_slice(&0u16.to_le_bytes());
-        f.write_all(&eocd).expect("eocd");
-    }
-
-    #[test]
-    fn browses_nested_zip_entries_and_blocks_zip_slip() {
-        let dir = tempdir().expect("tempdir");
-        let zip_path = dir.path().join("demo.zip");
-        write_test_zip(
-            &zip_path,
-            &[
-                ("README.md", b"hello"),
-                ("src/main.rs", b"fn main() {}"),
-                ("src/ui/mod.rs", b"// ui"),
-                ("../evil.exe", b"bad"),
-            ],
-        );
-
-        assert_eq!(
-            split_zip_virtual_path(&zip_path),
-            Some((zip_path.clone(), String::new()))
-        );
-        assert_eq!(
-            split_zip_virtual_path(&zip_path.join("src").join("ui")),
-            Some((zip_path.clone(), "src/ui".to_string()))
-        );
-
-        let root_items = list_zip_directory(&zip_path, "").expect("list root");
-        let root_names: Vec<&str> = root_items.iter().map(|e| e.name.as_str()).collect();
-        assert!(root_names.contains(&"README.md"));
-        assert!(root_names.contains(&"src"));
-        assert!(!root_names.iter().any(|n| n.contains("evil")));
-
-        let src_items = list_zip_directory(&zip_path, "src").expect("list src");
-        let src_names: Vec<&str> = src_items.iter().map(|e| e.name.as_str()).collect();
-        assert!(src_names.contains(&"main.rs"));
-        assert!(src_names.contains(&"ui"));
-    }
-
-    #[test]
-    fn rejects_zip64_offset_overflow_and_truncated_central_directory() {
-        let dir = tempdir().expect("tempdir");
-
-        // 1) ZIP64 locator with u64::MAX offset must return Err cleanly without overflow panic.
-        let z64_bad = dir.path().join("z64_overflow.zip");
-        let mut raw = Vec::new();
-        raw.extend_from_slice(&SIG_ZIP64_LOCATOR.to_le_bytes());
-        raw.extend_from_slice(&0u32.to_le_bytes());
-        raw.extend_from_slice(&u64::MAX.to_le_bytes());
-        raw.extend_from_slice(&1u32.to_le_bytes());
-        raw.extend_from_slice(&SIG_EOCD.to_le_bytes());
-        raw.extend_from_slice(&[0u8; 4]);
-        raw.extend_from_slice(&0xFFFFu16.to_le_bytes());
-        raw.extend_from_slice(&0xFFFFu16.to_le_bytes());
-        raw.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
-        raw.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
-        raw.extend_from_slice(&0u16.to_le_bytes());
-        std::fs::write(&z64_bad, &raw).expect("write z64 bad");
-        assert!(list_zip_directory(&z64_bad, "").is_err());
-
-        // 2) Truncated central directory claiming 2 records when only 10 bytes exist must error.
-        let trunc = dir.path().join("truncated.zip");
-        let mut tr = vec![0u8; 10];
-        tr.extend_from_slice(&SIG_EOCD.to_le_bytes());
-        tr.extend_from_slice(&[0u8; 4]);
-        tr.extend_from_slice(&2u16.to_le_bytes());
-        tr.extend_from_slice(&2u16.to_le_bytes());
-        tr.extend_from_slice(&10u32.to_le_bytes());
-        tr.extend_from_slice(&0u32.to_le_bytes());
-        tr.extend_from_slice(&0u16.to_le_bytes());
-        std::fs::write(&trunc, &tr).expect("write truncated");
-        assert!(list_zip_directory(&trunc, "").is_err());
-    }
-}
+#[path = "tests.rs"]
+mod tests;

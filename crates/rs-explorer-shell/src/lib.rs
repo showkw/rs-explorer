@@ -7,6 +7,7 @@ pub mod native_menu;
 pub mod ole_dnd;
 pub mod ops;
 pub mod shell_ext;
+pub mod shellguard;
 pub mod worker;
 mod worker_guard;
 
@@ -26,6 +27,9 @@ pub use ole_dnd::{
 };
 pub use ops::ClipboardMode;
 pub use shell_ext::{CreateShellNewArgs, apply_embedded_window_icon};
+pub use shellguard::{
+    SHELLGUARD_ARG, ShellGuardClient, ShellGuardRequest, ShellGuardResponse, run_shellguard_worker,
+};
 pub use worker::{
     RenameOrigin, ShellEvent, ShellRequest, ShellWorker, UndoRecycleItem,
     wait_for_in_flight_mutations,
