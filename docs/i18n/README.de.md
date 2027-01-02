@@ -40,19 +40,19 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="380" alt="9,8 ms System32-Laden"><br><b>⚡ Niemals einfrieren</b><br>Verzeichnisse, Miniaturbilder und Shell-Erweiterungen laufen asynchron — 4.726 System32-Einträge laden in 9,80 ms.</td>
-<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="380" alt="0,35 ms Vollsuche"><br><b>🔍 0,35 ms Laufwerkssuche</b><br>Ohne Adminrechte oder Everything: eingebauter 3-Gram-Index, Everything-Syntax und Klick-Suchtipps.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/stream-scroll.gif"><img src="../images/demos/stream-scroll-light.gif" width="380" alt="9,8 ms System32-Laden"></picture><br><b>⚡ Niemals einfrieren</b><br>Verzeichnisse, Miniaturbilder und Shell-Erweiterungen laufen asynchron — 4.726 System32-Einträge laden in 9,80 ms.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/search-studio.gif"><img src="../images/demos/search-studio-light.gif" width="380" alt="0,35 ms Vollsuche"></picture><br><b>🔍 0,35 ms Laufwerkssuche</b><br>Ohne Adminrechte oder Everything: eingebauter 3-Gram-Index, Everything-Syntax und Klick-Suchtipps.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="380" alt="Space Quick Look"><br><b>👁️ Quick Look &amp; Live-Miniaturbilder</b><br>Sandbox-isolierte Foto-/Video-/PDF-Miniaturbilder, EXIF, 20+ Sprachen Highlighting, Markdown &amp; <kbd>Space</kbd> Quick Look.</td>
-<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="380" alt="Archive ohne Entpacken öffnen"><br><b>📦 Archive direkt durchsuchen</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> wie normale Ordner öffnen mit Zip-Slip-Schutz und Ein-Klick-Entpacken.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/quicklook.gif"><img src="../images/demos/quicklook-light.gif" width="380" alt="Space Quick Look"></picture><br><b>👁️ Quick Look &amp; Live-Miniaturbilder</b><br>Sandbox-isolierte Foto-/Video-/PDF-Miniaturbilder, EXIF, 20+ Sprachen Highlighting, Markdown &amp; <kbd>Space</kbd> Quick Look.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/archive-browse.gif"><img src="../images/demos/archive-browse-light.gif" width="380" alt="Archive ohne Entpacken öffnen"></picture><br><b>📦 Archive direkt durchsuchen</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> wie normale Ordner öffnen mit Zip-Slip-Schutz und Ein-Klick-Entpacken.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="380" alt="Sprungfreies Fluent-Menü"><br><b>🖱️ 0px-Sprungfreies Menü &amp; OLE Drag-and-Drop</b><br>Ankerfixiertes 0ms-Kontextmenü, 8 Ansichten und fensterübergreifendes natives OLE-Drag-and-Drop.</td>
-<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="380" alt="Papierkorb Ctrl+Z Wiederherstellung"><br><b>♻️ Papierkorb-<code>Ctrl+Z</code> &amp; System-Tray</b><br>Atomares Wiederherstellen, schneller asynchroner Kopier-Engine, System-Tray-Modus und Autostart ohne UAC.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/context-menu.gif"><img src="../images/demos/context-menu-light.gif" width="380" alt="Sprungfreies Fluent-Menü"></picture><br><b>🖱️ 0px-Sprungfreies Menü &amp; OLE Drag-and-Drop</b><br>Ankerfixiertes 0ms-Kontextmenü, 8 Ansichten und fensterübergreifendes natives OLE-Drag-and-Drop.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/undo-transfer.gif"><img src="../images/demos/undo-transfer-light.gif" width="380" alt="Papierkorb Ctrl+Z Wiederherstellung"></picture><br><b>♻️ Papierkorb-<code>Ctrl+Z</code> &amp; System-Tray</b><br>Atomares Wiederherstellen, schneller asynchroner Kopier-Engine, System-Tray-Modus und Autostart ohne UAC.</td>
 </tr>
 <tr>
-<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="780" alt="Einstellungen, Skins und 7 Sprachen"><br><b>🎨 Skins, Einstellungen, 7 Sprachen live &amp; keine Telemetrie</b><br>Sofortiger JSON-Skin- und Sprachwechsel ohne Neustart; rein lesende Übernahme deiner Windows-Einstellungen (<a href="../../PRIVACY.md">Datenschutz</a>).</td>
+<td colspan="2" align="center" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/settings-themes.gif"><img src="../images/demos/settings-themes-light.gif" width="780" alt="Einstellungen, Skins und 7 Sprachen"></picture><br><b>🎨 Skins, Einstellungen, 7 Sprachen live &amp; keine Telemetrie</b><br>Sofortiger JSON-Skin- und Sprachwechsel ohne Neustart; rein lesende Übernahme deiner Windows-Einstellungen (<a href="../../PRIVACY.md">Datenschutz</a>).</td>
 </tr>
 </table>
 

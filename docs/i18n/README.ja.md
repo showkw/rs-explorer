@@ -40,19 +40,19 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="380" alt="9.8ms 読み込みとスムーズスクロール"><br><b>⚡ 決してフリーズしない</b><br>一覧取得・サムネイル・Shell 拡張をすべて非同期化し、4,726 件の System32 を 9.80 ms で表示。</td>
-<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="380" alt="0.35ms 高速検索"><br><b>🔍 0.35 ms 高速全ドライブ検索</b><br>管理者権限・Everything 不要。内蔵 3-Gram 検索、Everything 構文とワンクリック検索ヒントを搭載。</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/stream-scroll.gif"><img src="../images/demos/stream-scroll-light.gif" width="380" alt="9.8ms 読み込みとスムーズスクロール"></picture><br><b>⚡ 決してフリーズしない</b><br>一覧取得・サムネイル・Shell 拡張をすべて非同期化し、4,726 件の System32 を 9.80 ms で表示。</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/search-studio.gif"><img src="../images/demos/search-studio-light.gif" width="380" alt="0.35ms 高速検索"></picture><br><b>🔍 0.35 ms 高速全ドライブ検索</b><br>管理者権限・Everything 不要。内蔵 3-Gram 検索、Everything 構文とワンクリック検索ヒントを搭載。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="380" alt="Space クイックルック"><br><b>👁️ クイックルックとリアルタイムサムネイル</b><br>サンドボックス分離サムネイル、EXIF・20+ 言語ハイライト・Markdown・<kbd>Space</kbd> プレビューに対応。</td>
-<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="380" alt="解凍不要アーカイブ閲覧"><br><b>📦 解凍不要アーカイブ閲覧</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> をフォルダのように直接参照し、安全に展開・起動。</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/quicklook.gif"><img src="../images/demos/quicklook-light.gif" width="380" alt="Space クイックルック"></picture><br><b>👁️ クイックルックとリアルタイムサムネイル</b><br>サンドボックス分離サムネイル、EXIF・20+ 言語ハイライト・Markdown・<kbd>Space</kbd> プレビューに対応。</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/archive-browse.gif"><img src="../images/demos/archive-browse-light.gif" width="380" alt="解凍不要アーカイブ閲覧"></picture><br><b>📦 解凍不要アーカイブ閲覧</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> をフォルダのように直接参照し、安全に展開・起動。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="380" alt="ずれのない 2 層メニュー"><br><b>🖱️ 位置ずれ 0px メニューと OLE ドラッグ＆ドロップ</b><br>アンカー固定の 0ms Fluent メニュー、ウィンドウ間 OLE ドラッグ＆ドロップと 8 種の表示モード。</td>
-<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="380" alt="ごみ箱 Ctrl+Z 復元"><br><b>♻️ ごみ箱 <code>Ctrl+Z</code> 復元とトレイ常駐</b><br>ごみ箱からの原子的復元、高速非同期転送、システムトレイ常駐と UAC 不要の自動起動に対応。</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/context-menu.gif"><img src="../images/demos/context-menu-light.gif" width="380" alt="ずれのない 2 層メニュー"></picture><br><b>🖱️ 位置ずれ 0px メニューと OLE ドラッグ＆ドロップ</b><br>アンカー固定の 0ms Fluent メニュー、ウィンドウ間 OLE ドラッグ＆ドロップと 8 種の表示モード。</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/undo-transfer.gif"><img src="../images/demos/undo-transfer-light.gif" width="380" alt="ごみ箱 Ctrl+Z 復元"></picture><br><b>♻️ ごみ箱 <code>Ctrl+Z</code> 復元とトレイ常駐</b><br>ごみ箱からの原子的復元、高速非同期転送、システムトレイ常駐と UAC 不要の自動起動に対応。</td>
 </tr>
 <tr>
-<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="780" alt="設定・スキン・7言語切替"><br><b>🎨 スキン切替・設定タブ・7 言語即時切替・ゼロテレメトリ</b><br>再起動なしで 7 言語と JSON スキンを切替、既存 Windows 設定を読み取り専用で継承（<a href="../../PRIVACY.md">プライバシー</a>）。</td>
+<td colspan="2" align="center" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/settings-themes.gif"><img src="../images/demos/settings-themes-light.gif" width="780" alt="設定・スキン・7言語切替"></picture><br><b>🎨 スキン切替・設定タブ・7 言語即時切替・ゼロテレメトリ</b><br>再起動なしで 7 言語と JSON スキンを切替、既存 Windows 設定を読み取り専用で継承（<a href="../../PRIVACY.md">プライバシー</a>）。</td>
 </tr>
 </table>
 

@@ -40,19 +40,19 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="380" alt="Загрузка System32 за 9,8 мс"><br><b>⚡ Никаких зависаний</b><br>Фоновое чтение, миниатюры и расширения Shell — 4 726 элементов System32 открываются за 9,80 мс.</td>
-<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="380" alt="Поиск за 0,35 мс"><br><b>🔍 Поиск за 0,35 мс без Everything и UAC</b><br>Встроенный 3-Gram индекс, синтаксис Everything, нечёткий поиск и подсказки в один клик.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/stream-scroll.gif"><img src="../images/demos/stream-scroll-light.gif" width="380" alt="Загрузка System32 за 9,8 мс"></picture><br><b>⚡ Никаких зависаний</b><br>Фоновое чтение, миниатюры и расширения Shell — 4 726 элементов System32 открываются за 9,80 мс.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/search-studio.gif"><img src="../images/demos/search-studio-light.gif" width="380" alt="Поиск за 0,35 мс"></picture><br><b>🔍 Поиск за 0,35 мс без Everything и UAC</b><br>Встроенный 3-Gram индекс, синтаксис Everything, нечёткий поиск и подсказки в один клик.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="380" alt="Быстрый просмотр по Space"><br><b>👁️ Quick Look и живые миниатюры</b><br>Изолированные в песочнице миниатюры фото/видео/PDF, EXIF, подсветка 20+ языков, Markdown и <kbd>Space</kbd>.</td>
-<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="380" alt="Просмотр архивов без распаковки"><br><b>📦 Архивы без распаковки</b><br>Открывайте <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> как обычные папки с защитой от Zip-Slip.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/quicklook.gif"><img src="../images/demos/quicklook-light.gif" width="380" alt="Быстрый просмотр по Space"></picture><br><b>👁️ Quick Look и живые миниатюры</b><br>Изолированные в песочнице миниатюры фото/видео/PDF, EXIF, подсветка 20+ языков, Markdown и <kbd>Space</kbd>.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/archive-browse.gif"><img src="../images/demos/archive-browse-light.gif" width="380" alt="Просмотр архивов без распаковки"></picture><br><b>📦 Архивы без распаковки</b><br>Открывайте <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> как обычные папки с защитой от Zip-Slip.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="380" alt="Меню Fluent без смещения"><br><b>🖱️ Меню без смещения 0px и OLE Drag-and-Drop</b><br>Мгновенное меню 0 мс с фиксацией позиции, 8 видов и межоконное перетаскивание COM OLE.</td>
-<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="380" alt="Восстановление из корзины Ctrl+Z"><br><b>♻️ Корзина <code>Ctrl+Z</code>, трей и автозапуск</b><br>Атомарное восстановление из корзины, быстрое фоновое копирование, иконка в трее и автозапуск без UAC.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/context-menu.gif"><img src="../images/demos/context-menu-light.gif" width="380" alt="Меню Fluent без смещения"></picture><br><b>🖱️ Меню без смещения 0px и OLE Drag-and-Drop</b><br>Мгновенное меню 0 мс с фиксацией позиции, 8 видов и межоконное перетаскивание COM OLE.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/undo-transfer.gif"><img src="../images/demos/undo-transfer-light.gif" width="380" alt="Восстановление из корзины Ctrl+Z"></picture><br><b>♻️ Корзина <code>Ctrl+Z</code>, трей и автозапуск</b><br>Атомарное восстановление из корзины, быстрое фоновое копирование, иконка в трее и автозапуск без UAC.</td>
 </tr>
 <tr>
-<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="780" alt="Настройки, скины и 7 языков"><br><b>🎨 Темы, настройки, 7 языков на лету и ноль телеметрии</b><br>Мгновенная смена скинов JSON и 7 языков без перезапуска; чтение настроек Windows без изменений (<a href="../../PRIVACY.md">Приватность</a>).</td>
+<td colspan="2" align="center" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/settings-themes.gif"><img src="../images/demos/settings-themes-light.gif" width="780" alt="Настройки, скины и 7 языков"></picture><br><b>🎨 Темы, настройки, 7 языков на лету и ноль телеметрии</b><br>Мгновенная смена скинов JSON и 7 языков без перезапуска; чтение настроек Windows без изменений (<a href="../../PRIVACY.md">Приватность</a>).</td>
 </tr>
 </table>
 
