@@ -108,7 +108,7 @@
 - [x] 预览窗格与 Quick Look 零依赖纯 Rust 20+ 语言代码语法高亮（浅/深色自适应）、详细信息窗格零依赖 JPEG EXIF 相机元数据与纯 Rust 音视频媒体元数据解析（WAV/FLAC/MP3/MP4 时长、比特率、标题、艺术家、唱片集，总 I/O ≤ 256 KiB）；持续扩展 PDF 翻页与音视频播放
 
 ## 十、多语言、皮肤、开源治理、性能与发布 (i18n, Skins, Governance & Release)
-- [x] 全部界面文案外置为 7 语独立 JSON 词典（`crates/rs-explorer-core/locales/*.json`，375 项零代码内嵌翻译），自动跟随 Windows 系统显示语言（`GetUserDefaultUILanguage` / `RS_EXPLORER_LANG`）并支持在独立「设置」页内免重启即时切换语言，由 CI 自动校验键一致性
+- [x] 全部界面文案外置为 7 语独立 JSON 词典（`crates/rs-explorer-core/locales/*.json`，380 项零代码内嵌翻译），自动跟随 Windows 系统显示语言（`GetUserDefaultUILanguage` / `RS_EXPLORER_LANG`）并支持在独立「设置」页内免重启即时切换语言，由 CI 自动校验键一致性
 - [x] 参考 Argus 风格的独立双栏「设置」与「关于」标签页（语言与外观 / 常规与启动 / 文件与查看 / 搜索与索引 / 快捷键 / 数据与重置 / 含脱敏诊断复制与 AGPL 声明的关于页）
 - [x] 可替换 JSON 皮肤引擎（内置原汁原味 Windows 11 / 清爽纯色 / 深海晴空，支持 `%APPDATA%\rs-explorer\themes\*.json` 异步热加载）
 - [x] 原子配置持久化（`.tmp` + `sync_all` + `.bak` + `MoveFileExW`）与损坏自动恢复

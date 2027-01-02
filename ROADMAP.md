@@ -107,7 +107,7 @@ This document tracks an **item-by-item parity checklist against Windows 11 23H2 
 - [x] Pure-Rust 20+ language syntax highlighting (Light/Dark adaptive), JPEG EXIF camera metadata, and bounded (≤256 KiB) WAV/FLAC/MP3/MP4 media metadata; ongoing expansion for multi-page PDF & inline media playback
 
 ## 10. i18n, Skins, Open-Source Governance, Performance & Release
-- [x] All 375 UI strings externalized to 7 JSON dictionaries (`crates/rs-explorer-core/locales/*.json`), auto-matching Windows UI language (`GetUserDefaultUILanguage` / `RS_EXPLORER_LANG`) with live no-restart switching in Settings and CI key-parity validation
+- [x] All 380 UI strings externalized to 7 JSON dictionaries (`crates/rs-explorer-core/locales/*.json`), auto-matching Windows UI language (`GetUserDefaultUILanguage` / `RS_EXPLORER_LANG`) with live no-restart switching in Settings and CI key-parity validation
 - [x] Argus-inspired dual-pane Settings & About tab (Language & appearance, General & startup, Files & view, Search & index, Shortcuts, Data & reset, About with sanitized diagnostics & AGPL/Notices viewers)
 - [x] Replaceable JSON skin engine (`%APPDATA%\rs-explorer\themes\*.json` hot-reload)
 - [x] Crash-safe atomic config persistence (`.tmp` + `sync_all` + `.bak` + `MoveFileExW`)

@@ -75,7 +75,7 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 <td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/undo-transfer.gif"><img src="../images/demos/undo-transfer-light.gif" width="380" alt="真实回收站 Ctrl+Z 还原与新建自动重命名"></picture><br><b>♻️ 真实回收站 <code>Ctrl+Z</code> 与异步传输引擎</b><br>支持从真实 Windows 回收站原子还原删除项、新建自动进入原地重命名，以及带实时 MB/s 速度曲线、暂停续传与冲突解决的异步文件传输引擎。</td>
 </tr>
 <tr>
-<td colspan="2" align="center" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/settings-themes.gif"><img src="../images/demos/settings-themes-light.gif" width="780" alt="独立双栏设置页、自由换肤与 7 语免重启热切"></picture><br><b>🎨 独立双栏设置、自由换肤与 7 语免重启切换</b><br>标题栏一键切换浅/深色主题与自定义 JSON 皮肤，自动适配高对比度；全画幅设置页免重启即时切换 7 种语言（375 键），并原样只读保留系统原生配置。</td>
+<td colspan="2" align="center" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/demos/settings-themes.gif"><img src="../images/demos/settings-themes-light.gif" width="780" alt="独立双栏设置页、自由换肤与 7 语免重启热切"></picture><br><b>🎨 独立双栏设置、自由换肤与 7 语免重启切换</b><br>标题栏一键切换浅/深色主题与自定义 JSON 皮肤，自动适配高对比度；全画幅设置页免重启即时切换 7 种语言（380 键），并原样只读保留系统原生配置。</td>
 </tr>
 </table>
 
