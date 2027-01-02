@@ -18,8 +18,8 @@ pub use explorer_cmd::{
     invoke_modern_explorer_command, is_valid_braced_guid,
 };
 pub use icon::{
-    IconKey, IconPixels, IconReady, IconWorker, extract_drive_icon, extract_entry_icon,
-    extract_file_thumbnail,
+    IconKey, IconPixels, IconReady, IconRequestStatus, IconWorker, extract_drive_icon,
+    extract_entry_icon, extract_file_thumbnail, is_unc_or_network_path,
 };
 pub use native_menu::NativeMenuItem;
 pub use ole_dnd::{

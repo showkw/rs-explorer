@@ -1,61 +1,54 @@
-# 更新 / Updates
+# Updates
 
-本页说明 `rs-explorer` 的版本发布通道、下载与校验方式、应用内更新设置规划（同步参考现代 Rust + GPUI Windows 桌面软件最佳实践），以及版本升级/降级时对本地配置与用户数据的保护机制。
+**English** · [简体中文](../../zh-CN/guide/settings/updates.md)
+
+This guide explains `rs-explorer`'s release channels, manual zero-telemetry update checking, integrity & signature verification rules, and local configuration protection during upgrades or downgrades.
 
 > [!NOTE]
-> **当前阶段说明（v0.1.0 早期迭代）**：当前 `rs-explorer` 通过 [GitHub Releases](https://github.com/showkw/rs-explorer/releases) 发布便携版压缩包与 `SHA256SUMS.txt`，运行期**完全离线、不发起任何自动联网请求**。本文同时记录完整的「更新」设置模型与安全校验契约，作为后续应用内更新模块落地时的唯一规格真源（Docs = Code = Tests）。
+> **Current Model (v0.1.x)**: `rs-explorer` distributes portable ZIP archives + `SHA256SUMS.txt` on [GitHub Releases](https://github.com/showkw/rs-explorer/releases). Background auto-updates are **disabled** — the app makes **zero automatic network requests**. You can check for updates strictly on demand via **Settings -> About -> Check for updates** (WinHTTP TLS 1.2+, SemVer 2.0.0 anti-rollback, strict official GitHub URL validation).
 
 ---
 
-## 1. 更新设置项规划（设置 → 更新）
+## 1. Update Settings Roadmap (Settings -> Updates)
 
-应用内更新模块上线后，将提供以下精细、透明、可随时完全关闭的设置项（全部以 `#[serde(default)]` 保存在 `%APPDATA%\rs-explorer\config.json`）：
+When optional in-app download/install is enabled in future installer/WinGet builds, every setting remains opt-in and stored with `#[serde(default)]` in `%APPDATA%\rs-explorer\config.json`:
 
-- **自动检查更新**：支持一键开启或关闭。开启后于启动约 1 分钟检查一次，此后每 24 小时检查一次，失败后 6 小时重试；关闭后仅在用户主动点击**检查更新**时才发起网络请求（实现 100% 离线使用）。
-- **有新版本时发送提示**：发现并校验通过新版本后，在窗口右下角状态栏显示温和的强调色版本提示（每个版本仅提示一次，支持右键选择**此版本不再提醒**），绝不弹窗抢焦点打断文件操作。
-- **更新后显示更新内容**：升级完成后首次打开窗口时，可查看新旧版本之间的变化摘要，并可随时在关于页重新查看。
-- **更新通道**：
-  - **稳定版（Stable，默认）**：仅接收正式发布的语义化版本（如 `0.2.0`）。
-  - **测试版（Beta）**：同时接收预发布版本（如 `0.2.0-beta.1`）。切回稳定版后，仅当新稳定版版本号高于当前版本时才会提示更新。
-- **下载线路**：
-  - **自动（默认）**：记住最近 7 天成功拉取清单和安装包的线路，优先使用 GitHub Releases；超时或不可达时按配置回退到官方镜像或 HTTPS 加速代理。
-  - **仅连接 GitHub**：所有更新清单与安装包请求仅直连 GitHub Releases，不经过任何第三方代理。
-  - **仅使用官方镜像 / 仅使用加速代理**：适用于网络受限环境，可填写自定义 `https://` 前缀代理地址。
+- **Check for updates automatically**: Can be turned completely off so network checks happen only on manual click.
+- **Non-intrusive notification**: Shows a subtle status-bar badge once per release (with "Skip this version") — never steals focus or interrupts file operations.
+- **Release channels**: **Stable** (default, SemVer releases) and **Beta** (opt-in prereleases).
+- **Download routes**: **GitHub Direct** (no third-party proxy) or optional user-configured HTTPS mirror/proxy.
 
-## 2. 版本类型与运行模式
+## 2. Build Modes
 
-- **开发构建（`dev` / 本地源码编译）**：默认跳过自动更新检查，避免干扰本地调试。
-- **便携版（Portable ZIP，当前默认发布形态）**：检查发现新版本时展示版本差异与校验信息，由用户点击前往下载页手动下载并校验替换，绝不在后台未经允许修改可执行文件。
-- **安装版（规划中，含 MSIX / 安装器 / WinGet）**：支持断点续传下载到 `%LOCALAPPDATA%\rs-explorer\updates\`，并在验签通过后由用户主动点击**重启并更新**执行平滑替换。
+- **Development builds (`dev` / local source)**: Skip automatic update checks.
+- **Portable ZIP (current default)**: Displays version diff & official release URL so you manually verify `SHA256SUMS.txt` and replace files; never silently mutates its own executable.
+- **Installer / WinGet / MSIX (planned)**: Resumable download into `%LOCALAPPDATA%\rs-explorer\updates\` with cryptographic & Authenticode verification before user-confirmed restart.
 
-## 3. 下载线路、断点续传与强制校验红线
+## 3. Mandatory Verification Gates
 
 > [!IMPORTANT]
-> 使用第三方加速代理时，代理服务方可获知本机 IP 地址与请求的公开下载 URL。如需零中转直连，请始终选择**仅连接 GitHub** 或手动从 GitHub Releases 下载。
+> Any third-party download proxy sees your IP address and requested public URL. Choose direct GitHub Releases whenever zero-intermediary transfers are desired.
 
-所有下载线路必须无条件通过同一套安全门禁，任一校验失败立即中止安装并清理损坏缓存：
+All update paths enforce the same non-negotiable gates:
 
-1. **严格防降级（Anti-Rollback）**：自动更新仅接受语义化版本号严格高于当前运行版本的目标包。
-2. **SHA-256 完整性校验**：下载完成后比对发布清单及 `SHA256SUMS.txt` 中的哈希值；支持 HTTP Range 断点续传，若远端文件变更或分段不匹配则丢弃旧分片重新完整下载。
-3. **密码学签名与 Authenticode 校验**：
-   - 更新清单与更新说明须通过内置公钥签名校验（防镜像或代理篡改）。
-   - 官方发布二进制接入开源免费代码签名后（见 [docs/CODE_SIGNING.md](../../CODE_SIGNING.md)），安装前同步核验 Windows Authenticode 签名链与时间戳。
-4. **占用检测与可重试**：若 `rs-explorer.exe` 正被其他进程锁定，更新流程清晰报告错误码与日志路径，允许用户关闭占用后重试或安全取消保留旧版。
+1. **Strict Anti-Rollback**: Only SemVer 2.0.0 versions strictly newer than the running binary are accepted.
+2. **SHA-256 Integrity**: Downloaded packages must match `SHA256SUMS.txt` before extraction or replacement.
+3. **Cryptographic & Authenticode Verification**: Release URLs must strictly match `https://github.com/showkw/rs-explorer/`; once Authenticode signing is active (see [docs/CODE_SIGNING.md](../../CODE_SIGNING.md)), Windows signature chains and RFC 3161 timestamps are verified prior to installation.
+4. **File-Lock Resilience**: If `rs-explorer.exe` is locked by another process, the update fails safely with clear guidance while leaving the existing installation intact.
 
-## 4. 升级、降级与用户数据安全
+## 4. Upgrade, Downgrade & Data Safety
 
-- **零破坏升级**：升级 `rs-explorer` 不会修改、清空或覆盖用户原本的 Windows 文件资源管理器设置、快速访问、最近文件、收藏夹或 `desktop.ini` 痕迹。
-- **原子配置保留**：应用自身配置位于 `%APPDATA%\rs-explorer\config.json`（含自动维护的 `.bak` 备份），外部皮肤位于 `%APPDATA%\rs-explorer\themes\`，跨版本升级自动保留并向前兼容。
-- **降级提示**：
+- **Zero-Destruction Upgrades**: Upgrading `rs-explorer` never alters or clears your native Windows Explorer settings, Quick Access, Recent files, Favorites, or `desktop.ini` traces.
+- **Atomic Config Preservation**: `%APPDATA%\rs-explorer\config.json` (plus `.bak` backup) and `%APPDATA%\rs-explorer\themes\` carry forward cleanly across releases.
 
 > [!WARNING]
-> 如需手动降级到更早版本的 `rs-explorer`，请先备份 `%APPDATA%\rs-explorer\config.json`。旧版本在重新保存配置时可能会丢弃新版本新增的可选配置字段。
+> Before manually downgrading to an older release, back up `%APPDATA%\rs-explorer\config.json` — older versions may drop newly introduced optional fields when saving settings.
 
-## 5. 当前手动更新与完整性校验步骤
+## 5. Manual Update & Checksum Verification
 
-1. 前往官方唯一发布页：[https://github.com/showkw/rs-explorer/releases](https://github.com/showkw/rs-explorer/releases)
-2. 下载对应架构（`x86_64-pc-windows-msvc` 或 `aarch64-pc-windows-msvc`）的便携版 `.zip` 与 `SHA256SUMS.txt`。
-3. 在 PowerShell 中验证文件哈希一致后解压覆盖旧程序目录：
+1. Open official releases: [https://github.com/showkw/rs-explorer/releases](https://github.com/showkw/rs-explorer/releases)
+2. Download the matching portable `.zip` (`x86_64-pc-windows-msvc` or `aarch64-pc-windows-msvc`) and `SHA256SUMS.txt`.
+3. Verify SHA-256 in PowerShell before extracting over your folder:
 
 ```powershell
 Get-FileHash .\rs-explorer-vX.Y.Z-x86_64-pc-windows-msvc.zip -Algorithm SHA256

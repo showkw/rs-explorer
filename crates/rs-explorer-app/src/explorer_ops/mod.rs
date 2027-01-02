@@ -72,6 +72,7 @@ impl ExplorerApp {
             self.config.last_path = Some(path.clone());
         }
         self.sync_ole_drop_target_dir();
+        self.icon_cache.cancel_pending_thumbnails();
         self.sync_saved_tabs_config();
         self.persist_config();
     }

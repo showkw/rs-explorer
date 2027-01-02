@@ -1,5 +1,7 @@
 # Theming & Replaceable Skins Guide
 
+**English** · [简体中文](zh-CN/THEMING.md)
+
 `rs-explorer` ships with a faithful **Windows 11 23H2** skin (`windows11-native`) by default, while letting users and theme authors customize every color, surface transparency, backdrop material, font, and corner radius via JSON skin files.
 
 ## Skin Directory
@@ -16,7 +18,7 @@ On first launch, `rs-explorer` automatically writes a complete reference templat
 %APPDATA%\rs-explorer\themes\windows11-native.example.json
 ```
 
-Click the **皮肤 (Skin)** button in the command bar (or press `F5` to hot-reload) to switch skins without restarting.
+Click the quick **Skin (`🎨`)** button in the top-right titlebar (or choose a skin in **Settings -> Language & appearance**, or press `F5` to hot-reload) to switch skins without restarting.
 
 ## Skin JSON Schema
 

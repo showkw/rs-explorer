@@ -4,6 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
+pub use crate::shellguard::thumb_worker::{extract_file_thumbnail, is_unc_or_network_path};
+
 /// Decoded 32-bit BGRA icon pixels suitable for direct GPUI `RenderImage` upload.
 #[derive(Debug, Clone)]
 pub struct IconPixels {
@@ -13,7 +15,7 @@ pub struct IconPixels {
     pub bgra: Vec<u8>,
 }
 
-/// Cache key identifying a requested Windows Shell icon.
+/// Cache key identifying a requested Windows Shell icon or media thumbnail.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum IconKey {
     FolderSmall,
@@ -22,15 +24,31 @@ pub enum IconKey {
     ExtensionLarge(String),
     PathSmall(PathBuf),
     PathLarge(PathBuf),
+    Thumbnail(PathBuf),
 }
 
-/// Completed icon & OS-localized file type extraction delivered asynchronously to the UI thread.
+/// Outcome returned synchronously when submitting an icon/thumbnail request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IconRequestStatus {
+    /// Request queued cleanly with no eviction.
+    Queued,
+    /// Request queued after evicting an older unseen entry from the bounded thumbnail ring.
+    QueuedEvicted(IconKey, u64),
+    /// Request could not be queued because the background worker is unavailable or stopped.
+    WorkerStopped,
+}
+
+/// Completed icon, thumbnail, or OS-localized file type delivered asynchronously to the UI thread.
 #[derive(Debug, Clone)]
 pub struct IconReady {
     pub key: IconKey,
     pub generation: u64,
     pub pixels: Option<IconPixels>,
     pub type_name: Option<String>,
+    /// `true` when skipped due to generation cancellation or queue trimming (do NOT cache `None`).
+    pub cancelled: bool,
+    /// `true` when sandbox timed out, failed to spawn, or circuit-opened (retry after cooldown).
+    pub transient_error: bool,
 }
 
 enum IconCmd {
@@ -42,6 +60,7 @@ enum IconCmd {
 /// so `SHGetFileInfoW` / GDI calls never stall rendering frames.
 pub struct IconWorker {
     req_tx: Sender<IconCmd>,
+    thumb_worker: crate::shellguard::thumb_worker::ThumbWorker,
     res_rx: Receiver<IconReady>,
     shutdown: Arc<AtomicBool>,
 }
@@ -49,8 +68,22 @@ pub struct IconWorker {
 impl IconWorker {
     #[must_use]
     pub fn spawn() -> Self {
+        Self::spawn_inner(true)
+    }
+
+    /// Test-only constructor running thumbnail extraction on the background STA thread directly
+    /// (for integration-test binaries whose `current_exe()` does not handle `--shellguard`).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn spawn_direct_thumbs() -> Self {
+        Self::spawn_inner(false)
+    }
+
+    fn spawn_inner(isolated_thumbs: bool) -> Self {
         let (req_tx, req_rx) = unbounded::<IconCmd>();
         let (res_tx, res_rx) = unbounded::<IconReady>();
+        let thumb_worker =
+            crate::shellguard::thumb_worker::ThumbWorker::spawn(res_tx.clone(), isolated_thumbs);
         let shutdown = Arc::new(AtomicBool::new(false));
         let worker_shut = Arc::clone(&shutdown);
         // Detached STA icon thread checks `shutdown` before every fetch so window close is instant.
@@ -59,17 +92,36 @@ impl IconWorker {
             .spawn(move || run_icon_loop(req_rx, res_tx, worker_shut));
         Self {
             req_tx,
+            thumb_worker,
             res_rx,
             shutdown,
         }
     }
 
     pub fn request(&self, key: IconKey) {
-        self.request_with_generation(key, 0);
+        let _ = self.request_with_generation(key, 0);
     }
 
-    pub fn request_with_generation(&self, key: IconKey, generation: u64) {
-        let _ = self.req_tx.send(IconCmd::Fetch(key, generation));
+    /// Submit an icon/thumbnail fetch synchronously with bounded-queue eviction feedback.
+    #[must_use]
+    pub fn request_with_generation(&self, key: IconKey, generation: u64) -> IconRequestStatus {
+        if let IconKey::Thumbnail(path) = key {
+            return match self.thumb_worker.request(path, 192, generation) {
+                Ok(None) => IconRequestStatus::Queued,
+                Ok(Some((p, g))) => IconRequestStatus::QueuedEvicted(IconKey::Thumbnail(p), g),
+                Err(()) => IconRequestStatus::WorkerStopped,
+            };
+        }
+        if self.req_tx.send(IconCmd::Fetch(key, generation)).is_ok() {
+            IconRequestStatus::Queued
+        } else {
+            IconRequestStatus::WorkerStopped
+        }
+    }
+
+    /// Immediately cancel all queued thumbnail decodes older than `min_generation`.
+    pub fn cancel_thumbnails_before(&self, min_generation: u64) {
+        self.thumb_worker.cancel_before(min_generation);
     }
 
     #[must_use]
@@ -103,12 +155,15 @@ fn run_icon_loop(req_rx: Receiver<IconCmd>, res_tx: Sender<IconReady>, shutdown:
             IconKey::ExtensionLarge(ext) => extract_entry_icon_and_type(ext, false, true),
             IconKey::PathSmall(path) => extract_path_icon_and_type(path, false),
             IconKey::PathLarge(path) => extract_path_icon_and_type(path, true),
+            IconKey::Thumbnail(path) => (extract_file_thumbnail(path, 192), None),
         };
         let _ = res_tx.send(IconReady {
             key,
             generation,
             pixels,
             type_name,
+            cancelled: false,
+            transient_error: false,
         });
     }
 }
@@ -455,81 +510,6 @@ fn hicon_to_bgra_raw(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> O
     })
 }
 
-/// Extract a native high-resolution preview thumbnail (PNG/JPG/WEBP/BMP/GIF/HEIC/PDF/Video/Office)
-/// via Windows `IShellItemImageFactory::GetImage`, safe to call on any background worker thread.
-#[must_use]
-pub fn extract_file_thumbnail(path: &Path, max_size: i32) -> Option<IconPixels> {
-    #[cfg(windows)]
-    {
-        extract_file_thumbnail_win(path, max_size)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (path, max_size);
-        None
-    }
-}
-
-#[cfg(windows)]
-fn extract_file_thumbnail_win(path: &Path, max_size: i32) -> Option<IconPixels> {
-    use windows::Win32::Foundation::SIZE;
-    use windows::Win32::Graphics::Gdi::{DeleteObject, HGDIOBJ};
-    use windows::Win32::UI::Shell::{
-        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_RESIZETOFIT,
-        SIIGBF_THUMBNAILONLY,
-    };
-    use windows::core::PCWSTR;
-
-    let _com = crate::worker_guard::ComStaGuard::init();
-    let clamped = max_size.clamp(64, 1024);
-    let path_w = crate::ops::to_utf16_nul(path);
-    // SAFETY: `path_w` is a NUL-terminated UTF-16 path valid across `SHCreateItemFromParsingName`.
-    let factory: IShellItemImageFactory =
-        unsafe { SHCreateItemFromParsingName(PCWSTR(path_w.as_ptr()), None) }.ok()?;
-
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    let is_image_ext = matches!(
-        ext.as_str(),
-        "png"
-            | "jpg"
-            | "jpeg"
-            | "webp"
-            | "bmp"
-            | "gif"
-            | "ico"
-            | "heic"
-            | "heif"
-            | "tif"
-            | "tiff"
-            | "svg"
-            | "avif"
-    );
-
-    let size = SIZE {
-        cx: clamped,
-        cy: clamped,
-    };
-    // SAFETY: `factory` is a valid COM interface on an initialized thread; returned `HBITMAP` is owned.
-    let hbmp = unsafe { factory.GetImage(size, SIIGBF_THUMBNAILONLY | SIIGBF_RESIZETOFIT) }
-        .or_else(|err| {
-            if is_image_ext {
-                // SAFETY: Fallback for image files when thumbnail cache is disabled on the host.
-                unsafe { factory.GetImage(size, SIIGBF_RESIZETOFIT) }
-            } else {
-                Err(err)
-            }
-        })
-        .ok()?;
-
-    let pixels = crate::menu_bitmap::hbitmap_to_bgra_max(hbmp, 2048, true);
-    // SAFETY: `hbmp` was returned by `IShellItemImageFactory::GetImage` and must be freed here.
-    let _ = unsafe { DeleteObject(HGDIOBJ(hbmp.0)) };
-    pixels
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -555,6 +535,19 @@ mod tests {
             let thumb = extract_file_thumbnail(&bmp, 256).expect("extract bmp thumbnail");
             assert!(thumb.width > 0 && thumb.height > 0);
             assert_eq!(thumb.bgra.len(), (thumb.width * thumb.height * 4) as usize);
+
+            // Verify IconWorker asynchronous thumbnail channel delivers real image pixels.
+            let worker = IconWorker::spawn();
+            assert_eq!(
+                worker.request_with_generation(IconKey::Thumbnail(bmp), 1),
+                IconRequestStatus::Queued
+            );
+            let ready = worker
+                .receiver()
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("thumbnail ready");
+            assert!(!ready.cancelled);
+            assert!(ready.pixels.is_some());
         }
     }
 }

@@ -1,5 +1,5 @@
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ObjectFit,
     ParentElement, Styled, Window, div, img, prelude::*, px, uniform_list,
 };
 use rs_explorer_core::config::{RightPaneMode, ViewMode};
@@ -195,12 +195,16 @@ pub fn build_grid_card(
 
     let use_large = matches!(
         mode,
-        ViewMode::ExtraLargeIcons | ViewMode::LargeIcons | ViewMode::MediumIcons | ViewMode::Tiles
+        ViewMode::ExtraLargeIcons
+            | ViewMode::LargeIcons
+            | ViewMode::MediumIcons
+            | ViewMode::Tiles
+            | ViewMode::Content
     );
     let icon_px = match mode {
         ViewMode::ExtraLargeIcons => 96.0_f32,
-        ViewMode::LargeIcons => 64.0_f32,
-        ViewMode::MediumIcons => 44.0_f32,
+        ViewMode::LargeIcons => 68.0_f32,
+        ViewMode::MediumIcons => 48.0_f32,
         ViewMode::Tiles => 40.0_f32,
         ViewMode::Content => 32.0_f32,
         ViewMode::SmallIcons | ViewMode::List | ViewMode::Details => 16.0_f32,
@@ -251,6 +255,7 @@ pub fn build_grid_card(
         img(ic)
             .w(px(icon_px))
             .h(px(icon_px))
+            .object_fit(ObjectFit::Contain)
             .flex_none()
             .into_any_element()
     } else {

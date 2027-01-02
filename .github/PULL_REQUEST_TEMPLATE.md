@@ -21,7 +21,7 @@ Closes #
 
 ## 工程与开源合规自检 / Checklist
 
-- [ ] **文档、代码、测试完全同步**：同步更新了相关文档（`README.md` / `docs/i18n/README.*.md` / `ARCHITECTURE.md` / `ROADMAP.md` / `CHANGELOG.md`）与单元测试
+- [ ] **文档、代码、测试完全同步 / Docs = Code = Tests**：同步更新英文主版与 `docs/zh-CN/` 简体中文文档（`README.md` / `docs/i18n/README.*.md` / `ARCHITECTURE.md` / `ROADMAP.md` / `CHANGELOG.md`）与单元测试
 - [ ] **主线程零阻塞**：未在 GPUI 渲染或事件主线程引入磁盘 I/O、COM/Shell 调用或子进程
 - [ ] **外置多语言 & 代码体量**：无硬编码 UI 翻译；Rust 单文件 ≤ 600 行，同目录 ≤ 10 个 `.rs` 文件
 - [ ] **隐私脱敏**：改动、测试与截图不含本机用户名、私人目录或敏感凭据

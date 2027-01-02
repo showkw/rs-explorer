@@ -4,7 +4,7 @@ use gpui::{
     AnyElement, Context, Image, ImageFormat, InteractiveElement, IntoElement, ObjectFit,
     ParentElement, StatefulInteractiveElement, Styled, div, img, prelude::*, px,
 };
-use rs_explorer_core::i18n::current_strings;
+use rs_explorer_core::i18n::{UiLocale, current_strings, system_locale};
 
 use crate::actions::integrations::UpdateUiState;
 use crate::explorer_view::ExplorerApp;
@@ -23,6 +23,8 @@ fn app_logo_image() -> Arc<Image> {
 
 const REPO_URL: &str = "https://github.com/showkw/rs-explorer";
 const CHANGELOG_URL: &str = "https://github.com/showkw/rs-explorer/blob/master/CHANGELOG.md";
+const CHANGELOG_ZH_URL: &str =
+    "https://github.com/showkw/rs-explorer/blob/master/docs/zh-CN/CHANGELOG.md";
 const RELEASES_URL: &str = "https://github.com/showkw/rs-explorer/releases";
 const ISSUES_URL: &str = "https://github.com/showkw/rs-explorer/issues";
 const DISCUSSIONS_URL: &str = "https://github.com/showkw/rs-explorer/discussions";
@@ -30,9 +32,22 @@ const LICENSE_URL: &str = "https://github.com/showkw/rs-explorer/blob/master/LIC
 const NOTICES_URL: &str =
     "https://github.com/showkw/rs-explorer/blob/master/THIRD-PARTY-NOTICES.txt";
 const THEMING_URL: &str = "https://github.com/showkw/rs-explorer/blob/master/docs/THEMING.md";
+const THEMING_ZH_URL: &str =
+    "https://github.com/showkw/rs-explorer/blob/master/docs/zh-CN/THEMING.md";
 const BUILD_URL: &str = "https://github.com/showkw/rs-explorer/blob/master/docs/BUILD.md";
+const BUILD_ZH_URL: &str = "https://github.com/showkw/rs-explorer/blob/master/docs/zh-CN/BUILD.md";
 const UPDATES_URL: &str =
     "https://github.com/showkw/rs-explorer/blob/master/docs/guide/settings/updates.md";
+const UPDATES_ZH_URL: &str =
+    "https://github.com/showkw/rs-explorer/blob/master/docs/zh-CN/guide/settings/updates.md";
+
+fn doc_url(en: &'static str, zh: &'static str) -> &'static str {
+    if system_locale() == UiLocale::ZhCn {
+        zh
+    } else {
+        en
+    }
+}
 
 /// Argus-inspired About page: Hero header card, 2-column Docs & GitHub cards, and Support cards.
 pub(super) fn render_about_page(
@@ -144,7 +159,10 @@ pub(super) fn render_about_page(
                             false,
                             theme,
                             cx.listener(|this, _, window, _| {
-                                this.open_external_url(CHANGELOG_URL, window);
+                                this.open_external_url(
+                                    doc_url(CHANGELOG_URL, CHANGELOG_ZH_URL),
+                                    window,
+                                );
                             }),
                         ))
                         .child(action_btn(
@@ -233,9 +251,27 @@ pub(super) fn render_about_page(
                                 .flex()
                                 .items_center()
                                 .gap_3()
-                                .child(link_chip("lnk-build", s.about_link_build, BUILD_URL, theme, cx))
-                                .child(link_chip("lnk-theme", s.about_link_theming, THEMING_URL, theme, cx))
-                                .child(link_chip("lnk-upd", s.about_check_updates, UPDATES_URL, theme, cx)),
+                                .child(link_chip(
+                                    "lnk-build",
+                                    s.about_link_build,
+                                    doc_url(BUILD_URL, BUILD_ZH_URL),
+                                    theme,
+                                    cx,
+                                ))
+                                .child(link_chip(
+                                    "lnk-theme",
+                                    s.about_link_theming,
+                                    doc_url(THEMING_URL, THEMING_ZH_URL),
+                                    theme,
+                                    cx,
+                                ))
+                                .child(link_chip(
+                                    "lnk-upd",
+                                    s.about_check_updates,
+                                    doc_url(UPDATES_URL, UPDATES_ZH_URL),
+                                    theme,
+                                    cx,
+                                )),
                         ),
                 )
                 .child(

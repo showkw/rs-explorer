@@ -35,9 +35,9 @@ use crate::theme::ExplorerTheme;
 use crate::titlebar::render_titlebar;
 use crate::toolbar::render_toolbar;
 use crate::views::{
-    ActivePopover, ContextMenuState, HomeSubTab, NavExtras, PreviewState, TransferUiState,
-    render_active_popover, render_address_autocomplete, render_context_menu, render_home_view,
-    render_icon_grid, render_linux_view, render_network_view, render_side_pane,
+    ActivePopover, ContextMenuState, HomeSubTab, NavExtras, PreviewState, PromotedMenuCache,
+    TransferUiState, render_active_popover, render_address_autocomplete, render_context_menu,
+    render_home_view, render_icon_grid, render_linux_view, render_network_view, render_side_pane,
     render_this_pc_view, render_transfer_panel,
 };
 
@@ -101,6 +101,7 @@ pub struct ExplorerApp {
     pub collapsed_groups: HashSet<String>,
     pub quick_look_open: bool,
     pub context_menu: Option<ContextMenuState>,
+    pub promoted_menu_cache: PromotedMenuCache,
     pub active_popover: Option<ActivePopover>,
     pub home_tab: HomeSubTab,
     pub preview_state: PreviewState,
@@ -317,6 +318,7 @@ impl ExplorerApp {
             collapsed_groups: HashSet::new(),
             quick_look_open: false,
             context_menu: None,
+            promoted_menu_cache: PromotedMenuCache::default(),
             active_popover: None,
             home_tab: HomeSubTab::Recent,
             preview_state: PreviewState::default(),

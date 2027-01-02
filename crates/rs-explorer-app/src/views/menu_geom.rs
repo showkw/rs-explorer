@@ -148,6 +148,52 @@ pub fn compute_menu_geometry(
     }
 }
 
+/// Compute viewport-clamped floating menu geometry that locks `(left, top)` on initial open
+/// using `reserved_content_h` (built-in items + expected async Shell extensions) so late-arriving
+/// third-party items expand strictly downward or scroll internally — NEVER shifting upper buttons.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn compute_locked_menu_geometry(
+    raw_x: f32,
+    raw_y: f32,
+    menu_w: f32,
+    actual_content_h: f32,
+    reserved_content_h: f32,
+    locked_origin: Option<(f32, f32)>,
+    vp_w: f32,
+    vp_h: f32,
+) -> MenuGeometry {
+    let safe_bottom = (vp_h - BOTTOM_SAFE_MARGIN).max(TOP_SAFE_MARGIN + 140.0);
+    let max_box_h = (safe_bottom - TOP_SAFE_MARGIN).clamp(140.0, 560.0);
+    let (left, top) = if let Some((l, t)) = locked_origin {
+        (
+            l.clamp(8.0, (vp_w - menu_w - 8.0).max(8.0)),
+            t.clamp(
+                TOP_SAFE_MARGIN,
+                (safe_bottom - EXT_ROW_H - MENU_CHROME_V).max(TOP_SAFE_MARGIN),
+            ),
+        )
+    } else {
+        let reserve = reserved_content_h.max(actual_content_h);
+        let initial = compute_menu_geometry(raw_x, raw_y, menu_w, reserve, vp_w, vp_h);
+        (initial.left, initial.top)
+    };
+    let avail_box_h = (safe_bottom - top)
+        .min(max_box_h)
+        .max(EXT_ROW_H + MENU_CHROME_V);
+    let max_list_h = (avail_box_h - MENU_CHROME_V).max(EXT_ROW_H);
+    let list_h = actual_content_h.max(EXT_ROW_H).min(max_list_h);
+    let box_h = list_h + MENU_CHROME_V;
+    let scrollable = actual_content_h > max_list_h + 0.5;
+    MenuGeometry {
+        left,
+        top,
+        list_h,
+        box_h,
+        scrollable,
+    }
+}
+
 /// Compute pixel-aligned cascading submenu geometry anchored directly beside its parent row,
 /// accounting for the parent's exact scroll offset and flipping upward/leftward near edges.
 #[must_use]
@@ -237,6 +283,15 @@ pub fn select_promoted_layer1_items(
         "paste shortcut",
         "windows.modernshare",
         "share",
+        "format",
+        "eject",
+        "encrypt-bde",
+        "encrypt-bde-elev",
+        "manage-bde",
+        "unlock-bde",
+        "decrypt-bde",
+        "shred",
+        "wipe",
     ];
     const BUILTIN_PREFIXES: &[&str] = &[
         "打开(",
@@ -286,6 +341,17 @@ pub fn select_promoted_layer1_items(
         "customize this folder",
         "give access to",
         "share",
+        "格式化",
+        "弹出",
+        "启用 bitlocker",
+        "关闭 bitlocker",
+        "粉碎",
+        "format",
+        "eject",
+        "turn on bitlocker",
+        "turn off bitlocker",
+        "shred",
+        "wipe",
     ];
 
     let mut out = Vec::new();
@@ -456,5 +522,38 @@ mod tests {
         );
         let expected_row_top = 100.0 + MENU_CHROME_TOP + row_y - 26.0;
         assert!((sub.top + MENU_CHROME_TOP - expected_row_top).abs() < 0.01);
+    }
+
+    #[test]
+    fn locked_layer1_menu_never_shifts_top_when_async_extensions_arrive() {
+        let builtin_h = 270.0;
+        let ext_h = EXT_SEP_H + 7.0 * EXT_ROW_H;
+        let full_h = builtin_h + ext_h;
+        let vp_w = 1280.0;
+        let vp_h = 720.0;
+        for raw_y in [60.0_f32, 260.0, 400.0, 540.0, 660.0] {
+            let initial = compute_locked_menu_geometry(
+                180.0, raw_y, 264.0, builtin_h, full_h, None, vp_w, vp_h,
+            );
+            let after_ext = compute_locked_menu_geometry(
+                180.0,
+                raw_y,
+                264.0,
+                full_h,
+                full_h,
+                Some((initial.left, initial.top)),
+                vp_w,
+                vp_h,
+            );
+            assert!(
+                (after_ext.top - initial.top).abs() < 0.001,
+                "raw_y={raw_y}: top shifted from {} to {}",
+                initial.top,
+                after_ext.top
+            );
+            assert!((after_ext.left - initial.left).abs() < 0.001);
+            assert!(after_ext.top >= TOP_SAFE_MARGIN);
+            assert!(after_ext.top + after_ext.box_h <= vp_h - BOTTOM_SAFE_MARGIN + 0.01);
+        }
     }
 }

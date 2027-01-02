@@ -1,4 +1,5 @@
 pub mod protocol;
+pub(crate) mod thumb_worker;
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -99,6 +100,63 @@ struct ActiveWorker {
     stdin: ChildStdin,
     resp_rx: Receiver<io::Result<ShellGuardResponse>>,
     reader_thread: Option<JoinHandle<()>>,
+    #[cfg(windows)]
+    _job: Option<KillOnCloseJob>,
+}
+
+#[cfg(windows)]
+struct KillOnCloseJob(windows::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+// SAFETY: Win32 anonymous Job Object handles are process-wide kernel handles safely droppable from any thread.
+unsafe impl Send for KillOnCloseJob {}
+
+#[cfg(windows)]
+impl KillOnCloseJob {
+    fn attach_child(child: &Child) -> Option<Self> {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+            SetInformationJobObject,
+        };
+
+        // SAFETY: Creates an unnamed anonymous Job Object owned by this process.
+        let job = unsafe { CreateJobObjectW(None, None) }.ok()?;
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: Sets `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` so OS auto-kills child if parent dies.
+        let set_ok = unsafe {
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast(),
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if set_ok.is_err() {
+            // SAFETY: Close unused Job Object handle on configuration error.
+            let _ = unsafe { CloseHandle(job) };
+            return None;
+        }
+        let proc_handle = HANDLE(child.as_raw_handle());
+        // SAFETY: `child` holds a valid live process handle while assigning to our Job Object.
+        if unsafe { AssignProcessToJobObject(job, proc_handle) }.is_err() {
+            // SAFETY: Close unused Job Object handle if assignment fails on restricted hosts.
+            let _ = unsafe { CloseHandle(job) };
+            return None;
+        }
+        Some(Self(job))
+    }
+}
+
+#[cfg(windows)]
+impl Drop for KillOnCloseJob {
+    fn drop(&mut self) {
+        // SAFETY: Releases owned Job Object handle; kernel terminates any live child on close.
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
+    }
 }
 
 /// Resilient client managing a lazy, isolated `current_exe --shellguard` child worker with
@@ -337,6 +395,8 @@ impl ShellGuardClient {
         }
 
         let mut child = cmd.spawn()?;
+        #[cfg(windows)]
+        let job = KillOnCloseJob::attach_child(&child);
         let stdin = child
             .stdin
             .take()
@@ -370,6 +430,8 @@ impl ShellGuardClient {
             stdin,
             resp_rx,
             reader_thread: Some(reader_thread),
+            #[cfg(windows)]
+            _job: job,
         });
         Ok(())
     }

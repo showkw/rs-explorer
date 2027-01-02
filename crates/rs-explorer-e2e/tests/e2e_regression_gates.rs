@@ -462,3 +462,51 @@ fn gate_09_taskbar_identity_autostart_tray_and_ole_drop_zones() {
         OleDropEffect::Move
     ));
 }
+
+#[test]
+fn gate_10_grid_thumbnail_worker_and_generation_cancellation() {
+    use rs_explorer_shell::{
+        IconKey, IconRequestStatus, IconWorker, extract_file_thumbnail, is_unc_or_network_path,
+    };
+
+    // UNC / SMB paths must be blocked at both UI & shellguard layers (no NTLMv2 credential leak).
+    assert!(is_unc_or_network_path(Path::new(r"\\attacker\share\x.png")));
+    assert!(is_unc_or_network_path(Path::new(
+        r"\\?\UNC\attacker\share\x.png"
+    )));
+    assert!(!is_unc_or_network_path(Path::new(r"\\?\C:\Photos\x.png")));
+    assert!(extract_file_thumbnail(Path::new(r"\\attacker\share\x.png"), 192).is_none());
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bmp = dir.path().join("thumb_gate.bmp");
+    // Valid 2x2 24-bit BGR BMP (54-byte header + 2 rows padded to 8 bytes = 70 bytes).
+    let bmp_bytes: [u8; 70] = [
+        0x42, 0x4D, 70, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1,
+        0, 24, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF,
+        0x40, 0x20, 0x20, 0xFF, 0x40, 0, 0, 0x40, 0x20, 0xFF, 0xFF, 0xFF, 0x20, 0, 0,
+    ];
+    std::fs::write(&bmp, bmp_bytes).expect("write bmp");
+
+    // Verify stale thumbnail generations are rejected at ingress without blocking live decodes.
+    let worker = IconWorker::spawn_direct_thumbs();
+    worker.cancel_thumbnails_before(5);
+    assert!(matches!(
+        worker.request_with_generation(IconKey::Thumbnail(bmp.clone()), 2),
+        IconRequestStatus::QueuedEvicted(_, 2)
+    ));
+
+    // Live generation extracts real thumbnail pixels (non-empty BGRA buffer).
+    assert_eq!(
+        worker.request_with_generation(IconKey::Thumbnail(bmp), 5),
+        IconRequestStatus::Queued
+    );
+    let ready = worker
+        .receiver()
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("live thumb reply");
+    assert!(!ready.cancelled);
+    assert!(!ready.transient_error);
+    let px = ready.pixels.expect("decoded thumbnail pixels");
+    assert!(px.width > 0 && px.height > 0);
+    assert_eq!(px.bgra.len(), (px.width * px.height * 4) as usize);
+}

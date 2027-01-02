@@ -1,3 +1,4 @@
+pub mod cache;
 mod special;
 mod widgets;
 
@@ -5,12 +6,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-    ParentElement, Pixels, Point, RenderImage, ScrollHandle, StatefulInteractiveElement, Styled,
-    Window, div, img, prelude::*, px,
+    Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels,
+    Point, RenderImage, ScrollHandle, Styled, Window, div, prelude::*, px,
 };
 use rs_explorer_core::i18n::current_strings;
 
+use self::cache::{
+    CachedPromotedItem, MenuCacheKey, PendingPromotedClick, render_cached_promoted_rows,
+    render_live_promoted_rows,
+};
 use self::special::{build_drive_rows, build_this_pc_rows};
 use self::widgets::{
     QUICK_BAR_H, build_background_rows, build_modern_verb_rows, menu_divider, menu_row,
@@ -20,7 +24,7 @@ use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
 use crate::views::extended_menu::render_extended_context_menu;
 use crate::views::menu_geom::{
-    EXT_ROW_H, EXT_SEP_H, MENU_PAD, UiNativeMenuItem, compute_menu_geometry,
+    EXT_ROW_H, EXT_SEP_H, MENU_PAD, UiNativeMenuItem, compute_locked_menu_geometry,
     compute_submenu_geometry, measure_items_height, render_cascading_submenu,
     select_promoted_layer1_items,
 };
@@ -55,10 +59,14 @@ pub enum ContextMenuTarget {
 pub struct ContextMenuState {
     pub session_id: u64,
     pub position: Point<Pixels>,
+    pub locked_origin: Option<(f32, f32)>,
+    pub cache_key: MenuCacheKey,
     pub target: ContextMenuTarget,
     pub primary_icon: Option<Arc<RenderImage>>,
     pub show_extended: bool,
     pub native_items: Option<Vec<UiNativeMenuItem>>,
+    pub cached_promoted: Vec<CachedPromotedItem>,
+    pub pending_promoted_click: Option<PendingPromotedClick>,
     pub native_error: Option<String>,
     pub modern_verbs: Vec<rs_explorer_shell::ModernExplorerVerb>,
     pub hovered_submenu: Option<usize>,
@@ -371,87 +379,37 @@ pub fn render_context_menu(
     }
 
     // Surface top real Windows / third-party app extensions directly on Layer 1.
+    // When live COM items are still loading, show cached previews for this target kind so
+    // the menu opens at its exact final height with zero layout jump.
     let mut promoted_row_offsets: Vec<(usize, f32)> = Vec::new();
+    let has_promoted_section =
+        !promoted.is_empty() || (state.native_items.is_none() && !state.cached_promoted.is_empty());
     if !promoted.is_empty() {
         rows.push(menu_divider(theme).into_any_element());
         content_h += EXT_SEP_H;
-        for (orig_ix, item) in &promoted {
-            let orig_ix = *orig_ix;
-            let has_sub = !item.children.is_empty();
-            let active_sub = state.hovered_submenu == Some(orig_ix);
-            let cmd_id = item.cmd_id;
-            let font = icon_font.clone();
-            promoted_row_offsets.push((orig_ix, content_h));
-            rows.push(
-                div()
-                    .id(("ctx-promoted", orig_ix))
-                    .h(px(EXT_ROW_H))
-                    .w_full()
-                    .flex_none()
-                    .px_2p5()
-                    .rounded(px(5.0))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .cursor_pointer()
-                    .bg(if active_sub {
-                        theme.row_hover_bg
-                    } else {
-                        ExplorerTheme::transparent()
-                    })
-                    .hover(|st| st.bg(theme.row_hover_bg))
-                    .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
-                        this.set_hovered_submenu(has_sub.then_some(orig_ix), cx);
-                    }))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if has_sub {
-                            this.set_hovered_submenu(Some(orig_ix), cx);
-                        } else if let Some(id) = cmd_id {
-                            this.invoke_native_menu_command(session_id, id, cx);
-                        }
-                    }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .overflow_hidden()
-                            .child(if let Some(ref ic) = item.icon {
-                                img(ic.clone())
-                                    .w(px(16.0))
-                                    .h(px(16.0))
-                                    .flex_none()
-                                    .into_any_element()
-                            } else {
-                                div().w(px(16.0)).h(px(16.0)).flex_none().into_any_element()
-                            })
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_size(px(12.0))
-                                    .text_color(theme.text_primary)
-                                    .child(item.label.clone()),
-                            ),
-                    )
-                    .when(has_sub, |el| {
-                        el.child(
-                            div()
-                                .font_family(font)
-                                .text_size(px(9.0))
-                                .text_color(theme.text_muted)
-                                .child(fluent_icons::CHEVRON_RIGHT),
-                        )
-                    })
-                    .into_any_element(),
-            );
-            content_h += EXT_ROW_H;
-        }
+        let (live_rows, offsets, h) = render_live_promoted_rows(
+            &promoted,
+            session_id,
+            state.hovered_submenu,
+            content_h,
+            &icon_font,
+            theme,
+            cx,
+        );
+        rows.extend(live_rows);
+        promoted_row_offsets = offsets;
+        content_h += h;
+    } else if state.native_items.is_none() && !state.cached_promoted.is_empty() {
+        rows.push(menu_divider(theme).into_any_element());
+        content_h += EXT_SEP_H;
+        content_h += state.cached_promoted.len() as f32 * EXT_ROW_H;
+        rows.extend(render_cached_promoted_rows(
+            &state.cached_promoted,
+            state.pending_promoted_click.as_ref(),
+            &icon_font,
+            theme,
+            cx,
+        ));
     }
 
     let (modern_rows, modern_h) = build_modern_verb_rows(
@@ -463,7 +421,7 @@ pub fn render_context_menu(
         cx,
     );
     if !modern_rows.is_empty() {
-        if promoted.is_empty() {
+        if !has_promoted_section {
             rows.push(menu_divider(theme).into_any_element());
             content_h += EXT_SEP_H;
         }
@@ -489,11 +447,13 @@ pub fn render_context_menu(
     let menu_w = 264.0_f32;
     let vp = window.viewport_size();
     let (vp_w, vp_h): (f32, f32) = (vp.width.into(), vp.height.into());
-    let geom = compute_menu_geometry(
+    let geom = compute_locked_menu_geometry(
         state.position.x.into(),
         state.position.y.into(),
         menu_w,
         content_h,
+        content_h,
+        state.locked_origin,
         vp_w,
         vp_h,
     );

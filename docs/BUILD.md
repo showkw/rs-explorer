@@ -1,5 +1,7 @@
 # Build Speed & Inner-Loop Guide
 
+**English** · [简体中文](zh-CN/BUILD.md)
+
 `rs-explorer` is engineered so daily development compiles in seconds rather than minutes.
 
 ## 1. Architecture-First Speed: Zero-GPUI Core Inner Loop

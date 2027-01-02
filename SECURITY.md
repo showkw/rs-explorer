@@ -1,24 +1,26 @@
-# 安全策略 / Security Policy
+# Security Policy
 
-## 支持的版本 / Supported Versions
+**English** · [简体中文](docs/zh-CN/SECURITY.md)
 
-目前 `rs-explorer` 处于活跃迭代阶段，安全修复将优先合入最新 `master` 分支并随最新 GitHub Release 发布。
+## Supported Versions
 
-## 供应链与构建安全措施 / Supply-Chain & Build Security
+`rs-explorer` is under active development. Security fixes land first on `master` and ship in the next GitHub Release.
 
-`rs-explorer` 是具备本地文件系统访问权限的桌面基础工具。在开放欢迎社区自由贡献的同时，我们通过自动化门禁与人工复审保护每位用户的安全：
+## Supply-Chain & Build Security
 
-- **依赖漏洞与来源审计**：CI 每次提交及每日 Nightly 均运行 `cargo-deny`（见 [deny.toml](deny.toml)）检查安全公告与撤回版本，并强制要求 `Cargo.lock` 全部外部依赖均来自官方 `crates.io` 注册表。
-- **第三方许可透明度**：每次依赖变动均由 `scripts/notices.ps1` 自动更新并校验 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。
-- **Trojan Source 与工作流最小权限加固**：所有 CI 工作流将第三方 Action 固定至完整 Commit SHA，遵循最小权限原则（`permissions: contents: read`），并自动扫描源码中的隐形双向 Unicode 控制字符（`U+202A`–`U+202E`、`U+2066`–`U+2069`、`U+200E`–`U+200F`、`U+061C`）。
-- **人工审查高危变更**：涉及 `Cargo.lock`、`build.rs`、`unsafe` 块、Win32 注册表/进程/COM 调用及 `.github/workflows/` 的 PR 均需维护者逐行审阅后合入。
-- **可追溯发布与代码签名**：官方发布包仅由 GitHub Actions 从 `master` 上的已校验 `v*` 标签干净构建，提供 `SHA256SUMS.txt` 校验文件，并按 [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) 规划接入公开可信的开源 Authenticode 代码签名。
+Because `rs-explorer` operates directly on local user filesystems, open community collaboration is paired with automated defense-in-depth gates and manual security review:
 
-## 报告安全漏洞 / Reporting a Vulnerability
+- **Dependency & Source Auditing**: Every commit and nightly run executes `cargo-deny` (see [deny.toml](deny.toml)) to audit RustSec advisories and yanked crates while enforcing that all external crates in `Cargo.lock` originate exclusively from official `crates.io`.
+- **Third-Party License Transparency**: Every dependency change updates and validates [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) via `scripts/notices.ps1`.
+- **4-Layer Automated Defense**: CI workflows (`.github/workflows/ci.yml`, `.github/workflows/security-sast.yml`) and `scripts/security-suite.ps1` enforce: (1) SHA-pinned least-privilege Actions, Trojan Source invisible-Unicode scanning, offline red-team rules (`scripts/check-redteam-rules.ps1`), Semgrep, and Windows CodeQL Rust; (2) `unsafe` boundary inventory (`scripts/check-unsafe-inventory.ps1`, keeping `app`/`view`/`bench-probe` & pure parsers at 0 `unsafe`), Linux **Miri** UB checks, and 5 **Kani** formal bounded proofs; (3) Windows-native **LibAFL** coverage-guided fuzzing (`fuzz/`); and (4) isolated red-team adversarial corpus & `EnumProcessModules` DLL-hijack tests (`e2e_redteam_gates.rs`, `e2e_redteam_corpus.rs`).
+- **Manual Review of Sensitive Surfaces**: Changes touching `Cargo.lock`, `build.rs`, `unsafe` blocks, Win32 registry/process/COM calls, or `.github/workflows/` require line-by-line maintainer review before merge.
+- **Reproducible Releases & Code Signing**: Official binaries are built cleanly by GitHub Actions from verified `v*` tags on `master` with `SHA256SUMS.txt` checksums and a documented Authenticode signing roadmap ([docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)).
 
-如果你发现了安全漏洞（例如路径穿越、命令注入、恶意文件名或压缩包解析崩溃、越权操作等），请**不要**在公开 Issue 或讨论区披露利用细节。
+## Reporting a Vulnerability
 
-请通过以下私密渠道上报：
-- 访问 GitHub 仓库的 **[Security -> Advisories -> Report a vulnerability](https://github.com/showkw/rs-explorer/security/advisories/new)** 提交私密安全报告。
+If you discover a security vulnerability (such as path traversal, command/argument injection, malicious archive or thumbnail parser crash, privilege escalation, or DLL search-order hijacking), please **do not** disclose exploit details in public Issues or Discussions.
 
-我们会在确认问题后尽快评估影响、修复并协调负责任的披露。
+Report privately through:
+- **[Security -> Advisories -> Report a vulnerability](https://github.com/showkw/rs-explorer/security/advisories/new)**
+
+We will evaluate the impact promptly, prepare a fix with permanent automated regression & SAST gates, and coordinate responsible disclosure.

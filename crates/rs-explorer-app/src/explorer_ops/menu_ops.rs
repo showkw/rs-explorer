@@ -7,7 +7,11 @@ use rs_explorer_shell::ShellRequest;
 use rs_explorer_view::{SelectionMode, TabLocation};
 
 use crate::explorer_view::ExplorerApp;
-use crate::views::{ContextMenuState, ContextMenuTarget};
+use crate::views::{
+    ContextMenuState, ContextMenuTarget, EXT_ROW_H, EXT_SEP_H, MenuCacheKey, PendingPromotedClick,
+    PromotedMenuCache, compute_locked_menu_geometry, convert_native_menu_items,
+    estimate_builtin_layer1_height, match_pending_promoted_item,
+};
 
 impl ExplorerApp {
     /// Resolve authentic display title for a location (e.g. `C:\` -> `本地磁盘 (C:)`,
@@ -49,7 +53,7 @@ impl ExplorerApp {
         &mut self,
         row_idx: usize,
         position: Point<Pixels>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let row_entry = self.workspace.active_tab().visible_entry(row_idx).cloned();
@@ -86,6 +90,7 @@ impl ExplorerApp {
             paths,
             false,
             refresh_dir,
+            window,
             cx,
         );
     }
@@ -93,7 +98,7 @@ impl ExplorerApp {
     pub fn open_background_context_menu(
         &mut self,
         position: Point<Pixels>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.workspace.active_tab().is_virtual() {
@@ -107,6 +112,7 @@ impl ExplorerApp {
             vec![dir.clone()],
             true,
             dir,
+            window,
             cx,
         );
     }
@@ -114,7 +120,7 @@ impl ExplorerApp {
     pub fn open_this_pc_context_menu(
         &mut self,
         position: Point<Pixels>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let this_pc_clsid = PathBuf::from("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}");
@@ -128,6 +134,7 @@ impl ExplorerApp {
             vec![this_pc_clsid],
             false,
             refresh_dir,
+            window,
             cx,
         );
     }
@@ -137,7 +144,7 @@ impl ExplorerApp {
         root: PathBuf,
         in_sidebar: bool,
         position: Point<Pixels>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let expanded = self.expanded_tree_dirs.contains(&root);
@@ -155,6 +162,7 @@ impl ExplorerApp {
             vec![root.clone()],
             false,
             root,
+            window,
             cx,
         );
     }
@@ -164,7 +172,7 @@ impl ExplorerApp {
         path: PathBuf,
         is_dir: bool,
         position: Point<Pixels>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let refresh_dir = path.parent().map_or_else(|| path.clone(), PathBuf::from);
@@ -189,6 +197,7 @@ impl ExplorerApp {
             vec![path],
             false,
             refresh_dir,
+            window,
             cx,
         );
     }
@@ -202,6 +211,7 @@ impl ExplorerApp {
         native_paths: Vec<PathBuf>,
         is_background: bool,
         refresh_dir: PathBuf,
+        window: &Window,
         cx: &mut Context<Self>,
     ) {
         self.dismiss_context_menu(cx);
@@ -254,13 +264,54 @@ impl ExplorerApp {
                 _ => Vec::new(),
             }
         };
+        let cache_key = MenuCacheKey::from_target(&target);
+        let cached_promoted = self
+            .promoted_menu_cache
+            .get(&cache_key)
+            .map(<[_]>::to_vec)
+            .unwrap_or_default();
+        let builtin_h = estimate_builtin_layer1_height(&target);
+        let modern_h = modern_verbs.len().min(3) as f32 * EXT_ROW_H;
+        let expected_ext_slots = if !cached_promoted.is_empty() {
+            cached_promoted.len()
+        } else if is_background {
+            5
+        } else {
+            7
+        };
+        let reserved_h = builtin_h + EXT_SEP_H + expected_ext_slots as f32 * EXT_ROW_H + modern_h;
+        let actual_initial_h = if cached_promoted.is_empty() {
+            builtin_h
+                + if modern_h > 0.0 {
+                    EXT_SEP_H + modern_h
+                } else {
+                    0.0
+                }
+        } else {
+            builtin_h + EXT_SEP_H + cached_promoted.len() as f32 * EXT_ROW_H + modern_h
+        };
+        let vp = window.viewport_size();
+        let initial_geom = compute_locked_menu_geometry(
+            position.x.into(),
+            position.y.into(),
+            264.0,
+            actual_initial_h,
+            reserved_h,
+            None,
+            vp.width.into(),
+            vp.height.into(),
+        );
         self.context_menu = Some(ContextMenuState {
             session_id,
             position,
+            locked_origin: Some((initial_geom.left, initial_geom.top)),
+            cache_key,
             target,
             primary_icon,
             show_extended: false,
             native_items: None,
+            cached_promoted,
+            pending_promoted_click: None,
             native_error: None,
             modern_verbs,
             hovered_submenu: None,
@@ -277,9 +328,73 @@ impl ExplorerApp {
         cx.notify();
     }
 
+    /// Record a click on a cached promoted item while COM STA is still finishing `PrepareContextMenu`.
+    /// Disabled on `Drive`/`ThisPc` targets so high-impact volume commands require live COM binding.
+    pub fn queue_cached_promoted_click(
+        &mut self,
+        pending: PendingPromotedClick,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ref mut menu) = self.context_menu
+            && !menu.show_extended
+            && !matches!(menu.cache_key, MenuCacheKey::Drive | MenuCacheKey::ThisPc)
+        {
+            menu.pending_promoted_click = Some(pending);
+            cx.notify();
+        }
+    }
+
+    /// Bind freshly loaded COM STA Shell menu items to the active menu session, refresh the
+    /// per-target-kind Layer-1 cache, and execute any queued click from the initial preview frame.
+    pub(crate) fn handle_context_menu_ready(
+        &mut self,
+        session_id: u64,
+        items: Vec<rs_explorer_shell::NativeMenuItem>,
+    ) {
+        let ui_items = convert_native_menu_items(items);
+        let Some(ref mut menu) = self.context_menu else {
+            return;
+        };
+        if menu.session_id != session_id {
+            return;
+        }
+        let is_bg = matches!(menu.target, ContextMenuTarget::Background { .. });
+        let snapshot = PromotedMenuCache::snapshot_from_native(&ui_items, is_bg);
+        let cache_key = menu.cache_key.clone();
+        let in_layer1 = !menu.show_extended;
+        let pending = if in_layer1 {
+            menu.pending_promoted_click.take()
+        } else {
+            menu.pending_promoted_click = None;
+            None
+        };
+        menu.native_items = Some(ui_items);
+        menu.native_error = None;
+        self.promoted_menu_cache.insert(cache_key, snapshot);
+
+        if let Some(pending) = pending
+            && let Some(ref mut menu) = self.context_menu
+            && !menu.show_extended
+            && let Some(ref live) = menu.native_items
+            && let Some((orig_ix, cmd_id, has_sub)) =
+                match_pending_promoted_item(live, is_bg, &pending)
+        {
+            if has_sub || pending.want_submenu {
+                menu.hovered_submenu = Some(orig_ix);
+            } else if let Some(id) = cmd_id {
+                self.context_menu = None;
+                self.shell_worker.send(ShellRequest::InvokeContextMenu {
+                    session_id,
+                    cmd_id: id,
+                });
+            }
+        }
+    }
+
     pub fn show_extended_context_menu(&mut self, cx: &mut Context<Self>) {
         if let Some(ref mut menu) = self.context_menu {
             menu.show_extended = true;
+            menu.pending_promoted_click = None;
             menu.hovered_submenu = None;
             menu.scroll_handle = ScrollHandle::new();
             cx.notify();

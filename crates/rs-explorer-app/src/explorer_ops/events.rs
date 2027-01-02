@@ -8,7 +8,6 @@ use rs_explorer_shell::{ClipboardMode, ShellEvent};
 use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
-use crate::views::convert_native_menu_items;
 
 #[derive(Debug, Clone, Copy)]
 struct LiveChannels {
@@ -297,12 +296,7 @@ impl ExplorerApp {
                                 self.transfer.manager.enqueue(kind, sources, target_dir);
                             }
                             ShellEvent::ContextMenuReady { session_id, items } => {
-                                if let Some(ref mut menu) = self.context_menu
-                                    && menu.session_id == session_id
-                                {
-                                    menu.native_items = Some(convert_native_menu_items(items));
-                                    menu.native_error = None;
-                                }
+                                self.handle_context_menu_ready(session_id, items);
                             }
                             ShellEvent::ContextMenuFailed {
                                 session_id,
