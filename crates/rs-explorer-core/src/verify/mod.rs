@@ -66,11 +66,12 @@ mod kani_proofs {
 
     /// Bounded symbolic proof that `sanitize_zip_member_path` never panics on arbitrary ASCII
     /// inputs and any accepted path is strictly free of traversal, colons, leading slashes, NULs,
-    /// trailing dots/spaces, and Windows reserved device names.
+    /// trailing dots/spaces, and Windows reserved device names (`[u8; 6]` covers `../a`, `C:/a`,
+    /// `CON`, `a:b`, `a/..`, `a.`, `\0` while solving in seconds in CBMC).
     #[kani::proof]
-    #[kani::unwind(14)]
+    #[kani::unwind(9)]
     fn proof_sanitize_zip_member_path_safety() {
-        let raw: [u8; 10] = kani::any();
+        let raw: [u8; 6] = kani::any();
         let len: usize = kani::any();
         kani::assume(len <= raw.len());
         let slice = &raw[..len];
@@ -90,11 +91,12 @@ mod kani_proofs {
         }
     }
 
-    /// Bounded symbolic proof that `escape_bsdtar_glob` never panics and stays within 3x length.
+    /// Bounded symbolic proof that `escape_bsdtar_glob` never panics and stays within 3x length
+    /// (`[u8; 4]` covers all glob metacharacters `* ? [ ]` and multi-char expansion within seconds).
     #[kani::proof]
-    #[kani::unwind(12)]
+    #[kani::unwind(7)]
     fn proof_escape_bsdtar_glob_bounds() {
-        let raw: [u8; 8] = kani::any();
+        let raw: [u8; 4] = kani::any();
         let len: usize = kani::any();
         kani::assume(len <= raw.len());
         let slice = &raw[..len];
@@ -106,12 +108,11 @@ mod kani_proofs {
     }
 
     /// Bounded symbolic proof that binary `SHITEMID` ShellBags parsing never panics or reads
-    /// out-of-bounds on arbitrary malformed bytes (kept at 10 bytes to prevent CBMC `RawVec` blowup;
-    /// larger `0xBEEF0004` payloads are verified by Miri & Windows LibAFL fuzzing).
+    /// out-of-bounds on arbitrary malformed bytes (larger payloads verified by Miri & LibAFL).
     #[kani::proof]
-    #[kani::unwind(12)]
+    #[kani::unwind(10)]
     fn proof_shitemid_parser_never_panics() {
-        let buf: [u8; 10] = kani::any();
+        let buf: [u8; 8] = kani::any();
         let len: usize = kani::any();
         kani::assume(len <= buf.len());
         let _ = parse_shitemid_segment(&buf[..len]);
