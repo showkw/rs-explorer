@@ -13,6 +13,13 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64%20%C2%B7%20ARM64)-0078D4)](../../README.md#-system-requirements)
 [![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](../../LICENSE)
 
+<br><br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/hero-dark.png">
+  <img src="../images/hero-light.png" width="900" alt="rs-explorer 화면 미리보기">
+</picture>
+
 </div>
 
 ---
@@ -33,20 +40,19 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>⚡ 절대 멈추지 않는 응답성</b><br>디렉터리 열거·썸네일·미리 보기·Shell 확장을 모두 백그라운드에서 비동기 처리하며, 느린 드라이브에서도 창이 멈추지 않습니다.</td>
-<td width="50%" valign="top"><b>🪟 Windows 11 1:1 네이티브 경험</b><br>기존 탐색기 설정, 빠른 액세스, 라이브러리, 즐겨찾기, OneDrive 동기화 배지, WSL 배포판을 읽기 전용으로 그대로 계승합니다.</td>
+<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="420" alt="9.8ms 로드 및 부드러운 스크롤"><br><b>⚡ 절대 멈추지 않는 응답성</b><br>디렉터리·썸네일·Shell 확장을 백그라운드 처리해 System32 4,726개 항목을 9.80 ms 만에 표시합니다.</td>
+<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="420" alt="0.35ms 고속 검색"><br><b>🔍 0.35 ms 전체 드라이브 검색</b><br>관리자 권한·Everything 없이 내장 3-Gram 인덱스와 Everything 문법, 원클릭 검색 팁을 제공합니다.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🔍 1ms 미만 초고속 전체 검색</b><br>관리자 권한이나 외부 앱 없이 내장 경량 인덱스로 1 ms 미만 검색을 제공하며, Everything 문법과 퍼지 검색을 지원합니다.</td>
-<td width="50%" valign="top"><b>🖱️ 2단 Fluent 우클릭 메뉴와 탭</b><br>1단 메뉴 0ms 즉시 표시, "더 많은 옵션 표시"에서 BitLocker·7-Zip·Git 확장 완전 렌더링, 탭 분리 및 <code>.lnk</code> 앱 내 바로 이동 지원.</td>
+<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="420" alt="Space 퀵룩 미리보기"><br><b>👁️ 퀵룩 &amp; 샌드박스 실시간 썸네일</b><br>격리된 이미지/동영상/PDF 썸네일, EXIF, 20+ 언어 코드 강조, Markdown과 <kbd>Space</kbd> 퀵룩 지원.</td>
+<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="420" alt="압축 해제 없는 탐색"><br><b>📦 압축 해제 없는 다중 아카이브 탐색</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code>를 일반 폴더처럼 탐색하고 안전하게 단일 파일을 엽니다.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>📦 압축 해제 없는 탐색과 고속 전송</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code>를 더블클릭으로 바로 탐색하고, 일시정지·충돌 해결·속도 그래프를 갖춘 비동기 복사/이동 엔진을 내장했습니다.</td>
-<td width="50%" valign="top"><b>👁️ 8가지 기본 보기와 풍부한 미리 보기</b><br>그룹화, 드래그 다중 선택, 128px 고해상도 아이콘과 함께 EXIF·미디어 메타데이터·20+ 언어 구문 강조·Markdown·<kbd>Space</kbd> 퀵룩을 제공합니다.</td>
+<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="420" alt="밀림 없는 Fluent 메뉴"><br><b>🖱️ 0px 밀림 없는 메뉴 &amp; 창 간 OLE 드래그</b><br>0ms 앵커 고정 Fluent 우클릭 메뉴, 8가지 네이티브 보기 및 창 간 파일 드래그 앤 드롭을 지원합니다.</td>
+<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="420" alt="휴지통 Ctrl+Z 복원"><br><b>♻️ 휴지통 <code>Ctrl+Z</code> 복원 &amp; 트레이 상주</b><br>원자적 휴지통 복원, 비동기 고속 전송, 시스템 트레이 상주 및 무-UAC 자동 시작을 제공합니다.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🎨 스킨·전용 설정 탭·7개 언어</b><br>제목 표시줄에서 테마와 JSON 스킨을 원클릭 전환하고 고대비 모드를 자동 감지하며, 재시작 없이 7개 언어를 즉시 바꿀 수 있습니다.</td>
-<td width="50%" valign="top"><b>🛡️ 초경량·충돌 격리·제로 텔레메트리</b><br>약 65 MB 메모리 사용, 독립 썸네일 샌드박스로 코덱 충돌 차단, 원자적 설정 저장 및 100% 로컬 동작(<a href="../../PRIVACY.md">개인정보 처리방침</a>).</td>
+<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="840" alt="설정·스킨·7개 언어 즉시 전환"><br><b>🎨 스킨·전용 설정 탭·7개 언어 즉시 전환·제로 텔레메트리</b><br>재시작 없이 7개 언어와 JSON 스킨을 전환하며 기존 Windows 설정을 읽기 전용으로 보존합니다(<a href="../../PRIVACY.md">개인정보 처리방침</a>).</td>
 </tr>
 </table>
 

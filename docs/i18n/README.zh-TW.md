@@ -13,6 +13,13 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64%20%C2%B7%20ARM64)-0078D4)](../../README.md#-system-requirements)
 [![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](../../LICENSE)
 
+<br><br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/hero-dark.png">
+  <img src="../images/hero-light.png" width="900" alt="rs-explorer 實機介面預覽">
+</picture>
+
 </div>
 
 ---
@@ -33,20 +40,19 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>⚡ 永不卡死</b><br>目錄載入、圖示縮圖、預覽與 Shell 擴充全背景非同步執行，主執行緒零阻塞；切換目錄瞬間取消過期任務，慢碟絕不拖垮視窗。</td>
-<td width="50%" valign="top"><b>🪟 1:1 原生習慣，零遷移成本</b><br>唯讀繼承既有 Windows 偏好設定、快速存取、媒體庫、我的最愛、OneDrive 同步狀態與 WSL 發行版，絕不覆蓋系統原生資料。</td>
+<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="420" alt="9.8ms 瞬開與零卡死捲動"><br><b>⚡ 永不卡死</b><br>目錄載入、縮圖、預覽與 Shell 擴充全背景非同步執行，4,726 項 System32 9.80 ms 瞬開。</td>
+<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="420" alt="0.35ms 全碟搜尋與查詢面板"><br><b>🔍 0.35 ms 全碟搜尋</b><br>免裝 Everything 與管理員權限，內建 3-Gram 索引與一鍵小白搜尋技巧。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🔍 毫秒級全碟搜尋</b><br>免裝第三方軟體、免管理員權限，內建輕量索引熱搜 &lt; 1 ms；支援 Everything 高階語法、中文拼音首字母與模糊比對。</td>
-<td width="50%" valign="top"><b>🖱️ 雙層 Fluent 右鍵與原生導覽</b><br>一層常用選單 0ms 瞬開，「顯示更多選項」完整呈現 BitLocker、7-Zip、Git 等系統擴充；多分頁拖曳分離與 <code>.lnk</code> 應用內直達。</td>
+<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="420" alt="空白鍵 Quick Look 預覽"><br><b>👁️ 空格 Quick Look 與即時縮圖</b><br>支援沙盒隔離圖片/影片/PDF 即時縮圖、20+ 語言高亮、EXIF 與 Markdown 預覽。</td>
+<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="420" alt="免解壓穿透瀏覽壓縮檔"><br><b>📦 零解壓直覽多格式歸檔</b><br>雙擊直覽 <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code>，頂欄自動浮現「全部解壓縮」。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>📦 零解壓直覽與高速檔案傳輸</b><br>雙擊直瀏覽 <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> 等多格式歸檔；內建非同步複製/移動引擎，支援暫停續傳、衝突處理與即時速度曲線。</td>
-<td width="50%" valign="top"><b>👁️ 8 種原生檢視與全能預覽</b><br>支援多欄清單、分組依據、全檢視拉框多選與 128px 高清圖示；內建圖片/EXIF、影音資訊、20+ 語言程式碼高亮、Markdown 與 <kbd>Space</kbd> 快速預覽。</td>
+<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="420" alt="零跳動 Fluent 右鍵與 8 檢視"><br><b>🖱️ 零跳動雙層右鍵與 8 檢視</b><br>錨點鎖定 0px 絕不移位，支援跨視窗原生 OLE 拖放、分組依據與拉框多選。</td>
+<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="420" alt="真實資源回收筒 Ctrl+Z 還原"><br><b>♻️ 回收筒 <code>Ctrl+Z</code> 與非同步傳輸</b><br>原子還原回收筒刪除項、單程序多視窗系統匣常駐與免 UAC 開機自啟。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🎨 自由換膚、獨立設定與 7 語切換</b><br>標題列一鍵切換淺/深色主題與自訂 JSON 皮膚，自動適配系統高對比；全畫幅設定頁支援 7 語免重啟切換與完整 Win11 快捷鍵。</td>
-<td width="50%" valign="top"><b>🛡️ 輕盈抗崩、安全零遙測</b><br>約 65 MB 低記憶體常駐，獨立沙盒隔離第三方縮圖防崩潰；原子寫入設定防遺失，純本機運作、零遙測零追蹤（<a href="../../PRIVACY.md">隱私權政策</a>）。</td>
+<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="840" alt="獨立設定、換膚與 7 語切換"><br><b>🎨 自由換膚、獨立設定與 7 語免重啟切換</b><br>標題列一鍵換膚與深淺主題，唯讀繼承既有 Windows 設定且純本機零遙測（<a href="../../PRIVACY.md">隱私權政策</a>）。</td>
 </tr>
 </table>
 

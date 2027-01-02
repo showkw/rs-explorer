@@ -13,6 +13,13 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64%20%C2%B7%20ARM64)-0078D4)](../../README.md#-system-requirements)
 [![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](../../LICENSE)
 
+<br><br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/hero-dark.png">
+  <img src="../images/hero-light.png" width="900" alt="Интерфейс rs-explorer в Windows 11">
+</picture>
+
 </div>
 
 ---
@@ -33,20 +40,19 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>⚡ Никаких зависаний</b><br>Чтение каталогов, миниатюр, предпросмотра и расширений Shell выполняется в фоне — медленные и сетевые диски никогда не блокируют окно.</td>
-<td width="50%" valign="top"><b>🪟 Точность Windows 11</b><br>Только чтение ваших настроек Проводника, Быстрого доступа, Библиотек, статусов OneDrive и дистрибутивов WSL без изменения системных данных.</td>
+<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="420" alt="Загрузка System32 за 9,8 мс"><br><b>⚡ Никаких зависаний</b><br>Фоновое чтение, миниатюры и расширения Shell — 4 726 элементов System32 открываются за 9,80 мс.</td>
+<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="420" alt="Поиск за 0,35 мс"><br><b>🔍 Поиск за 0,35 мс без Everything и UAC</b><br>Встроенный 3-Gram индекс, синтаксис Everything, нечёткий поиск и подсказки в один клик.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🔍 Поиск быстрее 1 мс</b><br>Без прав администратора и сторонних программ: встроенный компактный индекс с синтаксисом Everything и нечётким ранжированием.</td>
-<td width="50%" valign="top"><b>🖱️ Двухуровневое меню Fluent и вкладки</b><br>Мгновенное меню за 0 мс и полные расширения Win32 (BitLocker, 7-Zip, Git) в «Показать дополнительные параметры», отсоединение вкладок и переходы по <code>.lnk</code>.</td>
+<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="420" alt="Быстрый просмотр по Space"><br><b>👁️ Quick Look и живые миниатюры</b><br>Изолированные в песочнице миниатюры фото/видео/PDF, EXIF, подсветка 20+ языков, Markdown и <kbd>Space</kbd>.</td>
+<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="420" alt="Просмотр архивов без распаковки"><br><b>📦 Архивы без распаковки</b><br>Открывайте <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> как обычные папки с защитой от Zip-Slip.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>📦 Архивы без распаковки и быстрая передача</b><br>Открывайте <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> как обычные папки; встроенное фоновое копирование и перемещение с паузой, конфликтами и графиком скорости.</td>
-<td width="50%" valign="top"><b>👁️ 8 режимов и богатый предпросмотр</b><br>Группировка, выделение рамкой и чёткие иконки 128px; EXIF, метаданные медиа, подсветка 20+ языков кода, Markdown и быстрый просмотр по <kbd>Space</kbd>.</td>
+<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="420" alt="Меню Fluent без смещения"><br><b>🖱️ Меню без смещения 0px и OLE Drag-and-Drop</b><br>Мгновенное меню 0 мс с фиксацией позиции, 8 видов и межоконное перетаскивание COM OLE.</td>
+<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="420" alt="Восстановление из корзины Ctrl+Z"><br><b>♻️ Корзина <code>Ctrl+Z</code>, трей и автозапуск</b><br>Атомарное восстановление из корзины, быстрое фоновое копирование, иконка в трее и автозапуск без UAC.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🎨 Темы, настройки и 7 языков</b><br>Переключатель светлой/тёмной темы и JSON-скинов в заголовке с авто-поддержкой высокой контрастности и сменой языка без перезапуска.</td>
-<td width="50%" valign="top"><b>🛡️ Лёгкость, надёжность и ноль телеметрии</b><br>Около 65 МБ ОЗУ, песочница миниатюр от сбоев кодеков, атомарное сохранение настроек и полностью локальная работа (<a href="../../PRIVACY.md">Приватность</a>).</td>
+<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="840" alt="Настройки, скины и 7 языков"><br><b>🎨 Темы, настройки, 7 языков на лету и ноль телеметрии</b><br>Мгновенная смена скинов JSON и 7 языков без перезапуска; чтение настроек Windows без изменений (<a href="../../PRIVACY.md">Приватность</a>).</td>
 </tr>
 </table>
 

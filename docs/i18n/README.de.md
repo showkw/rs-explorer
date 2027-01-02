@@ -13,6 +13,13 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64%20%C2%B7%20ARM64)-0078D4)](../../README.md#-system-requirements)
 [![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](../../LICENSE)
 
+<br><br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/hero-dark.png">
+  <img src="../images/hero-light.png" width="900" alt="rs-explorer Oberfläche unter Windows 11">
+</picture>
+
 </div>
 
 ---
@@ -33,20 +40,19 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>⚡ Niemals einfrieren</b><br>Verzeichnislisten, Miniaturbilder, Vorschauen und Shell-Erweiterungen laufen komplett im Hintergrund — langsame Laufwerke blockieren das Fenster nie.</td>
-<td width="50%" valign="top"><b>🪟 1:1 Windows-11-Treue</b><br>Übernimmt deine Explorer-Einstellungen, Schnellzugriff, Bibliotheken, OneDrive-Statussymbole und WSL-Distributionen rein lesend ohne Daten zu verändern.</td>
+<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="420" alt="9,8 ms System32-Laden"><br><b>⚡ Niemals einfrieren</b><br>Verzeichnisse, Miniaturbilder und Shell-Erweiterungen laufen asynchron — 4.726 System32-Einträge laden in 9,80 ms.</td>
+<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="420" alt="0,35 ms Vollsuche"><br><b>🔍 0,35 ms Laufwerkssuche</b><br>Ohne Adminrechte oder Everything: eingebauter 3-Gram-Index, Everything-Syntax und Klick-Suchtipps.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🔍 Suche unter 1 ms</b><br>Ohne Adminrechte oder Drittanbieter-Tools: eingebauter Leichtgewichts-Index mit Everything-Syntax, unscharfer Suche und Sofort-Treffern.</td>
-<td width="50%" valign="top"><b>🖱️ Zweistufiges Fluent-Kontextmenü</b><br>0ms-Sofortmenü plus vollständige Win32-Erweiterungen (BitLocker, 7-Zip, Git) unter „Weitere Optionen“, abdockbare Tabs und direkte <code>.lnk</code>-Navigation.</td>
+<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="420" alt="Space Quick Look"><br><b>👁️ Quick Look &amp; Live-Miniaturbilder</b><br>Sandbox-isolierte Foto-/Video-/PDF-Miniaturbilder, EXIF, 20+ Sprachen Highlighting, Markdown &amp; <kbd>Space</kbd> Quick Look.</td>
+<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="420" alt="Archive ohne Entpacken öffnen"><br><b>📦 Archive direkt durchsuchen</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> wie normale Ordner öffnen mit Zip-Slip-Schutz und Ein-Klick-Entpacken.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>📦 Archive direkt öffnen &amp; schneller Transfer</b><br>Durchsuche <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> ohne Entpacken; integrierte asynchrone Kopier-/Verschiebe-Engine mit Pause, Konfliktlösung und Speed-Kurve.</td>
-<td width="50%" valign="top"><b>👁️ 8 Ansichten &amp; vielseitige Vorschau</b><br>Gruppierung, Rahmen-Mehrfachauswahl und 128px-Icons; EXIF, Medien-Metadaten, Syntax-Highlighting für 20+ Sprachen, Markdown und <kbd>Space</kbd> Quick Look.</td>
+<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="420" alt="Sprungfreies Fluent-Menü"><br><b>🖱️ 0px-Sprungfreies Menü &amp; OLE Drag-and-Drop</b><br>Ankerfixiertes 0ms-Kontextmenü, 8 Ansichten und fensterübergreifendes natives OLE-Drag-and-Drop.</td>
+<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="420" alt="Papierkorb Ctrl+Z Wiederherstellung"><br><b>♻️ Papierkorb-<code>Ctrl+Z</code> &amp; System-Tray</b><br>Atomares Wiederherstellen, schneller asynchroner Kopier-Engine, System-Tray-Modus und Autostart ohne UAC.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🎨 Skins, Einstellungen &amp; 7 Sprachen</b><br>Ein-Klick-Theme/JSON-Skin-Wechsel in der Titelleiste mit automatischem Hochkontrast; zweispaltige Einstellungen mit Live-Sprachwechsel.</td>
-<td width="50%" valign="top"><b>🛡️ Schlank, absturzsicher &amp; keine Telemetrie</b><br>Ca. 65 MB RAM, isolierte Miniaturbild-Sandbox, atomares Speichern der Konfiguration und 100 % lokaler Betrieb (<a href="../../PRIVACY.md">Datenschutz</a>).</td>
+<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="840" alt="Einstellungen, Skins und 7 Sprachen"><br><b>🎨 Skins, Einstellungen, 7 Sprachen live &amp; keine Telemetrie</b><br>Sofortiger JSON-Skin- und Sprachwechsel ohne Neustart; rein lesende Übernahme deiner Windows-Einstellungen (<a href="../../PRIVACY.md">Datenschutz</a>).</td>
 </tr>
 </table>
 

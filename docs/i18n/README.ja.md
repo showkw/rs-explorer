@@ -13,6 +13,13 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64%20%C2%B7%20ARM64)-0078D4)](../../README.md#-system-requirements)
 [![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-A42E2B?logo=gnu&logoColor=white)](../../LICENSE)
 
+<br><br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/hero-dark.png">
+  <img src="../images/hero-light.png" width="900" alt="rs-explorer 画面プレビュー">
+</picture>
+
 </div>
 
 ---
@@ -33,20 +40,19 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>⚡ 決してフリーズしない</b><br>一覧取得・サムネイル・プレビュー・Shell 拡張をすべて非同期処理。古い読み込みを即座にキャンセルし、低速ドライブでも固まりません。</td>
-<td width="50%" valign="top"><b>🪟 純正 Windows 11 の操作感</b><br>既存のフォルダ設定・クイックアクセス・ライブラリ・OneDrive 状態・WSL を読み取り専用でそのまま継承し、システムデータを書き換えません。</td>
+<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="420" alt="9.8ms 読み込みとスムーズスクロール"><br><b>⚡ 決してフリーズしない</b><br>一覧取得・サムネイル・Shell 拡張をすべて非同期化し、4,726 件の System32 を 9.80 ms で表示。</td>
+<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="420" alt="0.35ms 高速検索"><br><b>🔍 0.35 ms 高速全ドライブ検索</b><br>管理者権限・Everything 不要。内蔵 3-Gram 検索、Everything 構文とワンクリック検索ヒントを搭載。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🔍 ミリ秒クラスの高速検索</b><br>管理者権限や外部ツール不要。内蔵軽量インデックスで 1 ms 未満の再検索を実現し、Everything 構文やあいまい検索に対応します。</td>
-<td width="50%" valign="top"><b>🖱️ 2 層 Fluent メニューとタブ操作</b><br>第 1 層メニューを 0ms で表示し、「その他のオプション」で BitLocker・7-Zip・Git 等を完全描画。タブ分離や <code>.lnk</code> のアプリ内遷移に対応。</td>
+<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="420" alt="Space クイックルック"><br><b>👁️ クイックルックとリアルタイムサムネイル</b><br>サンドボックス分離サムネイル、EXIF・20+ 言語ハイライト・Markdown・<kbd>Space</kbd> プレビューに対応。</td>
+<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="420" alt="解凍不要アーカイブ閲覧"><br><b>📦 解凍不要アーカイブ閲覧</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> をフォルダのように直接参照し、安全に展開・起動。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>📦 解凍不要アーカイブ閲覧と高速転送</b><br><code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> をダブルクリックで直接閲覧。一時停止・競合解決・速度グラフ付きの非同期コピー/移動エンジンを内蔵。</td>
-<td width="50%" valign="top"><b>👁️ 8 種の表示モードと豊富なプレビュー</b><br>グループ化・範囲選択・128px 高精細アイコンに加え、EXIF・音声/動画メタデータ・20+ 言語の構文ハイライト・Markdown・<kbd>Space</kbd> クイックルックを搭載。</td>
+<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="420" alt="ずれのない 2 層メニュー"><br><b>🖱️ 位置ずれ 0px メニューと OLE ドラッグ＆ドロップ</b><br>アンカー固定の 0ms Fluent メニュー、ウィンドウ間 OLE ドラッグ＆ドロップと 8 種の表示モード。</td>
+<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="420" alt="ごみ箱 Ctrl+Z 復元"><br><b>♻️ ごみ箱 <code>Ctrl+Z</code> 復元とトレイ常駐</b><br>ごみ箱からの原子的復元、高速非同期転送、システムトレイ常駐と UAC 不要の自動起動に対応。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🎨 スキン切替・設定タブ・7 言語対応</b><br>タイトルバーからワンクリックでテーマと JSON スキンを切替、高コントラストにも自動追従。再起動なしで 7 言語を即時切替可能。</td>
-<td width="50%" valign="top"><b>🛡️ 軽量・高耐障害・完全ゼロテレメトリ</b><br>約 65 MB の省メモリ設計とサムネイル用サンドボックス分離でクラッシュを遮断。設定のアトミック保存と完全ローカル動作（<a href="../../PRIVACY.md">プライバシー</a>）。</td>
+<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="840" alt="設定・スキン・7言語切替"><br><b>🎨 スキン切替・設定タブ・7 言語即時切替・ゼロテレメトリ</b><br>再起動なしで 7 言語と JSON スキンを切替、既存 Windows 設定を読み取り専用で継承（<a href="../../PRIVACY.md">プライバシー</a>）。</td>
 </tr>
 </table>
 

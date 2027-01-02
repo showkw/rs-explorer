@@ -15,6 +15,13 @@
 
 [Performance](#-performance--smoothness) · [Features](#-features) · [Download](#-download) · [Shortcuts](#-keyboard-shortcuts) · [Docs](#-documentation) · [Contributing](#-contributing)
 
+<br><br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
+  <img src="docs/images/hero-light.png" width="900" alt="rs-explorer live Windows 11 interface with native Fluent layout, high-DPI icons, and Preview Pane">
+</picture>
+
 </div>
 
 ---
@@ -26,11 +33,11 @@
 - **Bare-metal speed without WinUI/WebView bloat**: `9.80 ms` `System32` load, `0.35 ms` built-in 3-Gram search (zero UAC, no Everything required), `~65 MB` RAM, `0 ms` UI-thread freeze, and `0px` right-click menu jump.
 - **100% Free Software (`AGPL-3.0-or-later`) & Zero Telemetry**: Fully open source, strictly local execution, and backed by 4-layer automated security verification (Kani, Miri, LibAFL, Semgrep, CodeQL & Red-Team gates).
 
+## ⚡ Performance & Smoothness
+
 <div align="center">
   <img src="docs/assets/benchmark-card.jpg" width="880" alt="rs-explorer Windows 11 Benchmarks">
 </div>
-
-## ⚡ Performance & Smoothness
 
 Measured with the reproducible [`bench-probe`](tools/bench-probe) release binary (`opt-level = 3`, `lto = "thin"`) and our automated GUI E2E suite on Windows 11 (x64):
 
@@ -56,20 +63,30 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>⚡ Never Freeze &amp; Single-Process Multi-Window</b><br>Directory listing, thumbnails, previews, and Shell extensions all run off the UI thread; single-process multi-window host spawns new windows in &lt; 15 ms with shared RAM indexes, native System Tray residency, and zero-UAC login auto-start.</td>
-<td width="50%" valign="top"><b>🪟 1:1 Windows 11 Fidelity, Read-Only Inheritance</b><br>Reads your existing Explorer preferences, Quick Access, Libraries, Favorites, OneDrive sync badges, ShellBags, and WSL distros strictly read-only without ever overwriting native Windows data.</td>
+<td width="50%" valign="top"><img src="docs/images/demos/stream-scroll.gif" width="420" alt="9.8ms System32 load and zero-freeze streaming scroll"><br><b>⚡ Never Freeze (9.80 ms System32)</b><br>Directory listing, thumbnails, previews, and Shell extensions all run off the UI thread with generation-tagged instant cancel — 4,726 entries stream smoothly with 0ms UI stall.</td>
+<td width="50%" valign="top"><img src="docs/images/demos/search-studio.gif" width="420" alt="0.35ms 4-tier search and Search Studio panel"><br><b>🔍 0.35 ms Full-Drive Search Studio</b><br>Zero UAC, no Everything required — built-in 3-Gram index hits in 0.35 ms with Everything syntax, Flow fuzzy acronyms, Pinyin initials, and one-click beginner Search Tips.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🔍 Sub-Millisecond 4-Tier Search</b><br>No third-party tools or admin rights required — built-in 3-Gram index hits in 0.35 ms with Everything syntax, Flow fuzzy acronyms, Pinyin initials, and one-click plain-language Search Tips.</td>
-<td width="50%" valign="top"><b>🖱️ Zero-Shift Fluent Menu &amp; Native OLE Drag-and-Drop</b><br>0ms Layer-1 context menu with anchor-locked zero-jump extensions (BitLocker, 7-Zip, Git, VS, Zed), full bidirectional &amp; cross-window OLE file/folder drag-and-drop, taskbar Jump Lists, and 7-language taskbar identity.</td>
+<td width="50%" valign="top"><img src="docs/images/demos/quicklook.gif" width="420" alt="Spacebar Quick Look for Markdown, code, and images"><br><b>👁️ Space Quick Look &amp; Rich Previews</b><br>Press <kbd>Space</kbd> for instant Markdown tables, 20+ language syntax highlighting, live sandboxed grid thumbnails, EXIF/media metadata, and <kbd>↑</kbd>/<kbd>↓</kbd> cycling.</td>
+<td width="50%" valign="top"><img src="docs/images/demos/archive-browse.gif" width="420" alt="Zero-extraction archive browsing"><br><b>📦 Zero-Extract Multi-Format Archives</b><br>Double-click to browse <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> like native folders with Zip-Slip defense, safe single-file launch, and contextual top-bar <b>Extract all</b>.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>📦 Zero-Extract Archives &amp; Fast Async Transfers</b><br>Double-click to browse <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> without extracting; built-in async copy/move engine with pause/resume, conflict resolution, live speed graph, and real Recycle Bin <code>Ctrl+Z</code> restore.</td>
-<td width="50%" valign="top"><b>👁️ 8 Native Views, Live Thumbnails &amp; Rich Previews</b><br>Live sandboxed image/video/PDF thumbnails in Icon/Tile/Content views, column-major List, Group By, rubber-band marquee select, EXIF/media metadata, 20+ language syntax highlighting, Markdown, and <kbd>Space</kbd> Quick Look.</td>
+<td width="50%" valign="top"><img src="docs/images/demos/context-menu.gif" width="420" alt="Zero-shift dual-layer Fluent context menu and 8 view modes"><br><b>🖱️ Zero-Shift Fluent Menu &amp; 8 Native Views</b><br>0ms Layer-1 context menu with anchor-locked 0px zero-jump extensions (BitLocker, 7-Zip, Git, VS, Zed), Group By, column-major List, rubber-band marquee select, and live 128px icons/thumbnails.</td>
+<td width="50%" valign="top"><img src="docs/images/demos/undo-transfer.gif" width="420" alt="Real Recycle Bin Ctrl+Z undo and auto inline rename"><br><b>♻️ Real Recycle Bin <code>Ctrl+Z</code> &amp; Async Transfers</b><br>Atomically restores deleted files from the Windows Recycle Bin, auto-renames on create, and copies/moves off-thread with pause/resume, conflict resolution, and live MB/s graph.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🎨 Skins, Dual-Pane Settings &amp; 7 Languages</b><br>One-click titlebar theme/skin switcher with automatic High-Contrast adaptation; Argus-style Settings tab with live 7-language switching (375 external JSON keys) and 100% Win11 shortcuts.</td>
-<td width="50%" valign="top"><b>🛡️ Crash-Safe Sandbox &amp; Zero Telemetry</b><br>~65 MB footprint, out-of-process <code>--shellguard</code> thumbnail sandbox isolating buggy codecs, atomic crash-safe config writes, 4-layer CI security gates, and strictly local operation (<a href="PRIVACY.md">Privacy Policy</a>).</td>
+<td colspan="2" align="center" valign="top"><img src="docs/images/demos/settings-themes.gif" width="840" alt="Dual-pane Settings, live skin switching, and 7-language no-restart switching"><br><b>🎨 Dual-Pane Settings, Replaceable Skins &amp; Live 7-Language Switching</b><br>One-click titlebar Light/Dark &amp; JSON skin switcher with automatic High-Contrast adaptation; Argus-style Settings tab switches 7 languages (375 external JSON keys) live with zero restart.</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>🪟 1:1 Native Windows 11 Read-Only Inheritance</b><br>Reads your existing Explorer preferences, Quick Access, Libraries, Favorites, OneDrive sync badges, ShellBags, and WSL distros strictly read-only without ever overwriting native Windows data.</td>
+<td width="50%" valign="top"><b>🚀 Single-Process Multi-Window, Tray &amp; Auto-Start</b><br>Opens independent OS windows in &lt; 15 ms sharing RAM search indexes, minimizes to a native Win32 System Tray icon to free VRAM, and supports zero-UAC per-user login auto-start (<code>--background</code>).</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>🧲 Full Native COM OLE &amp; Cross-Window Drag-and-Drop</b><br>6px-threshold multi-select drag-out across Details/List/Icon views targeting subfolders, sidebar Quick Access/Drives/Tree, breadcrumbs, open tabs, sibling windows, and external apps with cyclic self-drop defense.</td>
+<td width="50%" valign="top"><b>🛡️ Crash-Safe <code>--shellguard</code> Sandbox &amp; Zero Telemetry</b><br>~65 MB memory footprint, Job-Object-bound thumbnail sandbox isolating buggy codecs, atomic crash-safe config writes, 4-layer CI security gates (Kani/Miri/LibAFL/SAST), and 100% local execution (<a href="PRIVACY.md">Privacy Policy</a>).</td>
 </tr>
 </table>
 

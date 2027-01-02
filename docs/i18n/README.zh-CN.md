@@ -15,6 +15,13 @@
 
 [性能对比](#-与系统文件资源管理器对比) · [核心特性](#-特性) · [下载](#-下载) · [快捷键](#-快捷键) · [中文文档](#-文档) · [参与贡献](#-参与贡献)
 
+<br><br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/hero-dark.png">
+  <img src="../images/hero-light.png" width="900" alt="rs-explorer 真机界面：原汁原味 Windows 11 布局、高清图标与右侧预览窗格">
+</picture>
+
 </div>
 
 ---
@@ -26,11 +33,11 @@
 - **裸机级原生速度，零 WinUI/WebView 臃肿**：`System32` 加载 **9.80 ms**、内置 3-Gram 热搜 **0.35 ms**（无需管理员权限、无需安装 Everything）、约 **65 MB** 常驻内存、**0 ms** 主线程阻塞、**0px** 右键菜单零跳动。
 - **自由开源（`AGPL-3.0-or-later`）与零遥测**：纯本地运行，全仓库接入 Kani、Miri、LibAFL、Semgrep、CodeQL 与红队对抗四层自动化安全防线。
 
+## ⚡ 与系统文件资源管理器对比
+
 <div align="center">
   <img src="../assets/benchmark-card.jpg" width="880" alt="rs-explorer Windows 11 性能基准">
 </div>
-
-## ⚡ 与系统文件资源管理器对比
 
 以下数据由仓库内可复现基准工具 [`bench-probe`](../../tools/bench-probe) 发布版（`opt-level = 3`，`lto = "thin"`）与全量桌面 E2E 套件在 Windows 11 (x64) 实测得出：
 
@@ -56,20 +63,30 @@ cargo run --release -p bench-probe -- --search C:\ .codex
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>⚡ 永不卡死与单进程多窗口常驻</b><br>目录加载、缩略图、预览与 Shell 扩展全后台异步执行；单进程多窗口 &lt; 15 ms 秒开并共享内存索引，支持原生系统托盘常驻与免 UAC 开机自启。</td>
-<td width="50%" valign="top"><b>🪟 1:1 原生习惯，零迁移成本</b><br>只读继承你的 Windows 偏好设置、快速访问、原生库、收藏夹、OneDrive 同步徽标、ShellBags 与 WSL 发行版，不覆盖任何系统原生数据。</td>
+<td width="50%" valign="top"><img src="../images/demos/stream-scroll.gif" width="420" alt="9.8ms 瞬开 System32 与丝滑滚屏"><br><b>⚡ 永不卡死（9.80 ms 瞬开 System32）</b><br>目录枚举、缩略图、预览与 Shell 扩展全后台异步执行，按标签代际号瞬时取消过期任务，4,726 项 System32 满帧滚屏零卡顿。</td>
+<td width="50%" valign="top"><img src="../images/demos/search-studio.gif" width="420" alt="0.35ms 全盘搜索与高阶查询面板"><br><b>🔍 0.35 ms 全盘搜索与高阶查询面板</b><br>无需安装 Everything 或管理员权限，内置 3-Gram 索引热搜 0.35 ms；支持 Everything 语法、Flow 模糊首字母、中文拼音与一键小白「搜索技巧」。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🔍 毫秒级四层全盘搜索</b><br>无需安装第三方软件或管理员权限，内置 3-Gram 索引热搜 0.35 ms；支持 Everything 语法、Flow 模糊首字母、中文拼音与一键小白「搜索技巧」。</td>
-<td width="50%" valign="top"><b>🖱️ 零跳动双层右键与跨窗口 OLE 拖放</b><br>一层菜单 0ms 瞬开且锚点锁定 0px 绝不移位（BitLocker、7-Zip、Git、VS、Zed）；全视图与跨窗口原生 COM OLE 文件/文件夹拖放、任务栏 Jump List 与 7 语应用名。</td>
+<td width="50%" valign="top"><img src="../images/demos/quicklook.gif" width="420" alt="空格键 Quick Look 快速预览"><br><b>👁️ 空格 Quick Look 与实时缩略图预览</b><br>按 <kbd>Space</kbd> 秒看 Markdown 表格、20+ 语言代码高亮、沙箱隔离图标视图实时缩略图与 EXIF/媒体元数据，支持 <kbd>↑</kbd>/<kbd>↓</kbd> 连续切换。</td>
+<td width="50%" valign="top"><img src="../images/demos/archive-browse.gif" width="420" alt="免解压直接浏览压缩包内部"><br><b>📦 零解压直览多格式归档</b><br>双击直接穿透浏览 <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> 如同普通文件夹，严防 Zip-Slip，顶栏自动浮现「全部解压缩」。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>📦 零解压直览与高速异步传输</b><br>双击直接浏览 <code>.zip</code> / <code>.tar</code> / <code>.7z</code> / <code>.rar</code> 多格式归档；内置异步复制/移动引擎支持暂停续传、冲突处理、速度曲线与真实回收站 <code>Ctrl+Z</code> 还原。</td>
-<td width="50%" valign="top"><b>👁️ 8 种视图、实时缩略图与全能预览</b><br>图标/平铺/内容视图自动展示沙箱隔离的真实图片/视频/PDF 缩略图；原生纵向多列列表、分组依据、拉框多选、EXIF/媒体信息、20+ 语言代码高亮、Markdown 与 <kbd>Space</kbd> 快速预览。</td>
+<td width="50%" valign="top"><img src="../images/demos/context-menu.gif" width="420" alt="零跳动双层 Fluent 右键菜单与 8 种视图"><br><b>🖱️ 零跳动双层右键与 8 种原生视图</b><br>一层常用菜单 0ms 瞬开且锚点锁定 0px 绝不移位（BitLocker、7-Zip、Git、VS、Zed）；支持分组依据、纵向多列列表、拉框多选与 128px 高清图标/缩略图。</td>
+<td width="50%" valign="top"><img src="../images/demos/undo-transfer.gif" width="420" alt="真实回收站 Ctrl+Z 还原与新建自动重命名"><br><b>♻️ 真实回收站 <code>Ctrl+Z</code> 与异步传输引擎</b><br>支持从真实 Windows 回收站原子还原删除项、新建自动进入原地重命名，以及带实时 MB/s 速度曲线、暂停续传与冲突解决的异步文件传输引擎。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>🎨 自由换肤、双栏设置与 7 语免重启切换</b><br>标题栏一键切换浅/深色主题与自定义 JSON 皮肤，自动适配高对比度；全画幅设置页支持 7 语（375 键）免重启切换与 100% Win11 快捷键。</td>
-<td width="50%" valign="top"><b>🛡️ 独立沙箱、四层防线与零遥测</b><br>约 65 MB 轻盈常驻，<code>--shellguard</code> 子进程隔离第三方缩略图防崩溃；原子写配置防断电丢失，纯本地运行、零遥测零追踪（<a href="../zh-CN/PRIVACY.md">隐私政策</a>）。</td>
+<td colspan="2" align="center" valign="top"><img src="../images/demos/settings-themes.gif" width="840" alt="独立双栏设置页、自由换肤与 7 语免重启热切"><br><b>🎨 独立双栏设置、自由换肤与 7 语免重启切换</b><br>标题栏一键切换浅/深色主题与自定义 JSON 皮肤，自动适配高对比度；全画幅设置页免重启即时切换 7 种语言（375 键），并原样只读保留系统原生配置。</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>🪟 1:1 原生习惯，只读继承零破坏</b><br>原样只读继承你的 Windows 偏好设置、快速访问、原生库、收藏夹、OneDrive 同步徽标、ShellBags 与 WSL 发行版，绝不覆盖任何系统原生数据。</td>
+<td width="50%" valign="top"><b>🚀 单进程多窗口、系统托盘常驻与免 UAC 自启</b><br>多窗口 &lt; 15 ms 秒开并零冗余共享内存索引，关闭末窗最小化至原生 Win32 托盘释放显存，支持当前用户零 UAC 开机静默自启（<code>--background</code>）。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>🧲 全视图与跨窗口原生 COM OLE 拖放</b><br>支持详细信息/列表/图标全视图 6px 阈值多选拖出，精准投递到子文件夹、侧栏、面包屑、标签页、跨窗口及外部程序，严防目录自拖循环。</td>
+<td width="50%" valign="top"><b>🛡️ <code>--shellguard</code> 独立沙箱、四层防线与零遥测</b><br>约 65 MB 低内存常驻，绑定 Job Object 的缩略图独立沙箱隔离缺陷解码器，原子写配置防断电丢失，纯本地运行、零遥测零追踪（<a href="../zh-CN/PRIVACY.md">隐私政策</a>）。</td>
 </tr>
 </table>
 
