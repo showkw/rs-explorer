@@ -1,3 +1,5 @@
+pub mod tar;
+
 use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -65,7 +67,7 @@ pub fn split_zip_virtual_path(path: &Path) -> Option<(PathBuf, String)> {
 #[must_use]
 pub fn is_zip_ext(path: &Path) -> bool {
     path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("tar"))
 }
 
 /// Read ONLY the ZIP/ZIP64 Central Directory (zero decompression) and materialize immediate
@@ -102,6 +104,12 @@ where
 {
     if is_cancelled() {
         return Ok(0);
+    }
+    if zip_path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("tar"))
+    {
+        return tar::stream_tar_directory(zip_path, inner_prefix, on_batch, is_cancelled);
     }
     let mut file = File::open(zip_path).map_err(|source| CoreError::Io {
         path: zip_path.to_path_buf(),

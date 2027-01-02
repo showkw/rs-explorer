@@ -412,12 +412,10 @@ pub fn write_clipboard_files(
     Ok(())
 }
 
-/// Paste files from the Windows system clipboard (`CF_HDROP`) into `target_dir`.
+/// Read file list and Copy/Cut mode (`CF_HDROP` + `Preferred DropEffect`) from the Windows
+/// clipboard without performing the filesystem transfer yet (used by the async transfer engine).
 #[cfg(windows)]
-pub fn paste_clipboard_files(
-    hwnd_raw: isize,
-    target_dir: &Path,
-) -> Result<FileOpOutcome, ShellError> {
+pub fn read_clipboard_files(hwnd_raw: isize) -> Result<(Vec<PathBuf>, ClipboardMode), ShellError> {
     use std::ffi::c_void;
     use windows::Win32::Foundation::{HGLOBAL, HWND};
     use windows::Win32::System::DataExchange::{
@@ -425,11 +423,8 @@ pub fn paste_clipboard_files(
     };
     use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
     use windows::Win32::System::Ole::CF_HDROP;
-    use windows::Win32::UI::Shell::{
-        DragQueryFileW, FO_COPY, FO_MOVE, FOF_ALLOWUNDO, FOF_RENAMEONCOLLISION, HDROP,
-        SHFILEOPSTRUCTW, SHFileOperationW,
-    };
-    use windows::core::{PCWSTR, w};
+    use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+    use windows::core::w;
 
     struct ClipboardGuard;
     impl Drop for ClipboardGuard {
@@ -440,61 +435,79 @@ pub fn paste_clipboard_files(
     }
 
     let hwnd = HWND(hwnd_raw as *mut c_void);
-    let (sources, mode) = {
-        // SAFETY: Acquire clipboard read access.
-        unsafe { OpenClipboard(Some(hwnd)) }
-            .map_err(|e| ShellError::Windows(format!("无法读取系统剪贴板: {e}")))?;
-        let _guard = ClipboardGuard;
+    // SAFETY: Acquire clipboard read access.
+    unsafe { OpenClipboard(Some(hwnd)) }
+        .map_err(|e| ShellError::Windows(format!("无法读取系统剪贴板: {e}")))?;
+    let _guard = ClipboardGuard;
 
-        // SAFETY: Clipboard is open; `GetClipboardData` returns a system-owned handle.
-        let Ok(hdrop_handle) = (unsafe { GetClipboardData(u32::from(CF_HDROP.0)) }) else {
-            return Ok(FileOpOutcome::Completed(0));
-        };
-        let hdrop = HDROP(hdrop_handle.0);
+    // SAFETY: Clipboard is open; `GetClipboardData` returns a system-owned handle.
+    let Ok(hdrop_handle) = (unsafe { GetClipboardData(u32::from(CF_HDROP.0)) }) else {
+        return Ok((Vec::new(), ClipboardMode::Copy));
+    };
+    let hdrop = HDROP(hdrop_handle.0);
 
-        // SAFETY: Query number of dropped file entries with index `0xFFFF_FFFF`.
-        let count = unsafe { DragQueryFileW(hdrop, 0xFFFF_FFFF, None) };
-        let mut files = Vec::with_capacity(count as usize);
-        for idx in 0..count {
-            // SAFETY: Query required UTF-16 length for entry `idx`.
-            let len = unsafe { DragQueryFileW(hdrop, idx, None) };
-            if len == 0 {
-                continue;
-            }
-            let mut buf = vec![0u16; (len + 1) as usize];
-            // SAFETY: `buf` has space for `len + 1` UTF-16 code units.
-            let copied = unsafe { DragQueryFileW(hdrop, idx, Some(&mut buf)) };
-            if copied > 0 {
-                files.push(PathBuf::from(String::from_utf16_lossy(
-                    &buf[..copied as usize],
-                )));
-            }
+    // SAFETY: Query number of dropped file entries with index `0xFFFF_FFFF`.
+    let count = unsafe { DragQueryFileW(hdrop, 0xFFFF_FFFF, None) };
+    let mut files = Vec::with_capacity(count as usize);
+    for idx in 0..count {
+        // SAFETY: Query required UTF-16 length for entry `idx`.
+        let len = unsafe { DragQueryFileW(hdrop, idx, None) };
+        if len == 0 {
+            continue;
         }
+        let mut buf = vec![0u16; (len + 1) as usize];
+        // SAFETY: `buf` has space for `len + 1` UTF-16 code units.
+        let copied = unsafe { DragQueryFileW(hdrop, idx, Some(&mut buf)) };
+        if copied > 0 {
+            files.push(PathBuf::from(String::from_utf16_lossy(
+                &buf[..copied as usize],
+            )));
+        }
+    }
 
-        let mut clip_mode = ClipboardMode::Copy;
-        // SAFETY: Query optional `Preferred DropEffect` DWORD.
-        let drop_effect_fmt = unsafe { RegisterClipboardFormatW(w!("Preferred DropEffect")) };
-        if drop_effect_fmt != 0 {
-            // SAFETY: Clipboard is open by this thread; returns a system-owned handle if present.
-            if let Ok(effect_handle) = unsafe { GetClipboardData(drop_effect_fmt) } {
-                let hglobal = HGLOBAL(effect_handle.0);
-                // SAFETY: Lock clipboard DWORD memory while clipboard remains open.
-                let ptr = unsafe { GlobalLock(hglobal) };
-                if !ptr.is_null() {
-                    // SAFETY: `Preferred DropEffect` stores a 4-byte `u32`.
-                    let effect = unsafe { *ptr.cast::<u32>() };
-                    // SAFETY: Match `GlobalLock`.
-                    let _ = unsafe { GlobalUnlock(hglobal) };
-                    if (effect & 2) != 0 {
-                        clip_mode = ClipboardMode::Cut;
-                    }
+    let mut clip_mode = ClipboardMode::Copy;
+    // SAFETY: Query optional `Preferred DropEffect` DWORD.
+    let drop_effect_fmt = unsafe { RegisterClipboardFormatW(w!("Preferred DropEffect")) };
+    if drop_effect_fmt != 0 {
+        // SAFETY: Clipboard is open by this thread; returns a system-owned handle if present.
+        if let Ok(effect_handle) = unsafe { GetClipboardData(drop_effect_fmt) } {
+            let hglobal = HGLOBAL(effect_handle.0);
+            // SAFETY: Lock clipboard DWORD memory while clipboard remains open.
+            let ptr = unsafe { GlobalLock(hglobal) };
+            if !ptr.is_null() {
+                // SAFETY: `Preferred DropEffect` stores a 4-byte `u32`.
+                let effect = unsafe { *ptr.cast::<u32>() };
+                // SAFETY: Match `GlobalLock`.
+                let _ = unsafe { GlobalUnlock(hglobal) };
+                if (effect & 2) != 0 {
+                    clip_mode = ClipboardMode::Cut;
                 }
             }
         }
+    }
 
-        (files, clip_mode)
+    Ok((files, clip_mode))
+}
+
+#[cfg(not(windows))]
+pub fn read_clipboard_files(_hwnd_raw: isize) -> Result<(Vec<PathBuf>, ClipboardMode), ShellError> {
+    Ok((Vec::new(), ClipboardMode::Copy))
+}
+
+/// Paste files from the Windows system clipboard (`CF_HDROP`) into `target_dir`.
+#[cfg(windows)]
+pub fn paste_clipboard_files(
+    hwnd_raw: isize,
+    target_dir: &Path,
+) -> Result<FileOpOutcome, ShellError> {
+    use std::ffi::c_void;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Shell::{
+        FO_COPY, FO_MOVE, FOF_ALLOWUNDO, FOF_RENAMEONCOLLISION, SHFILEOPSTRUCTW, SHFileOperationW,
     };
+    use windows::core::PCWSTR;
 
+    let (sources, mode) = read_clipboard_files(hwnd_raw)?;
     if sources.is_empty() {
         return Ok(FileOpOutcome::Completed(0));
     }
@@ -507,7 +520,7 @@ pub fn paste_clipboard_files(
     };
 
     let mut op = SHFILEOPSTRUCTW {
-        hwnd,
+        hwnd: HWND(hwnd_raw as *mut c_void),
         wFunc: func,
         pFrom: PCWSTR(from_buf.as_ptr()),
         pTo: PCWSTR(to_buf.as_ptr()),

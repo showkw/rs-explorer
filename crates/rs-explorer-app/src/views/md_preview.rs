@@ -1,6 +1,71 @@
-use gpui::{AnyElement, FontWeight, IntoElement, ParentElement, Styled, div, px};
+use gpui::{AnyElement, FontWeight, Hsla, IntoElement, ParentElement, Styled, div, px, rgba};
+use rs_explorer_core::preview::{CodeSpan, CodeTokenKind};
 
 use crate::theme::ExplorerTheme;
+
+/// Line-numbered syntax-highlighted monospace code preview rendered from background-cached spans
+/// (zero tokenization on GPUI render frames), shared by Preview Pane & Quick Look.
+pub fn render_highlighted_code_preview(
+    lines: &[Vec<CodeSpan>],
+    theme: &ExplorerTheme,
+) -> AnyElement {
+    let dark = theme.is_dark;
+    let token_color = |kind: CodeTokenKind| -> Hsla {
+        match (kind, dark) {
+            (CodeTokenKind::Keyword, true) => rgba(0x569C_D6FF).into(),
+            (CodeTokenKind::Keyword, false) => rgba(0x0000_FFFF).into(),
+            (CodeTokenKind::Type, true) => rgba(0x4EC9_B0FF).into(),
+            (CodeTokenKind::Type, false) => rgba(0x267F_99FF).into(),
+            (CodeTokenKind::String, true) => rgba(0xCE91_78FF).into(),
+            (CodeTokenKind::String, false) => rgba(0xA315_15FF).into(),
+            (CodeTokenKind::Comment, true) => rgba(0x6A99_55FF).into(),
+            (CodeTokenKind::Comment, false) => rgba(0x0080_00FF).into(),
+            (CodeTokenKind::Number, true) => rgba(0xB5CE_A8FF).into(),
+            (CodeTokenKind::Number, false) => rgba(0x0986_58FF).into(),
+            (CodeTokenKind::Attribute, true) => rgba(0xDCDC_AAFF).into(),
+            (CodeTokenKind::Attribute, false) => rgba(0x795E_26FF).into(),
+            (CodeTokenKind::Key, true) => rgba(0x9CDC_FEFF).into(),
+            (CodeTokenKind::Key, false) => rgba(0x0451_A5FF).into(),
+            (CodeTokenKind::Plain, _) => theme.text_primary,
+        }
+    };
+
+    div()
+        .p_2()
+        .rounded(px(6.0))
+        .bg(theme.content_bg)
+        .border_1()
+        .border_color(theme.border_subtle)
+        .font_family("Consolas")
+        .text_size(px(11.5))
+        .flex()
+        .flex_col()
+        .children(lines.iter().enumerate().map(|(ix, spans)| {
+            let mut content = div().flex_1().min_w_0().flex().flex_wrap().items_baseline();
+            for span in spans {
+                content = content.child(
+                    div()
+                        .whitespace_nowrap()
+                        .text_color(token_color(span.kind))
+                        .child(span.text.clone()),
+                );
+            }
+            div()
+                .flex()
+                .items_start()
+                .gap_2()
+                .child(
+                    div()
+                        .w(px(28.0))
+                        .flex_none()
+                        .text_right()
+                        .text_color(theme.text_muted)
+                        .child(format!("{}", ix + 1)),
+                )
+                .child(content)
+        }))
+        .into_any_element()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum InlineSpan {

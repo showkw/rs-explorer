@@ -157,6 +157,21 @@ pub(super) fn render_files_cards(
         ));
     }
 
+    if matches_filter(query, s.set_show_libraries, s.set_show_libraries_desc) {
+        cards.push(setting_card(
+            fluent_icons::FOLDER_OPEN,
+            s.set_show_libraries,
+            s.set_show_libraries_desc,
+            toggle_btn(
+                "set-show-libraries-toggle",
+                app.config.show_libraries,
+                theme,
+                cx.listener(|this, _, _, cx| this.toggle_show_libraries(cx)),
+            ),
+            theme,
+        ));
+    }
+
     if matches_filter(query, s.set_default_view_title, "") {
         let cur = app.config.view_mode;
         let views = [

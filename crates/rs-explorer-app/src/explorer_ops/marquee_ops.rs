@@ -311,8 +311,19 @@ impl ExplorerApp {
                 let cols =
                     effective_col_widths(self.config.col_widths, (vp_w - sidebar_w).max(360.0));
                 let row_left = f32::from(bounds.origin.x) + gutter_w;
-                let row_right =
-                    row_left + cols.iter().sum::<f32>() + if show_checks { 24.0 } else { 0.0 };
+                let extra_cols = if self.config.show_col_created && !tab.is_deep_search() {
+                    crate::file_list::EXTRA_CREATED_COL_W
+                } else {
+                    0.0
+                } + if self.config.show_col_attributes {
+                    crate::file_list::EXTRA_ATTRS_COL_W
+                } else {
+                    0.0
+                };
+                let row_right = row_left
+                    + cols.iter().sum::<f32>()
+                    + extra_cols
+                    + if show_checks { 24.0 } else { 0.0 };
                 let grouped = (self.config.group_by != GroupBy::None).then(|| {
                     build_display_rows(
                         &tab.all_entries,

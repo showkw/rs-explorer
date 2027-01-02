@@ -73,6 +73,14 @@ pub struct AppConfig {
     pub expand_to_current_folder: bool,
     /// When `None`, stays synced with live Windows Registry `NavPaneExpandToCurrentFolder`.
     pub expand_to_current_folder_override: Option<bool>,
+    /// Show native Windows Libraries (`*.library-ms`) in the left navigation pane.
+    pub show_libraries: bool,
+    /// When `None`, stays synced with live Windows Registry `System.IsPinnedToNameSpaceTree`.
+    pub show_libraries_override: Option<bool>,
+    /// Optional Details-view extra column: Date Created (`ftCreationTime`).
+    pub show_col_created: bool,
+    /// Optional Details-view extra column: File Attributes (`R H S L`).
+    pub show_col_attributes: bool,
     /// When `true`, restore `last_path` on startup instead of Home / This PC.
     pub startup_open_last_path: bool,
     /// When `true`, restore previously open folder tabs on startup.
@@ -121,6 +129,10 @@ impl Default for AppConfig {
             launch_to_this_pc_override: None,
             expand_to_current_folder: false,
             expand_to_current_folder_override: None,
+            show_libraries: false,
+            show_libraries_override: None,
+            show_col_created: false,
+            show_col_attributes: false,
             startup_open_last_path: false,
             restore_tabs_on_startup: false,
             saved_tabs: Vec::new(),
@@ -233,6 +245,7 @@ pub fn load_or_inherit_config_from(path: &Path) -> AppConfig {
     cfg.expand_to_current_folder = cfg
         .expand_to_current_folder_override
         .unwrap_or(prefs.expand_to_current_folder);
+    cfg.show_libraries = cfg.show_libraries_override.unwrap_or(prefs.show_libraries);
     cfg
 }
 

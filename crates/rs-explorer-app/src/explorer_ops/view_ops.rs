@@ -255,6 +255,26 @@ impl ExplorerApp {
         }
     }
 
+    pub fn toggle_show_libraries(&mut self, cx: &mut Context<Self>) {
+        self.drag.prefs_rev = self.drag.prefs_rev.wrapping_add(1);
+        self.config.show_libraries = !self.config.show_libraries;
+        self.config.show_libraries_override = Some(self.config.show_libraries);
+        self.persist_config();
+        cx.notify();
+    }
+
+    pub fn toggle_col_created(&mut self, cx: &mut Context<Self>) {
+        self.config.show_col_created = !self.config.show_col_created;
+        self.persist_config();
+        cx.notify();
+    }
+
+    pub fn toggle_col_attributes(&mut self, cx: &mut Context<Self>) {
+        self.config.show_col_attributes = !self.config.show_col_attributes;
+        self.persist_config();
+        cx.notify();
+    }
+
     /// Launch native Windows "Folder Options" dialog off the UI thread.
     pub fn open_windows_folder_options(&mut self, cx: &mut Context<Self>) {
         self.active_popover = None;
@@ -367,6 +387,8 @@ impl ExplorerApp {
                 app.config.launch_to_this_pc_override = None;
                 app.config.expand_to_current_folder = prefs.expand_to_current_folder;
                 app.config.expand_to_current_folder_override = None;
+                app.config.show_libraries = prefs.show_libraries;
+                app.config.show_libraries_override = None;
                 app.config.startup_open_last_path = false;
                 if app.workspace.show_hidden != prefs.show_hidden {
                     app.workspace.toggle_hidden();

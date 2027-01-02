@@ -1,5 +1,11 @@
 use std::io::Read;
 use std::path::Path;
+use std::sync::Arc;
+
+use rs_explorer_core::preview::{
+    CodeSpan, CodeTokenKind, ExifMetadata, detect_code_language, highlight_code_lines,
+    read_jpeg_exif,
+};
 
 const MAX_PREVIEW_BYTES: u64 = 64 * 1024;
 const MAX_IMAGE_HDR_BYTES: u64 = 64 * 1024;
@@ -8,10 +14,12 @@ pub(crate) enum PreviewPayload {
     Image {
         pixels: rs_explorer_shell::IconPixels,
         source_dimensions: Option<(u32, u32)>,
+        exif: Option<ExifMetadata>,
     },
     Text {
         text: String,
         is_markdown: bool,
+        highlighted_lines: Option<Arc<Vec<Vec<CodeSpan>>>>,
     },
     Unsupported,
 }
@@ -52,20 +60,44 @@ pub(crate) fn load_preview_payload(path: &Path, text_enabled: bool) -> PreviewPa
 
     if is_visual && let Some(pixels) = rs_explorer_shell::extract_file_thumbnail(path, 1024) {
         let source_dimensions = read_image_dimensions(path);
+        let exif = read_jpeg_exif(path);
         return PreviewPayload::Image {
             pixels,
             source_dimensions,
+            exif,
         };
     }
     if text_enabled && let Some(text) = read_text_preview(path) {
         let is_markdown = matches!(ext.as_str(), "md" | "markdown" | "mdx");
-        return PreviewPayload::Text { text, is_markdown };
+        let highlighted_lines = if is_markdown {
+            None
+        } else {
+            let lang = detect_code_language(&ext);
+            let mut lines = highlight_code_lines(lang, &text, 200);
+            for line in &mut lines {
+                if line.len() > 64 {
+                    let rest: String = line.drain(63..).map(|sp| sp.text).collect();
+                    line.push(CodeSpan {
+                        kind: CodeTokenKind::Plain,
+                        text: rest,
+                    });
+                }
+            }
+            Some(Arc::new(lines))
+        };
+        return PreviewPayload::Text {
+            text,
+            is_markdown,
+            highlighted_lines,
+        };
     }
     if !is_visual && let Some(pixels) = rs_explorer_shell::extract_file_thumbnail(path, 1024) {
         let source_dimensions = read_image_dimensions(path);
+        let exif = read_jpeg_exif(path);
         return PreviewPayload::Image {
             pixels,
             source_dimensions,
+            exif,
         };
     }
     PreviewPayload::Unsupported

@@ -49,6 +49,19 @@ pub(super) fn build_sort_items(
         )
         .into_any_element(),
         pop_row(
+            "sort-created",
+            fluent_icons::SORT,
+            s.col_created.to_string(),
+            col == SortColumn::Created,
+            icon_font,
+            theme,
+            cx.listener(|this, _, _, cx| {
+                this.active_popover = None;
+                this.set_sort_column(SortColumn::Created, cx);
+            }),
+        )
+        .into_any_element(),
+        pop_row(
             "sort-kind",
             fluent_icons::SORT,
             s.col_type.to_string(),
@@ -311,6 +324,50 @@ pub(super) fn build_view_items(
         .into_any_element(),
     );
     list
+}
+
+pub(super) fn build_column_picker_items(
+    app: &ExplorerApp,
+    icon_font: &SharedString,
+    theme: &ExplorerTheme,
+    cx: &mut Context<ExplorerApp>,
+) -> Vec<AnyElement> {
+    let s = current_strings();
+    vec![
+        div()
+            .px_2p5()
+            .py_1()
+            .text_size(px(11.0))
+            .text_color(theme.text_muted)
+            .child(s.col_choose)
+            .into_any_element(),
+        pop_row(
+            "col-pick-created",
+            fluent_icons::SORT,
+            s.col_created.to_string(),
+            app.config.show_col_created,
+            icon_font,
+            theme,
+            cx.listener(|this, _, _, cx| {
+                this.active_popover = None;
+                this.toggle_col_created(cx);
+            }),
+        )
+        .into_any_element(),
+        pop_row(
+            "col-pick-attrs",
+            fluent_icons::PROPERTIES,
+            s.col_attributes.to_string(),
+            app.config.show_col_attributes,
+            icon_font,
+            theme,
+            cx.listener(|this, _, _, cx| {
+                this.active_popover = None;
+                this.toggle_col_attributes(cx);
+            }),
+        )
+        .into_any_element(),
+    ]
 }
 
 pub(super) fn build_skin_items(

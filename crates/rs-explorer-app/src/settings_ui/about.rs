@@ -1,6 +1,8 @@
+use std::sync::{Arc, OnceLock};
+
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    AnyElement, Context, Image, ImageFormat, InteractiveElement, IntoElement, ObjectFit,
+    ParentElement, StatefulInteractiveElement, Styled, div, img, prelude::*, px,
 };
 use rs_explorer_core::i18n::current_strings;
 
@@ -8,6 +10,15 @@ use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
 
 use super::{action_btn, setting_card};
+
+const APP_LOGO_PNG: &[u8] = include_bytes!("../../../../assets/rs-explorer.png");
+
+fn app_logo_image() -> Arc<Image> {
+    static LOGO: OnceLock<Arc<Image>> = OnceLock::new();
+    Arc::clone(
+        LOGO.get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, APP_LOGO_PNG.to_vec()))),
+    )
+}
 
 const REPO_URL: &str = "https://github.com/showkw/rs-explorer";
 const CHANGELOG_URL: &str = "https://github.com/showkw/rs-explorer/blob/master/CHANGELOG.md";
@@ -56,19 +67,19 @@ pub(super) fn render_about_page(
                         .gap_4()
                         .child(
                             div()
-                                .w(px(56.0))
-                                .h(px(56.0))
+                                .w(px(60.0))
+                                .h(px(60.0))
                                 .rounded(px(12.0))
-                                .bg(theme.row_selected_bg)
-                                .border_1()
-                                .border_color(theme.accent_soft)
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .font_family(theme.icon_font.clone())
-                                .text_size(px(28.0))
-                                .text_color(theme.folder_tint)
-                                .child(fluent_icons::FOLDER),
+                                .overflow_hidden()
+                                .child(
+                                    img(app_logo_image())
+                                        .w(px(58.0))
+                                        .h(px(58.0))
+                                        .object_fit(ObjectFit::Contain),
+                                ),
                         )
                         .child(
                             div()
@@ -174,14 +185,16 @@ pub(super) fn render_about_page(
                                         .w(px(32.0))
                                         .h(px(32.0))
                                         .rounded(px(8.0))
-                                        .bg(theme.row_selected_bg)
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .font_family(theme.icon_font.clone())
-                                        .text_size(px(15.0))
-                                        .text_color(theme.accent)
-                                        .child(fluent_icons::BOOK),
+                                        .overflow_hidden()
+                                        .child(
+                                            img(app_logo_image())
+                                                .w(px(30.0))
+                                                .h(px(30.0))
+                                                .object_fit(ObjectFit::Contain),
+                                        ),
                                 )
                                 .child(
                                     div()

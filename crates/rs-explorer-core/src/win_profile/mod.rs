@@ -1,4 +1,5 @@
 mod extras;
+mod libraries;
 mod shell_new;
 
 use std::collections::HashSet;
@@ -10,6 +11,10 @@ use crate::i18n::current_strings;
 
 pub use extras::{
     OneDriveFolder, WslDistro, detect_onedrive_folders, list_child_subdirectories, read_wsl_distros,
+};
+pub use libraries::{
+    WindowsLibrary, read_windows_libraries, read_windows_links_favorites,
+    read_windows_show_libraries_pref,
 };
 pub use shell_new::{
     ShellNewEntry, ShellNewKind, normalize_shell_new_ext, read_windows_shell_new_entries,
@@ -26,6 +31,7 @@ pub struct WindowsExplorerPrefs {
     pub compact_mode: bool,
     pub launch_to_this_pc: bool,
     pub expand_to_current_folder: bool,
+    pub show_libraries: bool,
 }
 
 /// Read the user's native Windows Explorer Advanced preferences without modifying the registry.
@@ -85,6 +91,7 @@ pub fn read_windows_explorer_prefs() -> WindowsExplorerPrefs {
         launch_to_this_pc: read_dword(w!("LaunchTo")) == Some(1),
         // Windows `NavPaneExpandToCurrentFolder`: 1 = auto-expand tree to open folder.
         expand_to_current_folder: read_dword(w!("NavPaneExpandToCurrentFolder")) == Some(1),
+        show_libraries: read_windows_show_libraries_pref(),
     }
 }
 
@@ -382,6 +389,7 @@ fn enumerate_recent_shell_files(drives: &[DriveInfo], limit: usize) -> Vec<Recen
             extension,
             location_label,
             accessed_unix_secs,
+            is_dir: false,
         });
         if items.len() >= limit {
             break;

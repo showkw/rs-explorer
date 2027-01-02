@@ -1,3 +1,5 @@
+mod breadcrumb_menu;
+pub mod transfer_panel;
 mod view_sort;
 
 use std::path::PathBuf;
@@ -9,8 +11,8 @@ use gpui::{
 use rs_explorer_core::i18n::current_strings;
 
 use self::view_sort::{
-    build_skin_items, build_sort_items, build_view_items, pop_div, pop_row, pop_row_indexed,
-    pop_row_with_icon,
+    build_column_picker_items, build_skin_items, build_sort_items, build_view_items, pop_div,
+    pop_row, pop_row_with_icon,
 };
 use crate::explorer_view::ExplorerApp;
 use crate::settings_ui::SettingsSection;
@@ -36,6 +38,9 @@ pub enum ActivePopover {
     /// Breadcrumb `>` chevron sibling/child directory dropdown (`None` = This PC drives).
     BreadcrumbMenu {
         parent: Option<PathBuf>,
+        x: f32,
+    },
+    ColumnPicker {
         x: f32,
     },
 }
@@ -479,75 +484,18 @@ pub fn render_active_popover(
             );
             (px_x.max(8.0), px_y.max(34.0), 216.0, list)
         }
-        ActivePopover::BreadcrumbMenu { parent, x } => {
-            let list: Vec<AnyElement> = match parent {
-                None => app
-                    .drives
-                    .iter()
-                    .enumerate()
-                    .map(|(ix, d)| {
-                        let root = d.root_path.clone();
-                        pop_row_indexed(
-                            "bc-drv",
-                            ix,
-                            fluent_icons::HARD_DRIVE,
-                            d.display_name(),
-                            false,
-                            &icon_font,
-                            theme,
-                            cx.listener(move |this, _, window, cx| {
-                                this.active_popover = None;
-                                this.navigate_active_tab(root.clone(), window, cx);
-                            }),
-                        )
-                        .into_any_element()
-                    })
-                    .collect(),
-                Some(dir) => match app.tree_children_cache.get(dir) {
-                    Some(children) if !children.is_empty() => children
-                        .iter()
-                        .take(32)
-                        .enumerate()
-                        .map(|(ix, (name, child_path))| {
-                            let target = child_path.clone();
-                            pop_row_indexed(
-                                "bc-dir",
-                                ix,
-                                fluent_icons::FOLDER,
-                                name.clone(),
-                                false,
-                                &icon_font,
-                                theme,
-                                cx.listener(move |this, _, window, cx| {
-                                    this.active_popover = None;
-                                    this.navigate_active_tab(target.clone(), window, cx);
-                                }),
-                            )
-                            .into_any_element()
-                        })
-                        .collect(),
-                    Some(_) => vec![
-                        div()
-                            .px_3()
-                            .py_1p5()
-                            .text_xs()
-                            .text_color(theme.text_muted)
-                            .child(s.empty_folder)
-                            .into_any_element(),
-                    ],
-                    None => vec![
-                        div()
-                            .px_3()
-                            .py_1p5()
-                            .text_xs()
-                            .text_color(theme.text_muted)
-                            .child(s.loading_folder)
-                            .into_any_element(),
-                    ],
-                },
-            };
-            (x.clamp(120.0, 960.0), 80.0, 232.0, list)
-        }
+        ActivePopover::BreadcrumbMenu { parent, x } => (
+            x.clamp(120.0, 960.0),
+            80.0,
+            232.0,
+            breadcrumb_menu::build_breadcrumb_menu_items(parent, app, &icon_font, theme, cx),
+        ),
+        ActivePopover::ColumnPicker { x } => (
+            x.clamp(180.0, 960.0),
+            162.0,
+            210.0,
+            build_column_picker_items(app, &icon_font, theme, cx),
+        ),
     };
 
     let max_pop_h = (f32::from(window.viewport_size().height) - top - 14.0).max(160.0);

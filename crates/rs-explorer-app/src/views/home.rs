@@ -77,16 +77,33 @@ pub fn render_home_view(
         })
         .collect();
 
-    let favorite_rows: Vec<RecentFileItem> = app
-        .config
-        .favorites
+    let mut seen_favs = std::collections::HashSet::new();
+    let app_favs = app.config.favorites.iter().map(|p| {
+        let is_dir_hint = p.extension().is_none()
+            || app.quick_access.iter().any(|qa| qa.path == *p)
+            || app.drives.iter().any(|d| d.root_path == *p);
+        (p, is_dir_hint)
+    });
+    let native_favs = app
+        .nav_extras
+        .native_favorites
         .iter()
-        .filter_map(|p| {
+        .map(|(p, is_dir)| (p, *is_dir));
+    let favorite_rows: Vec<RecentFileItem> = app_favs
+        .chain(native_favs)
+        .filter_map(|(p, is_dir)| {
+            let key = p.to_string_lossy().to_ascii_lowercase();
+            if !seen_favs.insert(key) {
+                return None;
+            }
             let name = p.file_name()?.to_string_lossy().into_owned();
-            let ext = p
-                .extension()
-                .map(|e| e.to_string_lossy().to_ascii_lowercase())
-                .unwrap_or_default();
+            let ext = if is_dir {
+                String::new()
+            } else {
+                p.extension()
+                    .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                    .unwrap_or_default()
+            };
             if !matches_home_item(&name, &ext, &parsed) {
                 return None;
             }
@@ -96,19 +113,15 @@ pub fn render_home_view(
                 extension: ext,
                 location_label: format_location_subtitle(p, &app.drives),
                 accessed_unix_secs: None,
+                is_dir,
             })
         })
         .collect();
     let favorite_icons: Vec<_> = favorite_rows
         .iter()
         .map(|r| {
-            // Never call synchronous `Path::is_dir()` on the GPUI render thread (an offline SMB
-            // favorite would freeze the window). Infer directory hint strictly from in-memory data.
-            let is_dir_hint = r.extension.is_empty()
-                || app.quick_access.iter().any(|qa| qa.path == r.path)
-                || app.drives.iter().any(|d| d.root_path == r.path);
             app.icon_cache
-                .entry_icon_for_path(&r.path, &r.extension, is_dir_hint)
+                .entry_icon_for_path(&r.path, &r.extension, r.is_dir)
         })
         .collect();
 
@@ -448,6 +461,7 @@ fn render_recent_table(
             let is_selected = selected_path == Some(rec.path.as_path());
             let target = rec.path.clone();
             let target_ctx = rec.path.clone();
+            let is_dir = rec.is_dir;
             let icon_opt = icons.get(ix).cloned().flatten();
             let font = icon_font.clone();
             let accessed = format_timestamp(rec.accessed_unix_secs);
@@ -477,10 +491,10 @@ fn render_recent_table(
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
                         this.dismiss_context_menu(cx);
-                        this.selected_home_item = Some((target.clone(), false));
+                        this.selected_home_item = Some((target.clone(), is_dir));
                         this.refresh_preview_for_selection(cx);
                         if event.click_count >= 2 {
-                            this.open_entry_path(target.clone(), false, window, cx);
+                            this.open_entry_path(target.clone(), is_dir, window, cx);
                         } else {
                             cx.notify();
                         }
@@ -490,10 +504,10 @@ fn render_recent_table(
                     MouseButton::Right,
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        this.selected_home_item = Some((target_ctx.clone(), false));
+                        this.selected_home_item = Some((target_ctx.clone(), is_dir));
                         this.open_path_context_menu(
                             target_ctx.clone(),
-                            false,
+                            is_dir,
                             event.position,
                             window,
                             cx,
@@ -522,8 +536,16 @@ fn render_recent_table(
                                 .flex_none()
                                 .font_family(font)
                                 .text_size(px(14.0))
-                                .text_color(theme.text_secondary)
-                                .child(fluent_icons::DOCUMENT)
+                                .text_color(if is_dir {
+                                    theme.folder_tint
+                                } else {
+                                    theme.text_secondary
+                                })
+                                .child(if is_dir {
+                                    fluent_icons::FOLDER
+                                } else {
+                                    fluent_icons::DOCUMENT
+                                })
                                 .into_any_element()
                         })
                         .child(

@@ -109,6 +109,8 @@ fn main() {
         .detach_and_log_err(cx);
     });
 
-    // Window is already closed; wait cleanly only if an active file mutation is still mid-flight.
+    // Window is already closed; wait cleanly for any in-flight file transfers or shell mutations
+    // to finish cancelling/cleaning staging files before process termination.
+    rs_explorer_core::transfer::wait_for_in_flight_transfers(std::time::Duration::from_secs(5));
     rs_explorer_shell::wait_for_in_flight_mutations(std::time::Duration::from_secs(30));
 }

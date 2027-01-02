@@ -12,7 +12,8 @@ use crate::entry::{DriveInfo, FileEntry, QuickAccessItem, RecentFileItem};
 use crate::fs_win::{list_drives, stream_directory_entries};
 use crate::skin::{ThemeSkin, ensure_theme_template, load_all_skins};
 use crate::win_profile::{
-    OneDriveFolder, ShellNewEntry, WslDistro, detect_onedrive_folders, list_child_subdirectories,
+    OneDriveFolder, ShellNewEntry, WindowsLibrary, WslDistro, detect_onedrive_folders,
+    list_child_subdirectories, read_windows_libraries, read_windows_links_favorites,
     read_windows_quick_access, read_windows_recent_files, read_windows_shell_new_entries,
     read_wsl_distros,
 };
@@ -67,6 +68,8 @@ pub enum LoadEvent {
     IndexDirResolved(Option<PathBuf>),
     WslDistrosUpdated(Vec<WslDistro>),
     OneDriveUpdated(Vec<OneDriveFolder>),
+    LibrariesUpdated(Vec<WindowsLibrary>),
+    NativeFavoritesUpdated(Vec<(PathBuf, bool)>),
     TreeChildrenLoaded {
         generation: u64,
         parent: PathBuf,
@@ -382,6 +385,20 @@ fn run_sidebar_loop(
                 let shell_new = read_windows_shell_new_entries(12);
                 if event_tx
                     .send(LoadEvent::ShellNewUpdated(shell_new))
+                    .is_err()
+                    || shutdown.load(Ordering::Acquire)
+                {
+                    break;
+                }
+                let libs = read_windows_libraries();
+                if event_tx.send(LoadEvent::LibrariesUpdated(libs)).is_err()
+                    || shutdown.load(Ordering::Acquire)
+                {
+                    break;
+                }
+                let native_favs = read_windows_links_favorites();
+                if event_tx
+                    .send(LoadEvent::NativeFavoritesUpdated(native_favs))
                     .is_err()
                     || shutdown.load(Ordering::Acquire)
                 {

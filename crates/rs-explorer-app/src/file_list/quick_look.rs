@@ -7,7 +7,7 @@ use rs_explorer_core::i18n::current_strings;
 
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
-use crate::views::render_markdown_preview;
+use crate::views::{render_highlighted_code_preview, render_markdown_preview};
 
 /// Centered Win11 Fluent Quick Look preview overlay triggered via `Space` on any selected item.
 /// Reuses `app.preview_state` (zero extra image decoding or VRAM duplication) and supports
@@ -81,6 +81,15 @@ pub fn render_quick_look(
                 .overflow_y_scroll()
                 .p_5()
                 .child(render_markdown_preview(text, theme))
+                .into_any_element()
+        } else if let Some(ref lines) = app.preview_state.highlighted_lines {
+            div()
+                .id("ql-txt-scroll")
+                .flex_1()
+                .size_full()
+                .overflow_y_scroll()
+                .p_4()
+                .child(render_highlighted_code_preview(lines, theme))
                 .into_any_element()
         } else {
             div()

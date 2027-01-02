@@ -14,6 +14,7 @@ pub mod fluent_icons {
     pub const SEARCH: &str = "\u{E721}";
     pub const CHEVRON_RIGHT: &str = "\u{E76C}";
     pub const CHEVRON_DOWN: &str = "\u{E70D}";
+    pub const CHEVRON_UP: &str = "\u{E70E}";
     pub const ADD: &str = "\u{E710}";
     pub const ADD_CIRCLE: &str = "\u{ECC8}";
     pub const CLOSE: &str = "\u{E711}";

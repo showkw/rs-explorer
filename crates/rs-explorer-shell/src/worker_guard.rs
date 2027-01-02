@@ -43,6 +43,25 @@ impl Drop for MutationGuard {
     }
 }
 
+pub(crate) fn is_mutating_request(req: &crate::worker::ShellRequest) -> bool {
+    use crate::worker::ShellRequest;
+    matches!(
+        req,
+        ShellRequest::CreateFolder { .. }
+            | ShellRequest::CreateTextFile { .. }
+            | ShellRequest::CreateBmpFile { .. }
+            | ShellRequest::CreateEmptyZip { .. }
+            | ShellRequest::CreateShellNew(_)
+            | ShellRequest::CreateShortcut { .. }
+            | ShellRequest::PinQuickAccess { .. }
+            | ShellRequest::CompressToZip { .. }
+            | ShellRequest::ExtractArchive { .. }
+            | ShellRequest::Rename { .. }
+            | ShellRequest::Delete { .. }
+            | ShellRequest::Paste { .. }
+    )
+}
+
 #[cfg(windows)]
 pub(crate) struct ComStaGuard {
     initialized: bool,

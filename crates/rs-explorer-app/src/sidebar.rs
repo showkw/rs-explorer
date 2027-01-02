@@ -10,7 +10,7 @@ use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
-use crate::views::push_tree_node;
+use crate::views::{build_libraries_section, push_tree_node};
 
 /// Faithful Windows 11 23H2 navigation pane:
 /// Top "Home" / "Gallery" / "OneDrive", user's real Quick Access pins, and collapsible
@@ -89,6 +89,8 @@ pub fn render_sidebar(
             );
         }
     }
+
+    let library_rows = build_libraries_section(app, &active_loc, &folder_icon, theme, cx);
 
     let mut onedrive_rows: Vec<AnyElement> = Vec::new();
     for (ix, od) in onedrives.iter().enumerate() {
@@ -292,6 +294,10 @@ pub fn render_sidebar(
                         })),
                 )
                 .child(div().h(px(1.0)).w_full().bg(theme.border_subtle))
+                .when(!library_rows.is_empty(), |el| {
+                    el.child(div().flex().flex_col().gap_0p5().children(library_rows))
+                        .child(div().h(px(1.0)).w_full().bg(theme.border_subtle))
+                })
                 // Collapsible This PC + expandable directory tree + Network + Linux (WSL)
                 .child(
                     div()

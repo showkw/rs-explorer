@@ -5,10 +5,12 @@ pub mod entry;
 pub mod fs_win;
 pub mod i18n;
 pub mod loader;
+pub mod preview;
 pub mod search;
 pub mod search_mft;
 pub mod skin;
 pub mod sort;
+pub mod transfer;
 pub mod watcher;
 pub mod win_profile;
 

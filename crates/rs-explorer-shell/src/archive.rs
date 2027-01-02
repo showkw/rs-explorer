@@ -123,6 +123,20 @@ pub fn open_zip_member(zip_path: &Path, member: &str) -> Result<PathBuf, ShellEr
     let staged_file = stage.join(clean.replace('/', "\\"));
 
     let extract_res = (|| -> Result<(), ShellError> {
+        if zip_path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("tar"))
+        {
+            let found = rs_explorer_core::archive_fs::tar::extract_tar_member_to_file(
+                zip_path,
+                &clean,
+                &staged_file,
+            )?;
+            if found && staged_file.is_file() {
+                return Ok(());
+            }
+            return Err(ShellError::Windows("未能从 TAR 归档提取该文件".to_string()));
+        }
         let ascii_ok = zip_path.to_string_lossy().is_ascii()
             && stage.to_string_lossy().is_ascii()
             && clean.is_ascii();

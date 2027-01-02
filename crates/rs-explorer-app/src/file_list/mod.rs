@@ -15,6 +15,10 @@ use rs_explorer_view::{DisplayRow, build_display_rows};
 
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons, win11_checkbox_box};
+use crate::views::ActivePopover;
+
+pub const EXTRA_CREATED_COL_W: f32 = 144.0;
+pub const EXTRA_ATTRS_COL_W: f32 = 72.0;
 
 pub use self::list_mode::render_list_mode;
 pub use self::quick_look::render_quick_look;
@@ -86,6 +90,17 @@ pub fn render_file_list(
                 .border_color(theme.border_subtle)
                 .text_size(px(12.0))
                 .text_color(theme.text_secondary)
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.dismiss_context_menu(cx);
+                        this.active_popover = Some(ActivePopover::ColumnPicker {
+                            x: f32::from(event.position.x),
+                        });
+                        cx.notify();
+                    }),
+                )
                 .when(show_checks, |el| {
                     el.child(
                         div()
@@ -156,7 +171,49 @@ pub fn render_file_list(
                     col_widths[3],
                     theme,
                     cx,
-                )),
+                ))
+                .when(app.config.show_col_created && !tab.is_deep_search(), |el| {
+                    let arrow = if sort_col == SortColumn::Created {
+                        match sort_dir {
+                            SortDirection::Asc => " ▲",
+                            SortDirection::Desc => " ▼",
+                        }
+                    } else {
+                        ""
+                    };
+                    el.child(
+                        div()
+                            .id("col-created")
+                            .w(px(EXTRA_CREATED_COL_W))
+                            .flex_none()
+                            .h_full()
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .cursor_pointer()
+                            .hover(|st| st.bg(theme.row_hover_bg).text_color(theme.text_primary))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_sort(SortColumn::Created, cx);
+                            }))
+                            .child(format!("{}{arrow}", s.col_created)),
+                    )
+                })
+                .when(app.config.show_col_attributes, |el| {
+                    el.child(
+                        div()
+                            .w(px(EXTRA_ATTRS_COL_W))
+                            .flex_none()
+                            .h_full()
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(s.col_attributes),
+                    )
+                }),
         )
         .child(if let Some(err) = error_message {
             div()

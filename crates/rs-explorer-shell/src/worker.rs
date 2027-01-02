@@ -6,20 +6,21 @@ use std::thread;
 
 #[cfg(windows)]
 use crate::worker_guard::ComStaGuard;
-use crate::worker_guard::MutationGuard;
 pub use crate::worker_guard::wait_for_in_flight_mutations;
+use crate::worker_guard::{MutationGuard, is_mutating_request};
 
 use crate::context_menu::show_native_context_menu;
 use crate::native_menu::{NativeMenuItem, NativeMenuSession, prepare_native_menu_session};
 use crate::ops::{
     ClipboardMode, FileOpOutcome, create_folder, delete_paths, open_in_terminal, open_path,
-    paste_clipboard_files, rename_path, show_properties, write_clipboard_files,
+    paste_clipboard_files, read_clipboard_files, rename_path, show_properties,
+    write_clipboard_files,
 };
 use crate::shell_ext::{
     CreateShellNewArgs, compress_to_zip, create_bmp_file, create_empty_zip, create_shell_new_file,
-    create_shortcut, create_text_file, extract_archive, open_folder_options,
-    open_network_drive_dialog, open_new_shortcut_wizard, open_new_window, open_with_dialog,
-    pin_quick_access, resolve_shortcut_target, run_as_admin,
+    create_shortcut, create_text_file, extract_archive, is_navigable_shortcut_target,
+    open_folder_options, open_network_drive_dialog, open_new_shortcut_wizard, open_new_window,
+    open_with_dialog, pin_quick_access, resolve_shortcut_target, run_as_admin,
 };
 
 /// Distinguishes user-initiated renames from Undo/Redo replays so the UI updates its undo/redo
@@ -128,6 +129,10 @@ pub enum ShellRequest {
         hwnd: isize,
         target_dir: PathBuf,
     },
+    ReadClipboardForPaste {
+        hwnd: isize,
+        target_dir: PathBuf,
+    },
     ContextMenu {
         hwnd: isize,
         paths: Vec<PathBuf>,
@@ -177,6 +182,11 @@ pub enum ShellEvent {
         expected_dir: Option<PathBuf>,
         path: PathBuf,
     },
+    ClipboardPasteReady {
+        sources: Vec<PathBuf>,
+        mode: ClipboardMode,
+        target_dir: PathBuf,
+    },
     ContextMenuReady {
         session_id: u64,
         items: Vec<NativeMenuItem>,
@@ -193,24 +203,6 @@ pub enum ShellEvent {
 struct QueuedRequest {
     req: ShellRequest,
     _guard: Option<MutationGuard>,
-}
-
-fn is_mutating_request(req: &ShellRequest) -> bool {
-    matches!(
-        req,
-        ShellRequest::CreateFolder { .. }
-            | ShellRequest::CreateTextFile { .. }
-            | ShellRequest::CreateBmpFile { .. }
-            | ShellRequest::CreateEmptyZip { .. }
-            | ShellRequest::CreateShellNew(_)
-            | ShellRequest::CreateShortcut { .. }
-            | ShellRequest::PinQuickAccess { .. }
-            | ShellRequest::CompressToZip { .. }
-            | ShellRequest::ExtractArchive { .. }
-            | ShellRequest::Rename { .. }
-            | ShellRequest::Delete { .. }
-            | ShellRequest::Paste { .. }
-    )
 }
 
 /// Dedicated COM STA thread isolating all Windows Shell interactions from GPUI rendering.
@@ -346,7 +338,7 @@ fn handle_request(
                     .extension()
                     .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
                 && let Some(target) = resolve_shortcut_target(&path)
-                && target.is_dir()
+                && is_navigable_shortcut_target(&target)
             {
                 return Some(ShellEvent::NavigateToDir {
                     tab_id,
@@ -522,6 +514,21 @@ fn handle_request(
                 Ok(FileOpOutcome::Aborted) => {
                     info_evt(s.msg_paste_cancelled.to_string(), Some(target_dir))
                 }
+                Err(e) => Some(ShellEvent::Error {
+                    message: e.to_string(),
+                }),
+            }
+        }
+        ShellRequest::ReadClipboardForPaste { hwnd, target_dir } => {
+            match read_clipboard_files(hwnd) {
+                Ok((sources, _)) if sources.is_empty() => {
+                    info_evt(s.msg_clipboard_empty.to_string(), None)
+                }
+                Ok((sources, mode)) => Some(ShellEvent::ClipboardPasteReady {
+                    sources,
+                    mode,
+                    target_dir,
+                }),
                 Err(e) => Some(ShellEvent::Error {
                     message: e.to_string(),
                 }),

@@ -21,6 +21,7 @@ pub enum SortColumn {
     #[default]
     Name,
     Modified,
+    Created,
     Kind,
     Size,
 }
@@ -206,7 +207,7 @@ pub fn compute_pinyin_initials(name: &str) -> String {
 ///   misclassified by file extension.
 pub fn sort_entries(entries: &mut [FileEntry], column: SortColumn, direction: SortDirection) {
     entries.sort_unstable_by(|a, b| {
-        if column != SortColumn::Modified {
+        if !matches!(column, SortColumn::Modified | SortColumn::Created) {
             match (a.is_dir(), b.is_dir()) {
                 (true, false) => return Ordering::Less,
                 (false, true) => return Ordering::Greater,
@@ -217,6 +218,7 @@ pub fn sort_entries(entries: &mut [FileEntry], column: SortColumn, direction: So
         let primary = match column {
             SortColumn::Name => compare_entry_names(a, b),
             SortColumn::Modified => a.modified_unix_secs.cmp(&b.modified_unix_secs),
+            SortColumn::Created => a.created_unix_secs.cmp(&b.created_unix_secs),
             SortColumn::Kind => a.extension.cmp(&b.extension),
             SortColumn::Size => a.size.cmp(&b.size),
         };

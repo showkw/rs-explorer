@@ -341,7 +341,9 @@ impl TabState {
         } else {
             self.sort_column = column;
             self.sort_direction = match column {
-                SortColumn::Modified | SortColumn::Size => SortDirection::Desc,
+                SortColumn::Modified | SortColumn::Created | SortColumn::Size => {
+                    SortDirection::Desc
+                }
                 SortColumn::Name | SortColumn::Kind => SortDirection::Asc,
             };
         }

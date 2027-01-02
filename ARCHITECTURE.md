@@ -24,7 +24,8 @@
 ┌──────────────────────────────────────────────────────────────┐
 │                      rs-explorer-core                        │
 │  FindFirstFileExW(LARGE_FETCH) 流式枚举 / 代际取消加载器      │
-│  7 语外置 JSON i18n / 原生 Windows 配置·快速访问·WSL 只读继承 │
+│  7 语外置 JSON i18n / 原生 Windows 配置·快速访问·库·WSL 继承 │
+│  异步文件传输引擎 / ZIP·TAR 零解压穿透 / 代码高亮与 EXIF 解析  │
 │  ReadDirectoryChangesW 监听 / 自然排序 / 拼音 / 原子配置      │
 │  可替换 JSON 皮肤 / 四层极速搜索（MFT + IPC + 3-Gram + 并行） │
 └──────────────────────────────────────────────────────────────┘
@@ -53,7 +54,7 @@
 
 - **虚拟化列表、拉框多选、原生分组、Quick Look 与高 DPI 图标管线**：详细信息视图采用 GPUI `uniform_list`（拆分为 `file_list/{mod.rs, row.rs, quick_look.rs}`），支持原汁原味 Windows 11 **分组依据（Group By）**（`rs-explorer-view/src/grouping.rs`，本地日历分段与折叠）、**`Space` Quick Look** 居中快速预览浮层、基于 GPUI 真实视口/滚动偏移几何的**全视图鼠标空白处拉框多选**（`explorer_ops/marquee_ops.rs`，支持 `Ctrl` 反选与滚屏防越界）、WinUI 3 表头全选/半选与行悬停独立复选框、非通栏 4 列命中区与 `Ctrl+X` 剪切半透明状态；核心枚举与排序引入预小写 ASCII 自然排序快路径、零 `Path::join` 路径拼接与 `memchr` SIMD 匹配（`System32` 9.80 ms，10 万项排序 156.8 ms / 拼音筛选 19.5 ms）；`icon_grid.rs` 为「列表」视图实现真正的纵向多列流式布局并支持 `Ctrl+滚轮` 缩放；`IconWorker` 大图标采用 `SHGetImageList(SHIL_JUMBO)` 256→128 2×2 Alpha 加权降采样与 1px 透明防采样边界；`device_watch.rs` 以零轮询隐藏窗监听 `WM_DEVICECHANGE` 实现 U 盘与网络驱动器热插拔即时刷新；`shell_ext.rs` 在 COM STA 线程解析 `.lnk` 目标目录，点击文件夹快捷方式直接在 `rs-explorer` 内跳转而不拉起 `explorer.exe`。
 - **独立双栏设置/关于页、标签拖拽与窗口几何持久化**：顶部标题栏支持多标签左键拖拽平滑排序，窗口控制按钮紧靠左侧提供快捷皮肤选择与浅/深色切换，窗口位置/尺寸/最大化状态经多显示器可见性校验后原子持久化；命令栏并列呈现「新建 ⌄」（除原生 5 项外，后台只读读取 Windows `ShellNew` 注册表扩展类型，拒绝 `Command` 注入，创建后自动原地重命名）、「排序 ⌄」「查看 ⌄」「选项 ⌄」（含唤起 Windows 原生文件夹选项）与右侧独立「设置」按钮（`Ctrl+,`），以 `TabLocation::Settings` 独立标签页承载参考 Argus 风格的双栏设置与关于页面，并支持免重启 7 语即时切换。
-- **纯 Rust 零解压 `.zip` 直浏览与地址栏自动补全 / 树自动展开**：`crates/rs-explorer-core/src/archive_fs/mod.rs` 仅读取 ZIP/ZIP64 中央目录（无需解压即可毫秒级列出嵌套目录并阻断 Zip-Slip），集成进 `DirectoryLoader` 后双击 `.zip` 直接像普通文件夹一样穿透浏览、面包屑导航、分组筛选与顶部一键「全部解压缩」，双击内部文件由 `ShellWorker` 安全提取单文件到临时目录打开；地址栏输入路径时复用后台目录树缓存提供零阻塞实时子目录补全下拉（支持键盘 `↑`/`↓`/`Enter` 选择），支持「展开到当前文件夹」（只读继承 Windows `NavPaneExpandToCurrentFolder`）与多标签会话恢复。
+- **纯 Rust 零解压 `.zip`/`.tar` 直浏览、内置异步文件传输与地址栏自动补全**：`crates/rs-explorer-core/src/archive_fs/{mod.rs, tar.rs}` 仅读取 ZIP/ZIP64 中央目录与 POSIX USTAR / GNU LongName / PAX TAR 文件头（零解压列出嵌套目录并阻断 Zip-Slip/Tar-Slip，支持纯 Rust 零外部进程单文件提取）；`crates/rs-explorer-core/src/transfer/` 提供独立后台线程异步复制/移动引擎（同卷原子 `MoveFileExW` 快路径、原生 `CopyFileExW` 临时文件原子落盘完整保留 NTFS ADS/属性/时间戳、显式迭代栈免疫超深目录栈溢出、源/目标 `FileIdentity` 防覆盖保护、协同 `Condvar` 暂停/继续、取消清理、循环子目录与软链防护、交互式替换/跳过/保留两者冲突解决），经右下角非阻塞 `transfer_panel.rs` 浮窗展示实时 MB/s 速度曲线；`crates/rs-explorer-core/src/preview/` 提供 20+ 语言纯 Rust 语法高亮（后台线程预计算缓存）与 JPEG APP1 EXIF 相机元数据解析；`crates/rs-explorer-core/src/win_profile/libraries.rs` 只读继承原生 Windows `*.library-ms` 库与 `%USERPROFILE%\Links\*.lnk` 收藏夹；详细信息视图支持右键列头自定义显示「创建日期（零额外系统调用 `ftCreationTime`）」「属性」列。
 - **全自绘双层 Windows 11 右键菜单与单真源几何（`menu_geom.rs`）**：覆盖普通文件/目录、目录空白处、「此电脑」（含映射/断开网络驱动器与 `::{20D04FE0-...}` 系统扩展）与各磁盘（含 BitLocker/Defender/7-Zip/格式化等完整 `IContextMenu`）；第一层 0ms 瞬开，「显示更多选项」在 GPUI 浮层内完整渲染所有真实图标与像素级对齐级联子菜单，强制保留上下安全边距避免触底裁切。
 - **原样继承用户原生 Windows 配置与痕迹 + 外置 7 语 JSON 词典**：只读查询 `HKCU\...\Explorer\Advanced`（含 `Hidden`、`ShowSuperHidden` 与 `NavPaneExpandToCurrentFolder`）、Windows Shell `Quick Access`、`Recent`、OneDrive、WSL `Lxss` 注册表、`desktop.ini` 本地化目录名与自定义文件夹图标、零开销 OneDrive 云端同步属性位徽标（`CloudOnly`/`LocallyAvailable`/`AlwaysPinned`），以及本地有界 128 目录的独立视图/排序/分组记忆；全部界面文案统一存放在 `crates/rs-explorer-core/locales/*.json`（7 种语言，经 `OnceLock` 零每帧分配加载），按 `GetUserDefaultUILanguage` / `RS_EXPLORER_LANG` 自动切换。
 - **键盘上下文隔离**：所有列表快捷键绑定于 `Explorer && !TextField`，保证搜索框、地址栏与原地重命名输入框完全不受列表快捷键劫持。
@@ -63,4 +64,4 @@
   3. **L3 纯 Rust 单区 UTF-8 扁平池 + 3-Gram 倒排索引**（`search/instant_index.rs` + `index_io.rs`）：单盘严格上限 25 万用户/应用项（跳过 `WinSxS`/浏览器缓存防内存与磁盘膨胀，单盘快照约 10 MB 且**优先存放在非 C 盘固定卷隐藏目录** `<Drive>:\.rs-explorer-cache\indexes\`，仅单盘主机回退 `%LOCALAPPDATA%`，支持 `RS_EXPLORER_INDEX_DIR` 覆盖，内存最多保留最近 2 盘 LRU），热搜 `< 1 ms` 且自带真实大小与修改时间支持秒查 `size:`/`dm:`，叠加 Flow Launcher 模糊首字母相关性打分。
   4. **L4 2–4 线程 `THREAD_PRIORITY_BELOW_NORMAL` 零分配优先级扫描**（`search/walker.rs` + `walker_scan.rs`）：无 `desktop.ini` I/O，ASCII 栈小写匹配零堆分配，用户/浅层目录优先于 `WinSxS`/缓存，**首条命中 0ms 立即推送**，首次全盘扫完同步构建并原子落盘 L3 快照并给出友好实时进度提示。
 - **高阶搜索查询面板与原生输入体验**：`search_ui/mod.rs` 提供零显存额外占用的极薄纯平查询工作室面板（`Ctrl+Shift+F`/`Ctrl+K`），支持范围切换、模糊/路径/大小写/正则开关、一键类型/大小/时间标签及 `Ctrl+Enter` 直达父目录；`input/mod.rs` 支持鼠标左键拖选、双击选词、三击全选、失焦自动保存重命名（空/仅剩扩展名还原默认名）及地址栏直开网址、`shell:`/`ms-settings:` 与系统工具命令。
-- **零空转事件驱动主循环**：后台加载器、搜索器、目录监听与 COM STA 线程统一经 `crossbeam_channel::Select::ready()` 唤醒 UI，空闲时 0 轮询、0% CPU。
+- **零空转事件驱动主循环**：后台加载器、搜索器、目录监听、异步文件传输引擎与 COM STA 线程统一经 `crossbeam_channel::Select::ready()` 唤醒 UI，空闲时 0 轮询、0% CPU。

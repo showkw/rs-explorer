@@ -81,6 +81,7 @@ pub struct FileEntry {
     /// `None` for directories or fast MFT index hits whose size has not been queried yet.
     pub size: Option<u64>,
     pub modified_unix_secs: Option<i64>,
+    pub created_unix_secs: Option<i64>,
     pub attributes: EntryAttributes,
     /// Precomputed ASCII-lowercased name for zero-allocation filtering.
     pub name_lower: String,
@@ -133,10 +134,19 @@ impl FileEntry {
             kind,
             size,
             modified_unix_secs,
+            created_unix_secs: None,
             attributes,
             name_lower,
             pinyin_initials,
         }
+    }
+
+    /// Attach OS creation timestamp (`ftCreationTime`) when enumerated via Win32.
+    #[inline]
+    #[must_use]
+    pub const fn with_created(mut self, created_unix_secs: Option<i64>) -> Self {
+        self.created_unix_secs = created_unix_secs;
+        self
     }
 
     /// Label rendered in the Name column (localized Shell display name when present, else filename).
@@ -268,6 +278,7 @@ pub struct RecentFileItem {
     pub extension: String,
     pub location_label: String,
     pub accessed_unix_secs: Option<i64>,
+    pub is_dir: bool,
 }
 
 #[inline]

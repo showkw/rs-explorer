@@ -9,7 +9,7 @@ use rs_explorer_core::search::SearchEngineKind;
 use rs_explorer_view::{TabContentMode, TabLocation};
 
 use crate::explorer_view::ExplorerApp;
-use crate::theme::{ExplorerTheme, fluent_icons};
+use crate::theme::ExplorerTheme;
 
 /// Bottom Windows 11-style status bar localized to the active Windows UI language.
 pub fn render_statusbar(
@@ -22,7 +22,6 @@ pub fn render_statusbar(
     let summary = app.workspace.status_summary();
     let view_mode = app.config.view_mode;
     let is_details = view_mode == ViewMode::Details;
-    let icon_font = theme.icon_font.clone();
 
     let count_text = if tab.location.is_settings() {
         format!("rs-explorer v{}", env!("CARGO_PKG_VERSION"))
@@ -123,61 +122,89 @@ pub fn render_statusbar(
                 })
                 .child(
                     div()
-                        .id("status-view-details")
-                        .w(px(22.0))
-                        .h(px(20.0))
-                        .rounded(px(3.0))
                         .flex()
                         .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .font_family(icon_font.clone())
-                        .text_size(px(11.0))
-                        .bg(if is_details {
-                            theme.row_selected_bg
-                        } else {
-                            ExplorerTheme::transparent()
-                        })
-                        .border_1()
-                        .border_color(if is_details {
-                            theme.accent_soft
-                        } else {
-                            ExplorerTheme::transparent()
-                        })
-                        .hover(|st| st.bg(theme.row_hover_bg))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_view_mode(ViewMode::Details, cx);
-                        }))
-                        .child(fluent_icons::VIEW_LIST),
-                )
-                .child(
-                    div()
-                        .id("status-view-thumbnails")
-                        .w(px(22.0))
-                        .h(px(20.0))
-                        .rounded(px(3.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .font_family(icon_font)
-                        .text_size(px(11.0))
-                        .bg(if !is_details {
-                            theme.row_selected_bg
-                        } else {
-                            ExplorerTheme::transparent()
-                        })
-                        .border_1()
-                        .border_color(if !is_details {
-                            theme.accent_soft
-                        } else {
-                            ExplorerTheme::transparent()
-                        })
-                        .hover(|st| st.bg(theme.row_hover_bg))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_view_mode(ViewMode::LargeIcons, cx);
-                        }))
-                        .child(fluent_icons::PICTURES),
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .id("status-view-details")
+                                .w(px(22.0))
+                                .h(px(20.0))
+                                .rounded(px(2.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .bg(if is_details {
+                                    theme.row_selected_bg
+                                } else {
+                                    ExplorerTheme::transparent()
+                                })
+                                .border_1()
+                                .border_color(if is_details {
+                                    theme.accent
+                                } else {
+                                    ExplorerTheme::transparent()
+                                })
+                                .hover(|st| st.bg(theme.row_hover_bg))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.set_view_mode(ViewMode::Details, cx);
+                                }))
+                                .child(
+                                    // Native Win11 Details icon: 4 crisp horizontal lines.
+                                    div()
+                                        .w(px(11.0))
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.0))
+                                        .child(div().w_full().h(px(1.0)).bg(theme.text_primary))
+                                        .child(div().w_full().h(px(1.0)).bg(theme.text_primary))
+                                        .child(div().w_full().h(px(1.0)).bg(theme.text_primary))
+                                        .child(div().w_full().h(px(1.0)).bg(theme.text_primary)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("status-view-thumbnails")
+                                .w(px(22.0))
+                                .h(px(20.0))
+                                .rounded(px(2.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .bg(if !is_details {
+                                    theme.row_selected_bg
+                                } else {
+                                    ExplorerTheme::transparent()
+                                })
+                                .border_1()
+                                .border_color(if !is_details {
+                                    theme.accent
+                                } else {
+                                    ExplorerTheme::transparent()
+                                })
+                                .hover(|st| st.bg(theme.row_hover_bg))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.set_view_mode(ViewMode::LargeIcons, cx);
+                                }))
+                                .child(
+                                    // Native Win11 Large Thumbnails icon: square frame + bottom label bar.
+                                    div()
+                                        .w(px(11.0))
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.0))
+                                        .child(
+                                            div()
+                                                .w(px(11.0))
+                                                .h(px(8.0))
+                                                .border_1()
+                                                .border_color(theme.text_primary),
+                                        )
+                                        .child(div().w_full().h(px(1.0)).bg(theme.text_primary)),
+                                ),
+                        ),
                 ),
         )
 }

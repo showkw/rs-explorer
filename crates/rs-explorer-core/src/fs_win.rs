@@ -128,6 +128,10 @@ where
                 find_data.ftLastWriteTime.dwHighDateTime,
                 find_data.ftLastWriteTime.dwLowDateTime,
             );
+            let created = filetime_to_unix_secs(
+                find_data.ftCreationTime.dwHighDateTime,
+                find_data.ftCreationTime.dwLowDateTime,
+            );
             let attributes = EntryAttributes {
                 hidden: (raw_attr & FILE_ATTRIBUTE_HIDDEN.0) != 0,
                 system: (raw_attr & FILE_ATTRIBUTE_SYSTEM.0) != 0,
@@ -145,15 +149,18 @@ where
             } else {
                 None
             };
-            batch.push(FileEntry::new_with_display(
-                name,
-                display_name,
-                entry_path,
-                kind,
-                size,
-                modified,
-                attributes,
-            ));
+            batch.push(
+                FileEntry::new_with_display(
+                    name,
+                    display_name,
+                    entry_path,
+                    kind,
+                    size,
+                    modified,
+                    attributes,
+                )
+                .with_created(created),
+            );
             total += 1;
 
             if batch.len() >= STREAM_BATCH_SIZE {

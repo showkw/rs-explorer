@@ -1,10 +1,63 @@
 use std::path::Path;
 
 use gpui::{Context, ScrollStrategy, point, px};
-use rs_explorer_core::config::FolderViewPref;
-use rs_explorer_view::{DisplayRow, TabLocation, build_display_rows};
+use rs_explorer_core::config::{AppConfig, FolderViewPref};
+use rs_explorer_core::loader::DirectoryLoader;
+use rs_explorer_view::{DisplayRow, ExplorerWorkspace, TabLocation, build_display_rows};
 
 use crate::explorer_view::ExplorerApp;
+
+/// Map canonical Windows Shell namespace CLSID strings (resolved from `.lnk` PIDLs) to native
+/// internal `rs-explorer` virtual tabs so shortcuts like `此电脑.lnk` never launch `explorer.exe`.
+fn virtual_location_from_clsid(path: &Path) -> Option<TabLocation> {
+    let s = path.to_string_lossy().to_ascii_lowercase();
+    if s.contains("{20d04fe0-3aea-1069-a2d8-08002b30309d}") {
+        Some(TabLocation::ThisPc)
+    } else if s.contains("{f874310e-b6b7-47dc-bc84-b9e6b38f5903}")
+        || s.contains("{679f85cb-0220-4080-b29b-5540cc05aab6}")
+    {
+        Some(TabLocation::Home)
+    } else if s.contains("{f02c1a0d-be21-4350-88b0-7367fc96ef3c}")
+        || s.contains("{208d2c60-3aea-1069-a2d7-08002b30309d}")
+    {
+        Some(TabLocation::Network)
+    } else if s.contains("{b2b4a4d1-2754-4140-a2eb-9a76d9d7cdc6}") {
+        Some(TabLocation::Linux)
+    } else {
+        None
+    }
+}
+
+/// Restore previously open directory tabs on startup unless an explicit CLI path was passed.
+pub(crate) fn restore_startup_tabs(
+    workspace: &mut ExplorerWorkspace,
+    loader: &DirectoryLoader,
+    config: &AppConfig,
+    has_cli_arg: bool,
+) -> bool {
+    let mut restored_any = false;
+    if !has_cli_arg && config.restore_tabs_on_startup && !config.saved_tabs.is_empty() {
+        for dir in &config.saved_tabs {
+            let tid = workspace.open_tab(dir.clone());
+            let g = loader.request_load(tid, dir.clone());
+            workspace.active_tab_mut().begin_refresh(g);
+            restored_any = true;
+        }
+        if restored_any && workspace.tabs().len() > 1 {
+            let _ = workspace.close_tab(0);
+        }
+        if restored_any
+            && let Some(ref last) = config.last_path
+            && let Some(ix) = workspace
+                .tabs()
+                .iter()
+                .position(|t| t.location.directory_path() == Some(last.as_path()))
+        {
+            workspace.switch_tab(ix);
+        }
+    }
+    restored_any
+}
 
 impl ExplorerApp {
     /// Save the active directory's view, sort, and grouping preferences (ShellBags-style).
@@ -173,15 +226,24 @@ impl ExplorerApp {
     ) {
         let matches_loc =
             |loc: &TabLocation| loc.directory_path().map(Path::to_path_buf) == expected_dir;
+        let virtual_loc = virtual_location_from_clsid(&target_dir);
         if self.workspace.active_tab().id == src_tab_id
             && matches_loc(&self.workspace.active_tab().location)
         {
-            self.navigate_active_tab(target_dir, window, cx);
+            if let Some(loc) = virtual_loc {
+                self.navigate_location(loc, window, cx);
+            } else {
+                self.navigate_active_tab(target_dir, window, cx);
+            }
         } else if let Some(tab) = self.workspace.tab_by_id_mut(src_tab_id)
             && matches_loc(&tab.location)
         {
-            let gen_id = self.loader.request_load(src_tab_id, target_dir.clone());
-            tab.navigate_to(target_dir, gen_id);
+            if let Some(loc) = virtual_loc {
+                tab.navigate_location(loc, 0);
+            } else {
+                let gen_id = self.loader.request_load(src_tab_id, target_dir.clone());
+                tab.navigate_to(target_dir, gen_id);
+            }
         }
     }
 

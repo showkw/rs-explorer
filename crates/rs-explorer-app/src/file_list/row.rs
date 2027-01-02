@@ -48,8 +48,30 @@ pub(super) fn render_row(
     };
     let size_text = entry.size.map(format_list_size).unwrap_or_default();
     let modified_text = format_timestamp(entry.modified_unix_secs);
+    let show_created = app.config.show_col_created && !app.workspace.active_tab().is_deep_search();
+    let show_attrs = app.config.show_col_attributes;
+    let created_text = if show_created {
+        format_timestamp(entry.created_unix_secs)
+    } else {
+        String::new()
+    };
+    let attrs_text = if show_attrs {
+        format_compact_attrs(entry)
+    } else {
+        String::new()
+    };
     let entry_path = entry.path.clone();
-    let cols_span: f32 = col_widths.iter().sum();
+    let cols_span: f32 = col_widths.iter().sum::<f32>()
+        + if show_created {
+            super::EXTRA_CREATED_COL_W
+        } else {
+            0.0
+        }
+        + if show_attrs {
+            super::EXTRA_ATTRS_COL_W
+        } else {
+            0.0
+        };
 
     let show_checks = app.config.item_checkboxes;
     let gutter_w = if show_checks { 8.0 } else { 20.0 };
@@ -315,7 +337,50 @@ pub(super) fn render_row(
                         .text_size(px(12.0))
                         .text_color(theme.text_secondary)
                         .child(size_text),
-                ),
+                )
+                .when(show_created, |el| {
+                    el.child(
+                        div()
+                            .w(px(super::EXTRA_CREATED_COL_W))
+                            .flex_none()
+                            .px_2()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_size(px(12.0))
+                            .text_color(theme.text_secondary)
+                            .child(created_text),
+                    )
+                })
+                .when(show_attrs, |el| {
+                    el.child(
+                        div()
+                            .w(px(super::EXTRA_ATTRS_COL_W))
+                            .flex_none()
+                            .px_2()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_size(px(11.5))
+                            .text_color(theme.text_muted)
+                            .child(attrs_text),
+                    )
+                }),
         )
         .child(div().flex_1().h_full())
+}
+
+fn format_compact_attrs(entry: &FileEntry) -> String {
+    let mut s = String::with_capacity(4);
+    if entry.attributes.readonly {
+        s.push('R');
+    }
+    if entry.attributes.hidden {
+        s.push('H');
+    }
+    if entry.attributes.system {
+        s.push('S');
+    }
+    if entry.attributes.reparse_point {
+        s.push('L');
+    }
+    if s.is_empty() { "—".to_string() } else { s }
 }

@@ -3,7 +3,8 @@ use gpui::Context;
 use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::loader::LoadEvent;
 use rs_explorer_core::search::SearchEvent;
-use rs_explorer_shell::ShellEvent;
+use rs_explorer_core::transfer::{TransferEvent, TransferKind};
+use rs_explorer_shell::{ClipboardMode, ShellEvent};
 use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
@@ -16,11 +17,12 @@ struct LiveChannels {
     shell: bool,
     icon: bool,
     watch: bool,
+    transfer: bool,
 }
 
 impl LiveChannels {
     fn any(self) -> bool {
-        self.load || self.search || self.shell || self.icon || self.watch
+        self.load || self.search || self.shell || self.icon || self.watch || self.transfer
     }
 }
 
@@ -33,6 +35,7 @@ impl ExplorerApp {
         let shell_rx = self.shell_worker.receiver().clone();
         let icon_rx = self.icon_cache.receiver().clone();
         let watch_rx = self.watcher.as_ref().map(|w| w.receiver().clone());
+        let xfer_rx = self.transfer.manager.receiver().clone();
 
         let mut live = LiveChannels {
             load: true,
@@ -40,16 +43,18 @@ impl ExplorerApp {
             shell: true,
             icon: true,
             watch: watch_rx.is_some(),
+            transfer: true,
         };
 
         cx.spawn(async move |this, cx| {
             while live.any() {
-                let (l, sr, sh, ic, w) = (
+                let (l, sr, sh, ic, w, xf) = (
                     load_rx.clone(),
                     search_rx.clone(),
                     shell_rx.clone(),
                     icon_rx.clone(),
                     watch_rx.clone(),
+                    xfer_rx.clone(),
                 );
                 let mask = live;
                 cx.background_executor()
@@ -71,6 +76,9 @@ impl ExplorerApp {
                             && let Some(ref wrx) = w
                         {
                             sel.recv(wrx);
+                        }
+                        if mask.transfer {
+                            sel.recv(&xf);
                         }
                         let _ = sel.ready();
                     })
@@ -232,6 +240,19 @@ impl ExplorerApp {
                             } => {
                                 self.pending_nav_dir = Some((tab_id, expected_dir, path));
                             }
+                            ShellEvent::ClipboardPasteReady {
+                                sources,
+                                mode,
+                                target_dir,
+                            } => {
+                                let kind = match mode {
+                                    ClipboardMode::Copy => TransferKind::Copy,
+                                    ClipboardMode::Cut => TransferKind::Move,
+                                };
+                                self.transfer.collapsed = false;
+                                self.transfer.apply_all = false;
+                                self.transfer.manager.enqueue(kind, sources, target_dir);
+                            }
                             ShellEvent::ContextMenuReady { session_id, items } => {
                                 if let Some(ref mut menu) = self.context_menu
                                     && menu.session_id == session_id
@@ -313,6 +334,36 @@ impl ExplorerApp {
         if watch_needs_reload {
             self.trigger_active_reload();
             dirty = true;
+        }
+
+        if live.transfer {
+            let mut latest_progress: Option<rs_explorer_core::transfer::TransferProgress> = None;
+            let mut drained = 0usize;
+            while drained < 128 {
+                match self.transfer.manager.receiver().try_recv() {
+                    Ok(TransferEvent::Progress(prog)) if prog.conflict.is_none() => {
+                        dirty = true;
+                        latest_progress = Some(prog);
+                        drained += 1;
+                    }
+                    Ok(evt) => {
+                        dirty = true;
+                        if let Some(pending) = latest_progress.take() {
+                            self.handle_transfer_event(TransferEvent::Progress(pending));
+                        }
+                        self.handle_transfer_event(evt);
+                        drained += 1;
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        live.transfer = false;
+                        break;
+                    }
+                }
+            }
+            if let Some(pending) = latest_progress {
+                self.handle_transfer_event(TransferEvent::Progress(pending));
+            }
         }
 
         if dirty {
@@ -455,6 +506,8 @@ impl ExplorerApp {
             LoadEvent::IndexDirResolved(_) => {}
             LoadEvent::WslDistrosUpdated(distros) => self.wsl_distros = distros,
             LoadEvent::OneDriveUpdated(folders) => self.onedrive_folders = folders,
+            LoadEvent::LibrariesUpdated(libs) => self.nav_extras.libraries = libs,
+            LoadEvent::NativeFavoritesUpdated(favs) => self.nav_extras.native_favorites = favs,
             LoadEvent::TreeChildrenLoaded {
                 generation,
                 parent,
@@ -465,6 +518,75 @@ impl ExplorerApp {
                 }
             }
             LoadEvent::SkinsUpdated(skins) => self.skins = skins,
+        }
+    }
+
+    fn handle_transfer_event(&mut self, evt: TransferEvent) {
+        let s = current_strings();
+        match evt {
+            TransferEvent::Progress(mut prog) => {
+                // Always trust authoritative control state so queued pre-pause snapshots cannot
+                // revert a Pause button click back to running.
+                prog.paused = self.transfer.manager.is_paused(prog.job_id);
+                self.transfer.active = Some(prog);
+            }
+            TransferEvent::Finished {
+                job_id,
+                kind,
+                target_dir,
+                source_dirs,
+                completed_items,
+                skipped_items,
+                cancelled,
+                errors,
+            } => {
+                if self
+                    .transfer
+                    .active
+                    .as_ref()
+                    .is_some_and(|cur| cur.job_id == job_id)
+                {
+                    self.transfer.active = None;
+                    self.transfer.apply_all = false;
+                }
+                if kind == TransferKind::Move
+                    && !cancelled
+                    && errors.is_empty()
+                    && skipped_items == 0
+                {
+                    self.cut_paths.clear();
+                }
+                if cancelled {
+                    self.toast_message = Some((s.xfer_cancelled.to_string(), false));
+                } else if let Some(first_err) = errors.first() {
+                    self.toast_message = Some((first_err.clone(), true));
+                } else if completed_items > 0 || skipped_items > 0 {
+                    let mut parts = Vec::new();
+                    if completed_items > 0 {
+                        let tmpl = match kind {
+                            TransferKind::Copy => s.xfer_done_copy,
+                            TransferKind::Move => s.xfer_done_move,
+                        };
+                        parts.push(tmpl.replace("{count}", &completed_items.to_string()));
+                    }
+                    if skipped_items > 0 {
+                        parts.push(
+                            s.xfer_skipped_items
+                                .replace("{count}", &skipped_items.to_string()),
+                        );
+                    }
+                    self.toast_message =
+                        Some((parts.join(" · "), skipped_items > 0 && completed_items == 0));
+                }
+                let active_tab = self.workspace.active_tab();
+                if !active_tab.is_virtual()
+                    && !active_tab.is_deep_search()
+                    && (active_tab.current_path == target_dir
+                        || source_dirs.contains(&active_tab.current_path))
+                {
+                    self.trigger_active_reload();
+                }
+            }
         }
     }
 }

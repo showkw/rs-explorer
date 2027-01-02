@@ -1,14 +1,147 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
     ParentElement, RenderImage, SharedString, Styled, div, img, px,
 };
+use rs_explorer_core::i18n::current_strings;
+use rs_explorer_core::win_profile::WindowsLibrary;
 use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
+
+/// Read-only Windows Libraries & native `%USERPROFILE%\Links` Favorites cached off the UI thread.
+#[derive(Debug, Clone)]
+pub struct NavExtras {
+    pub libraries: Vec<WindowsLibrary>,
+    pub libraries_expanded: bool,
+    pub native_favorites: Vec<(PathBuf, bool)>,
+}
+
+impl Default for NavExtras {
+    fn default() -> Self {
+        Self {
+            libraries: Vec::new(),
+            libraries_expanded: true,
+            native_favorites: Vec::new(),
+        }
+    }
+}
+
+/// Build collapsible Windows Libraries sidebar rows (`库` / `Libraries`) strictly read-only.
+pub fn build_libraries_section(
+    app: &mut ExplorerApp,
+    active_loc: &TabLocation,
+    folder_icon: &Option<Arc<RenderImage>>,
+    theme: &ExplorerTheme,
+    cx: &mut Context<ExplorerApp>,
+) -> Vec<AnyElement> {
+    if !app.config.show_libraries || app.nav_extras.libraries.is_empty() {
+        return Vec::new();
+    }
+    let s = current_strings();
+    let expanded = app.nav_extras.libraries_expanded;
+    let icon_font = theme.icon_font.clone();
+    let libs = app.nav_extras.libraries.clone();
+    let lib_icons: Vec<_> = libs
+        .iter()
+        .map(|l| app.icon_cache.path_small_icon(&l.primary_folder))
+        .collect();
+
+    let mut rows: Vec<AnyElement> = Vec::new();
+    rows.push(
+        div()
+            .id("nav-libraries-root")
+            .h(px(28.0))
+            .pl(px(6.0))
+            .pr_2()
+            .rounded(px(5.0))
+            .flex()
+            .items_center()
+            .gap_1()
+            .cursor_pointer()
+            .text_size(px(12.0))
+            .text_color(theme.text_primary)
+            .hover(|st| st.bg(theme.row_hover_bg))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.nav_extras.libraries_expanded = !this.nav_extras.libraries_expanded;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .w(px(18.0))
+                    .h(px(22.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .font_family(icon_font.clone())
+                    .text_size(px(9.0))
+                    .text_color(theme.text_muted)
+                    .child(if expanded {
+                        fluent_icons::CHEVRON_DOWN
+                    } else {
+                        fluent_icons::CHEVRON_RIGHT
+                    }),
+            )
+            .child(
+                div()
+                    .font_family(icon_font)
+                    .text_size(px(14.0))
+                    .text_color(theme.accent)
+                    .child(fluent_icons::FOLDER_OPEN),
+            )
+            .child(s.libraries)
+            .into_any_element(),
+    );
+
+    if expanded {
+        for (ix, lib) in libs.iter().enumerate() {
+            let icon_opt = lib_icons.get(ix).cloned().flatten();
+            push_tree_node(
+                &mut rows,
+                app,
+                "lib",
+                &lib.primary_folder,
+                lib.name.clone(),
+                icon_opt,
+                fluent_icons::FOLDER,
+                1,
+                active_loc,
+                folder_icon,
+                theme,
+                cx,
+            );
+            for extra_dir in lib.folders.iter().skip(1) {
+                let extra_label = extra_dir.file_name().map_or_else(
+                    || extra_dir.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                let extra_icon = app.icon_cache.path_small_icon(extra_dir);
+                push_tree_node(
+                    &mut rows,
+                    app,
+                    "lib",
+                    extra_dir,
+                    extra_label,
+                    extra_icon,
+                    fluent_icons::FOLDER,
+                    2,
+                    active_loc,
+                    folder_icon,
+                    theme,
+                    cx,
+                );
+            }
+        }
+    }
+    rows
+}
 
 const MAX_TREE_DEPTH: usize = 4;
 const MAX_VISIBLE_TREE_CHILDREN: usize = 120;

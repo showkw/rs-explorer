@@ -15,9 +15,9 @@ use crate::theme::{ExplorerTheme, fluent_icons, win11_checkbox_box};
 #[must_use]
 pub const fn grid_layout_metrics(mode: ViewMode) -> (f32, f32, f32) {
     match mode {
-        ViewMode::ExtraLargeIcons => (136.0_f32, 8.0_f32, 140.0_f32),
-        ViewMode::LargeIcons => (112.0_f32, 8.0_f32, 108.0_f32),
-        ViewMode::MediumIcons => (94.0_f32, 8.0_f32, 86.0_f32),
+        ViewMode::ExtraLargeIcons => (136.0_f32, 8.0_f32, 152.0_f32),
+        ViewMode::LargeIcons => (112.0_f32, 8.0_f32, 122.0_f32),
+        ViewMode::MediumIcons => (94.0_f32, 8.0_f32, 102.0_f32),
         ViewMode::Tiles => (236.0_f32, 8.0_f32, 64.0_f32),
         ViewMode::Content => (540.0_f32, 8.0_f32, 60.0_f32),
         ViewMode::SmallIcons | ViewMode::List | ViewMode::Details => (212.0_f32, 8.0_f32, 30.0_f32),
@@ -128,18 +128,17 @@ pub fn render_icon_grid(
                         cards.push(card);
                     }
                 }
-                rows.push(
-                    div()
-                        .w_full()
-                        .h(px(row_h))
-                        .px_5()
-                        .py_1()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .children(cards)
-                        .child(div().flex_1().h_full()),
+                let align_top = matches!(
+                    mode,
+                    ViewMode::ExtraLargeIcons | ViewMode::LargeIcons | ViewMode::MediumIcons
                 );
+                let mut row_div = div().w_full().h(px(row_h)).px_5().py_1().flex().gap_2();
+                row_div = if align_top {
+                    row_div.items_start()
+                } else {
+                    row_div.items_center()
+                };
+                rows.push(row_div.children(cards).child(div().flex_1().h_full()));
             }
             rows
         }),
@@ -273,6 +272,10 @@ pub fn build_grid_card(
             .into_any_element()
     };
 
+    let is_vertical_icon_card = matches!(
+        mode,
+        ViewMode::ExtraLargeIcons | ViewMode::LargeIcons | ViewMode::MediumIcons
+    );
     let name_el = if is_renaming {
         div()
             .w_full()
@@ -287,6 +290,18 @@ pub fn build_grid_card(
             .items_center()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(app.rename_input.clone())
+            .into_any_element()
+    } else if is_vertical_icon_card {
+        div()
+            .w_full()
+            .min_w_0()
+            .max_h(px(34.0))
+            .overflow_hidden()
+            .text_center()
+            .line_height(px(16.0))
+            .text_size(px(12.0))
+            .text_color(theme.text_primary)
+            .child(name)
             .into_any_element()
     } else {
         div()

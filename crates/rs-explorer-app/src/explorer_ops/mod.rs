@@ -1,6 +1,6 @@
 mod address_parse;
 mod events;
-mod folder_prefs;
+pub(crate) mod folder_prefs;
 mod input_ops;
 pub mod marquee_ops;
 mod menu_ops;
@@ -392,7 +392,8 @@ impl ExplorerApp {
     pub fn cycle_sort_column(&mut self, cx: &mut Context<Self>) {
         let next = match self.workspace.active_tab().sort_column {
             SortColumn::Name => SortColumn::Modified,
-            SortColumn::Modified => SortColumn::Kind,
+            SortColumn::Modified => SortColumn::Created,
+            SortColumn::Created => SortColumn::Kind,
             SortColumn::Kind => SortColumn::Size,
             SortColumn::Size => SortColumn::Name,
         };
@@ -514,16 +515,12 @@ impl ExplorerApp {
         cx.notify();
     }
 
-    pub fn paste_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn paste_here(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
         if self.workspace.active_tab().is_virtual() {
             return;
         }
-        if !self.cut_paths.is_empty() {
-            self.cut_paths.clear();
-            cx.notify();
-        }
         let target_dir = self.workspace.active_tab().current_path.clone();
-        self.shell_worker.send(ShellRequest::Paste {
+        self.shell_worker.send(ShellRequest::ReadClipboardForPaste {
             hwnd: extract_hwnd(window),
             target_dir,
         });

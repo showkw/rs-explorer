@@ -477,6 +477,7 @@ impl ExplorerApp {
                         PreviewPayload::Image {
                             pixels,
                             source_dimensions,
+                            exif,
                         } => {
                             let w = pixels.width;
                             let h = pixels.height;
@@ -484,21 +485,31 @@ impl ExplorerApp {
                                 crate::icon_cache::pixels_to_render_image(pixels)
                                     .map(|img| (img, w, h));
                             app.preview_state.source_dimensions = source_dimensions;
+                            app.preview_state.exif = exif;
                             app.preview_state.text_snippet = None;
+                            app.preview_state.highlighted_lines = None;
                             app.preview_state.is_markdown = false;
                             app.preview_state.is_binary = false;
                         }
-                        PreviewPayload::Text { text, is_markdown } => {
+                        PreviewPayload::Text {
+                            text,
+                            is_markdown,
+                            highlighted_lines,
+                        } => {
                             app.preview_state.image_preview = None;
                             app.preview_state.source_dimensions = None;
+                            app.preview_state.exif = None;
                             app.preview_state.text_snippet = Some(text);
+                            app.preview_state.highlighted_lines = highlighted_lines;
                             app.preview_state.is_markdown = is_markdown;
                             app.preview_state.is_binary = false;
                         }
                         PreviewPayload::Unsupported => {
                             app.preview_state.image_preview = None;
                             app.preview_state.source_dimensions = None;
+                            app.preview_state.exif = None;
                             app.preview_state.text_snippet = None;
+                            app.preview_state.highlighted_lines = None;
                             app.preview_state.is_markdown = false;
                             app.preview_state.is_binary = true;
                         }

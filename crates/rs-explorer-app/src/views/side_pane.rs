@@ -8,10 +8,11 @@ use gpui::{
 use rs_explorer_core::config::RightPaneMode;
 use rs_explorer_core::entry::{FileEntry, format_size, format_timestamp};
 use rs_explorer_core::i18n::current_strings;
+use rs_explorer_core::preview::{CodeSpan, ExifMetadata};
 
 use crate::explorer_view::ExplorerApp;
 use crate::theme::{ExplorerTheme, fluent_icons};
-use crate::views::md_preview::render_markdown_preview;
+use crate::views::md_preview::{render_highlighted_code_preview, render_markdown_preview};
 
 /// Cached non-blocking preview payload loaded off the GPUI UI thread for the active selection.
 #[derive(Clone, Default)]
@@ -20,9 +21,13 @@ pub struct PreviewState {
     pub image_preview: Option<(Arc<RenderImage>, u32, u32)>,
     /// True source pixel dimensions parsed from image file headers (e.g. `3840 × 2160`).
     pub source_dimensions: Option<(u32, u32)>,
+    /// Camera & capture EXIF metadata parsed safely from JPEG APP1 headers.
+    pub exif: Option<ExifMetadata>,
     /// `None` = fit to pane width/height; `Some(z)` = explicit zoom multiplier (`0.25..=3.0`).
     pub image_zoom: Option<f32>,
     pub text_snippet: Option<String>,
+    /// Background-precomputed syntax-highlighted code lines (zero tokenization during render).
+    pub highlighted_lines: Option<Arc<Vec<Vec<CodeSpan>>>>,
     pub is_markdown: bool,
     pub is_binary: bool,
     pub loading: bool,
@@ -397,8 +402,15 @@ pub fn render_side_pane(
                         .border_color(theme.border_subtle)
                         .child(render_markdown_preview(text, theme))
                         .into_any_element()
+                } else if let Some(ref lines) = preview.highlighted_lines {
+                    render_highlighted_code_preview(lines, theme)
                 } else {
-                    render_numbered_code_preview(text, theme).into_any_element()
+                    div()
+                        .p_2()
+                        .text_xs()
+                        .text_color(theme.text_primary)
+                        .child(text.clone())
+                        .into_any_element()
                 }
             } else {
                 div()
@@ -425,6 +437,23 @@ pub fn render_side_pane(
                     format!("{dw} × {dh} px"),
                     theme,
                 ))
+            },
+        )
+        .when_some(
+            preview_matches.then(|| preview.exif.clone()).flatten(),
+            |el, exif| {
+                el.when_some(exif.camera, |e, v| {
+                    e.child(detail_field(s.exif_camera, v, theme))
+                })
+                .when_some(exif.date_taken, |e, v| {
+                    e.child(detail_field(s.exif_date_taken, v, theme))
+                })
+                .when_some(exif.exposure, |e, v| {
+                    e.child(detail_field(s.exif_exposure, v, theme))
+                })
+                .when_some(exif.focal_length, |e, v| {
+                    e.child(detail_field(s.exif_focal, v, theme))
+                })
             },
         )
         .child(detail_field(s.col_size, size_text, theme))
@@ -529,41 +558,6 @@ fn meta_pill(text: String, theme: &ExplorerTheme) -> impl IntoElement {
         .text_size(px(10.5))
         .text_color(theme.text_secondary)
         .child(text)
-}
-
-fn render_numbered_code_preview(text: &str, theme: &ExplorerTheme) -> impl IntoElement + use<> {
-    let lines: Vec<String> = text.lines().take(200).map(str::to_string).collect();
-    div()
-        .p_2()
-        .rounded(px(6.0))
-        .bg(theme.content_bg)
-        .border_1()
-        .border_color(theme.border_subtle)
-        .font_family("Consolas")
-        .text_size(px(11.5))
-        .flex()
-        .flex_col()
-        .children(lines.into_iter().enumerate().map(|(ix, line)| {
-            div()
-                .flex()
-                .items_start()
-                .gap_2()
-                .child(
-                    div()
-                        .w(px(28.0))
-                        .flex_none()
-                        .text_right()
-                        .text_color(theme.text_muted)
-                        .child(format!("{}", ix + 1)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_color(theme.text_primary)
-                        .child(line),
-                )
-        }))
 }
 
 fn detail_field(label: &'static str, value: String, theme: &ExplorerTheme) -> impl IntoElement {

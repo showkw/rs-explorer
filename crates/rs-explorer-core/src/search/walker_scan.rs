@@ -139,6 +139,10 @@ pub(crate) fn scan_single_dir(
                     find_data.ftLastWriteTime.dwHighDateTime,
                     find_data.ftLastWriteTime.dwLowDateTime,
                 );
+                let created = filetime_to_unix_secs(
+                    find_data.ftCreationTime.dwHighDateTime,
+                    find_data.ftCreationTime.dwLowDateTime,
+                );
                 let attrs = EntryAttributes {
                     hidden: is_hidden,
                     system: is_system,
@@ -201,14 +205,17 @@ pub(crate) fn scan_single_dir(
                             (false, true) => FileKind::SymlinkFile,
                             (false, false) => FileKind::File,
                         };
-                        local_hits.push(FileEntry::new(
-                            name_orig_str.to_string(),
-                            work.dir.join(name_orig_str),
-                            kind,
-                            size,
-                            modified,
-                            attrs,
-                        ));
+                        local_hits.push(
+                            FileEntry::new(
+                                name_orig_str.to_string(),
+                                work.dir.join(name_orig_str),
+                                kind,
+                                size,
+                                modified,
+                                attrs,
+                            )
+                            .with_created(created),
+                        );
                         // 0 ms first-hit flush! Throttled >= 55 ms thereafter so GPU stays idle.
                         if prev == 0
                             || local_hits.len() >= 24

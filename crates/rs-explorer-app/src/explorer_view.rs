@@ -27,6 +27,7 @@ use crate::actions::{
     ShowProperties, StartRename, ToggleDetailsPane, ToggleHidden, TogglePreviewPane,
     ToggleQuickLook, ToggleSearchPanel, UndoAction,
 };
+use crate::explorer_ops::folder_prefs::restore_startup_tabs;
 use crate::explorer_ops::marquee_ops::DragUiState;
 use crate::explorer_ops::undo_ops::UndoEntry;
 use crate::file_list::{render_file_list, render_quick_look};
@@ -40,9 +41,10 @@ use crate::theme::ExplorerTheme;
 use crate::titlebar::render_titlebar;
 use crate::toolbar::render_toolbar;
 use crate::views::{
-    ActivePopover, ContextMenuState, HomeSubTab, PreviewState, render_active_popover,
-    render_address_autocomplete, render_context_menu, render_home_view, render_icon_grid,
-    render_linux_view, render_network_view, render_side_pane, render_this_pc_view,
+    ActivePopover, ContextMenuState, HomeSubTab, NavExtras, PreviewState, TransferUiState,
+    render_active_popover, render_address_autocomplete, render_context_menu, render_home_view,
+    render_icon_grid, render_linux_view, render_network_view, render_side_pane,
+    render_this_pc_view, render_transfer_panel,
 };
 
 /// Root GPUI view uniting the headless workspace state machine with non-blocking workers.
@@ -56,6 +58,7 @@ pub struct ExplorerApp {
     pub search_engine: SearchEngine,
     pub watcher: Option<DirectoryWatcher>,
     pub shell_worker: ShellWorker,
+    pub transfer: TransferUiState,
     pub icon_cache: IconCache,
     pub quick_access: Vec<QuickAccessItem>,
     pub recent_files: Vec<RecentFileItem>,
@@ -63,6 +66,7 @@ pub struct ExplorerApp {
     pub drives: Vec<DriveInfo>,
     pub wsl_distros: Vec<WslDistro>,
     pub onedrive_folders: Vec<OneDriveFolder>,
+    pub nav_extras: NavExtras,
     pub this_pc_expanded: bool,
     pub linux_expanded: bool,
     pub expanded_tree_dirs: HashSet<PathBuf>,
@@ -171,27 +175,7 @@ impl ExplorerApp {
         let shell_worker = ShellWorker::spawn();
 
         // Optional multi-tab session restore (skips when launched with an explicit CLI folder arg).
-        let mut restored_any = false;
-        if !has_cli_arg && config.restore_tabs_on_startup && !config.saved_tabs.is_empty() {
-            for dir in &config.saved_tabs {
-                let tid = workspace.open_tab(dir.clone());
-                let g = loader.request_load(tid, dir.clone());
-                workspace.active_tab_mut().begin_refresh(g);
-                restored_any = true;
-            }
-            if restored_any && workspace.tabs().len() > 1 {
-                let _ = workspace.close_tab(0);
-            }
-            if restored_any
-                && let Some(ref last) = config.last_path
-                && let Some(ix) = workspace
-                    .tabs()
-                    .iter()
-                    .position(|t| t.location.directory_path() == Some(last.as_path()))
-            {
-                workspace.switch_tab(ix);
-            }
-        }
+        let restored_any = restore_startup_tabs(&mut workspace, &loader, &config, has_cli_arg);
 
         let initial_tab_id = workspace.active_tab().id;
         let startup_fallback_gen =
@@ -273,6 +257,7 @@ impl ExplorerApp {
             search_engine,
             watcher,
             shell_worker,
+            transfer: TransferUiState::spawn(),
             icon_cache: IconCache::new(),
             quick_access: Vec::new(),
             recent_files: Vec::new(),
@@ -280,6 +265,7 @@ impl ExplorerApp {
             drives: Vec::new(),
             wsl_distros: Vec::new(),
             onedrive_folders: Vec::new(),
+            nav_extras: NavExtras::default(),
             this_pc_expanded: true,
             linux_expanded: false,
             expanded_tree_dirs: HashSet::new(),
@@ -586,6 +572,9 @@ impl Render for ExplorerApp {
             )
             .child(statusbar)
             .when_some(marquee_overlay, |el, mq| el.child(mq))
+            .when_some(render_transfer_panel(self, &theme, cx), |el, tp| {
+                el.child(tp)
+            })
             .when_some(popover_overlay, |el, ov| el.child(ov))
             .when_some(autocomplete_overlay, |el, ac| el.child(ac))
             .when_some(context_overlay, |el, menu| el.child(menu))

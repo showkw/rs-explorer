@@ -16,7 +16,8 @@
 - [x] 读取并保留每个目录的 `desktop.ini` 自定义显示名称（`LocalizedResourceName` / `SHGFI_DISPLAYNAME`，如 `C:\Users` -> `用户`）与驱动器卷标显示（`本地磁盘 (C:)`）
 - [x] 读取并保留目录 `desktop.ini` 自定义文件夹图标（零额外普通目录 I/O，基于 `READONLY`/`SYSTEM` 标记异步加载原生路径图标）与每目录独立视图/排序/分组记忆（本地有界 128 目录持久化，绝不篡改系统 ShellBags）
 - [x] 零开销解码 Windows Cloud Files / OneDrive 云端同步状态徽标（直接从 `FindFirstFileExW` 属性位识别仅云端 `☁` / 本地可用 `✓` / 始终保留 `●✓`，0 额外系统调用）
-- [ ] 同步读取 Windows 原生「收藏夹」系统数据源、库（Libraries）与系统原生 ShellBags 导入
+- [x] 只读原样继承 Windows 原生「库 (Libraries)」(`%APPDATA%\Microsoft\Windows\Libraries\*.library-ms` 与注册表 `System.IsPinnedToNameSpaceTree` 显示偏好) 及 `%USERPROFILE%\Links\*.lnk` 原生收藏夹链接
+- [ ] 导入系统原生二进制 ShellBags 注册表视图记录
 
 ## 一、窗口、标题栏与多标签页 (Window, Titlebar & Tabs)
 - [x] 原生 Windows 11 DWM 材质（`MicaAlt` / `Mica` / 纯色）、浅色/深色/跟随系统切换，以及零依赖嵌入原生多分辨率应用图标（`.ico` 资源 + `WM_SETICON` 任务栏/窗口图标）
@@ -53,7 +54,7 @@
 - [x] 完整 8 种视图模式切换：超大图标 / 大图标 / 中等图标 / 小图标 / 列表（真正纵向多列流式，区别于小图标）/ 详细信息 / 平铺 / 内容视图（含 8 种独立 Fluent 图标与 `SHIL_JUMBO` 128px 高清图标）
 - [x] 紧凑视图（Compact View）、原汁原味 WinUI 3 项目复选框（表头全选/半选 + 行悬停/选中独立勾选）、文件扩展名显隐切换
 - [x] 原生 Windows 11 **分组依据（Group By）**：支持按名称（含中文拼音首字母分段）/ 修改日期（今天·昨天·本周早些时候·上周·本月·上月·今年·更早）/ 类型 / 大小（7 档原生容量分段）分组，虚拟化列表内可点击折叠/展开
-- [ ] 自定义显示列（创建日期/作者/分辨率/时长等）
+- [x] 详细信息视图右键列头动态开关可选列（创建日期 `ftCreationTime` 零额外系统调用 + 排序、属性 `R H S L`），持续扩展更多媒体元数据列
 - [x] 高 DPI 物理像素级 `SHGetImageList(SHIL_JUMBO)` 128×128 图标（含 1px 透明防采样边界与旧图标自动回退）及异步缩略图流水线（`IShellItemImageFactory` 图片/视频/PDF）
 
 ## 五、选择、键盘交互与拖放 (Selection, Keyboard & Drag-and-Drop)
@@ -71,7 +72,7 @@
 - [x] 本地操作撤销/重做栈（`Ctrl+Z` / `Ctrl+Y`：重命名撤销/重做）
 - [x] 「新建」菜单动态读取系统 `ShellNew` 注册表扩展类型（后台只读解析 `PostSetup\ShellNew` 与 `HKCR\.ext\ShellNew` 的 `TemplateFile`/`Data`/`NullFile`，拒绝 `Command` 注入，带系统真实扩展名图标且创建后自动触发原地重命名）
 - [x] 剪切项目半透明视觉标识（0.46 不透明度）与本地重命名撤销/重做；持续扩展更多操作类型撤销支持
-- [ ] 内置高速多线程异步文件传输引擎（非阻塞进度窗、速度曲线、暂停/恢复、冲突解决：替换/跳过/保留两者）
+- [x] 内置高速多线程异步文件传输引擎（独立后台线程零阻塞、同卷原子秒级移动、1 MiB 分块临时文件原子落盘、实时 MB/s 速度曲线、协同暂停/继续、即时取消零残留、交互式冲突解决：替换/跳过/保留两者 + 应用于所有剩余冲突、防循环子目录拷贝）
 
 ## 七、右键上下文菜单与系统集成 (Context Menus & Shell Integration)
 - [x] 全自绘双层 Windows 11 Fluent 右键菜单：一层瞬开菜单（含快捷图标条、打开/打开方式/以管理员运行/固定到快速访问/收藏/压缩 ZIP/解压缩全部/复制路径/终端/属性，并自动前置多达 7 项常用第三方应用扩展）+「显示更多选项」在 GPUI 自绘浮层中完整渲染所有 Windows `IContextMenu` 扩展、真实 64 位 GDI/DIB 图标、像素级对齐级联子菜单与安全底部边距防裁切
@@ -80,7 +81,7 @@
 - [x] 压缩为 ZIP / 解压缩全部（调用系统内置 `tar.exe` / libarchive，支持中文路径）
 - [ ] 一层右键菜单直出 Windows 11 现代 MSIX/Appx `IExplorerCommand` 扩展项
 - [x] 只读穿透浏览 `.zip` 压缩包如同普通文件夹（纯 Rust 零解压读取 ZIP/ZIP64 中央目录、防 Zip-Slip、双击内部单文件安全提取打开、顶部自动显示「全部解压缩」）
-- [ ] 扩展只读穿透浏览至 7z / TAR 归档格式
+- [x] 扩展只读穿透浏览至 `.tar` 归档格式（纯 Rust 零解压读取 POSIX USTAR / GNU LongName / PAX、防 Tar-Slip、双击单文件零外部进程纯 Rust 提取打开）；持续扩展至 7z 归档格式
 - [ ] 独立 `shellguard` 沙箱子进程隔离高危第三方 Shell 缩略图与右键扩展
 
 ## 八、极速搜索与筛选 (Everything + Flow Launcher 超越级搜索)
@@ -95,7 +96,7 @@
 - [x] 右侧「预览窗格 (Preview Pane, `Alt+P`)」：支持左边缘拖拽调宽持久化、后台异步原生缩略图预览（`IShellItemImageFactory` 支持 PNG/JPG/WEBP/BMP/GIF/HEIC/视频/PDF）、零依赖图片头真实像素分辨率读取（PNG/JPEG/GIF/BMP/WebP）、Markdown 富文本渲染（标题/表格/代码块/列表/加粗/行内代码）与带行号的等宽纯文本/代码预览
 - [x] 右侧「详细信息窗格 (Details Pane, `Alt+Shift+P`)」（顶部缩略图预览、真实图片分辨率、文件类型、大小、时间、路径、属性摘要）
 - [x] 空格键 **Quick Look 快速预览浮层**（`Space` 瞬开，复用异步 `PreviewState` 零重复解码，支持图片/视频/PDF/Markdown/纯文本及上下键连续切图、`Esc`/`Space` 关闭）
-- [ ] 预览窗格增强（代码语法高亮/PDF 翻页/音视频播放）、详细信息窗格属性快捷编辑与 EXIF 信息
+- [x] 预览窗格与 Quick Look 零依赖纯 Rust 20+ 语言代码语法高亮（浅/深色自适应）及详细信息窗格零依赖 JPEG EXIF 相机元数据读取（相机型号、拍摄日期、快门/光圈/ISO 曝光参数、焦距）；持续扩展 PDF 翻页与音视频播放
 
 ## 十、多语言、皮肤、开源治理、性能与发布 (i18n, Skins, Governance & Release)
 - [x] 全部界面文案外置为 7 语独立 JSON 词典（`crates/rs-explorer-core/locales/*.json`，零代码内嵌翻译），自动跟随 Windows 系统显示语言（`GetUserDefaultUILanguage` / `RS_EXPLORER_LANG`）并支持在独立「设置」页内免重启即时切换语言，由 CI 自动校验键一致性

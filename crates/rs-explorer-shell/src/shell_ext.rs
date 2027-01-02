@@ -186,14 +186,36 @@ pub fn open_network_drive_dialog(connect: bool) -> Result<(), ShellError> {
     Ok(())
 }
 
-/// Resolve a Windows `.lnk` shortcut's target path via COM `IShellLinkW` + `IPersistFile`.
-/// Runs on the dedicated COM STA thread so clicking a folder `.lnk` navigates directly inside
-/// `rs-explorer` instead of spawning native `explorer.exe`.
+/// True when `target` is either a real directory or a virtual Windows Shell namespace CLSID
+/// (`This PC`, `Home` / `Quick Access`, `Network`, `Linux (WSL)`) handled internally by `rs-explorer`.
+#[must_use]
+pub fn is_navigable_shortcut_target(target: &Path) -> bool {
+    if target.is_dir() {
+        return true;
+    }
+    let s = target.to_string_lossy().to_ascii_lowercase();
+    s.contains("{20d04fe0-3aea-1069-a2d8-08002b30309d}")
+        || s.contains("{f874310e-b6b7-47dc-bc84-b9e6b38f5903}")
+        || s.contains("{679f85cb-0220-4080-b29b-5540cc05aab6}")
+        || s.contains("{f02c1a0d-be21-4350-88b0-7367fc96ef3c}")
+        || s.contains("{208d2c60-3aea-1069-a2d7-08002b30309d}")
+        || s.contains("{b2b4a4d1-2754-4140-a2eb-9a76d9d7cdc6}")
+}
+
+/// Resolve a Windows `.lnk` shortcut's target path or Shell PIDL (including virtual namespace
+/// shortcuts like `此电脑.lnk` / `This PC`, `Network`, `Home`, and Known Folder PIDLs) via COM
+/// `IShellLinkW` + `IPersistFile` so clicking them navigates inside `rs-explorer` instead of
+/// launching Windows `explorer.exe`.
 #[cfg(windows)]
 #[must_use]
 pub fn resolve_shortcut_target(lnk_path: &Path) -> Option<PathBuf> {
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM};
-    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM,
+    };
+    use windows::Win32::UI::Shell::{
+        IShellItem, IShellLinkW, SHCreateItemFromIDList, SIGDN_DESKTOPABSOLUTEPARSING,
+        SIGDN_FILESYSPATH, ShellLink,
+    };
     use windows::core::{Interface, PCWSTR};
 
     // SAFETY: Runs on COM STA thread; creates standard `ShellLink` COM object.
@@ -206,16 +228,84 @@ pub fn resolve_shortcut_target(lnk_path: &Path) -> Option<PathBuf> {
 
     let mut target_buf = [0u16; 1024];
     // SAFETY: `target_buf` is writable UTF-16 buffer; `pfd = null_mut()` is explicitly permitted.
-    unsafe { link.GetPath(&mut target_buf, std::ptr::null_mut(), 0) }.ok()?;
-    let len = target_buf
-        .iter()
-        .position(|&c| c == 0)
-        .unwrap_or(target_buf.len());
-    if len == 0 {
+    if unsafe { link.GetPath(&mut target_buf, std::ptr::null_mut(), 0) }.is_ok() {
+        let len = target_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(target_buf.len());
+        if len > 0 {
+            let resolved = PathBuf::from(String::from_utf16_lossy(&target_buf[..len]));
+            // Handle shortcuts explicitly targeting `explorer.exe shell:MyComputerFolder` or `::{CLSID}`.
+            if resolved
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("explorer.exe"))
+            {
+                let mut arg_buf = [0u16; 1024];
+                // SAFETY: `arg_buf` is writable UTF-16 buffer.
+                if unsafe { link.GetArguments(&mut arg_buf) }.is_ok() {
+                    let alen = arg_buf
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(arg_buf.len());
+                    let args = String::from_utf16_lossy(&arg_buf[..alen]);
+                    if let Some(virt) = parse_explorer_shortcut_args(&args) {
+                        return Some(virt);
+                    }
+                }
+            }
+            if !resolved.as_os_str().is_empty() {
+                return Some(resolved);
+            }
+        }
+    }
+
+    // Fallback to Shell PIDL (`GetIDList`) for virtual namespace shortcuts (`此电脑.lnk`, Known Folders).
+    // SAFETY: `GetIDList` allocates an ITEMIDLIST freed via `CoTaskMemFree`.
+    let pidl = unsafe { link.GetIDList() }.ok()?;
+    if pidl.is_null() {
         return None;
     }
-    let resolved = PathBuf::from(String::from_utf16_lossy(&target_buf[..len]));
-    (!resolved.as_os_str().is_empty()).then_some(resolved)
+    // SAFETY: `pidl` is a non-null ITEMIDLIST returned by `IShellLinkW::GetIDList`.
+    let item_res: Result<IShellItem, _> = unsafe { SHCreateItemFromIDList(pidl) };
+    // SAFETY: Frees PIDL allocated by `IShellLinkW::GetIDList`.
+    unsafe { CoTaskMemFree(Some(pidl.cast())) };
+    let item = item_res.ok()?;
+
+    for sigdn in [SIGDN_FILESYSPATH, SIGDN_DESKTOPABSOLUTEPARSING] {
+        // SAFETY: `item` is valid; returned COM string is freed via `CoTaskMemFree`.
+        if let Ok(raw) = unsafe { item.GetDisplayName(sigdn) } {
+            // SAFETY: Valid NUL-terminated UTF-16 string.
+            let text = unsafe { raw.to_string() }.ok();
+            // SAFETY: Frees COM task memory allocated by `GetDisplayName`.
+            unsafe { CoTaskMemFree(Some(raw.0.cast())) };
+            if let Some(s) = text.filter(|t| !t.trim().is_empty()) {
+                return Some(PathBuf::from(s));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn parse_explorer_shortcut_args(args: &str) -> Option<PathBuf> {
+    let low = args.trim().to_ascii_lowercase();
+    if low.contains("20d04fe0-3aea-1069-a2d8-08002b30309d") || low.contains("mycomputerfolder") {
+        return Some(PathBuf::from("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"));
+    }
+    if low.contains("f874310e-b6b7-47dc-bc84-b9e6b38f5903")
+        || low.contains("679f85cb-0220-4080-b29b-5540cc05aab6")
+    {
+        return Some(PathBuf::from("::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}"));
+    }
+    if low.contains("f02c1a0d-be21-4350-88b0-7367fc96ef3c")
+        || low.contains("208d2c60-3aea-1069-a2d7-08002b30309d")
+        || low.contains("networkplacesfolder")
+    {
+        return Some(PathBuf::from("::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"));
+    }
+    let cleaned = args.trim().trim_matches('"');
+    let p = PathBuf::from(cleaned);
+    p.is_dir().then_some(p)
 }
 
 #[cfg(not(windows))]
@@ -441,6 +531,13 @@ mod tests {
         assert_eq!(
             resolved.file_name().and_then(|n| n.to_str()),
             Some("TargetFolder")
+        );
+        assert!(is_navigable_shortcut_target(Path::new(
+            "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+        )));
+        assert_eq!(
+            parse_explorer_shortcut_args("shell:MyComputerFolder"),
+            Some(PathBuf::from("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"))
         );
     }
 
