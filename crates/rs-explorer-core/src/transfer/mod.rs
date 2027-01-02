@@ -150,6 +150,9 @@ pub(crate) struct TransferJob {
     /// swapped or unrelated files/directories at the old path are NEVER moved).
     pub expected_source_ids: HashMap<PathBuf, FileIdentity>,
     _active_guard: TransferActiveGuard,
+    /// Optional RAII guard dropped strictly after the worker thread finishes or cancels this job
+    /// (e.g. holding a process-wide Cut clipboard claim across window close).
+    _completion_guard: Option<Box<dyn std::any::Any + Send>>,
 }
 
 pub(crate) struct JobControl {
@@ -306,7 +309,19 @@ impl TransferManager {
     }
 
     pub fn enqueue(&self, kind: TransferKind, sources: Vec<PathBuf>, target_dir: PathBuf) -> u64 {
-        self.enqueue_with_identities(kind, sources, target_dir, HashMap::new())
+        self.enqueue_internal(kind, sources, target_dir, HashMap::new(), None)
+    }
+
+    /// Enqueue a transfer with an RAII completion guard dropped only once the worker thread
+    /// finishes or terminates cancellation of this job.
+    pub fn enqueue_with_guard(
+        &self,
+        kind: TransferKind,
+        sources: Vec<PathBuf>,
+        target_dir: PathBuf,
+        completion_guard: Option<Box<dyn std::any::Any + Send>>,
+    ) -> u64 {
+        self.enqueue_internal(kind, sources, target_dir, HashMap::new(), completion_guard)
     }
 
     /// Enqueue a transfer with explicit per-source [`FileIdentity`] preconditions (used by Undo/Redo
@@ -317,6 +332,17 @@ impl TransferManager {
         sources: Vec<PathBuf>,
         target_dir: PathBuf,
         expected_source_ids: HashMap<PathBuf, FileIdentity>,
+    ) -> u64 {
+        self.enqueue_internal(kind, sources, target_dir, expected_source_ids, None)
+    }
+
+    fn enqueue_internal(
+        &self,
+        kind: TransferKind,
+        sources: Vec<PathBuf>,
+        target_dir: PathBuf,
+        expected_source_ids: HashMap<PathBuf, FileIdentity>,
+        completion_guard: Option<Box<dyn std::any::Any + Send>>,
     ) -> u64 {
         let job_id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let ctrl = Arc::new(JobControl::new());
@@ -331,6 +357,7 @@ impl TransferManager {
             target_dir,
             expected_source_ids,
             _active_guard: TransferActiveGuard::enter(),
+            _completion_guard: completion_guard,
         });
         job_id
     }

@@ -373,5 +373,10 @@
   "set_tray_failed": "無法掛載系統匣圖示，已自動關閉背景常駐",
   "set_autostart_err_path": "目前安裝路徑不受支援或超過 Windows 啟動項 260 字元限制",
   "set_autostart_err_conflict": "偵測到啟動項 RSExplorer 已被其他程式或另一份安裝佔用，已略過修改",
-  "set_autostart_err_io": "讀寫目前使用者啟動項登錄檔失敗"
+  "set_autostart_err_io": "讀寫目前使用者啟動項登錄檔失敗",
+  "skin_win11_native": "Windows 11 原生",
+  "skin_crisp_opaque": "清爽純色 (遠端最佳化)",
+  "skin_fluent_ocean": "深海晴空",
+  "skin_high_contrast_dark": "Windows 高對比 (深色)",
+  "skin_high_contrast_light": "Windows 高對比 (淺色)"
 }

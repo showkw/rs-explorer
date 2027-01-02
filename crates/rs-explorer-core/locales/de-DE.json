@@ -373,5 +373,10 @@
   "set_tray_failed": "Infobereich-Symbol konnte nicht erstellt werden; Tray-Modus deaktiviert",
   "set_autostart_err_path": "Programmpfad wird nicht unterstützt oder überschreitet das Windows-Limit von 260 Zeichen",
   "set_autostart_err_conflict": "Autostart-Eintrag RSExplorer gehört zu einer anderen App oder Installation und wurde belassen",
-  "set_autostart_err_io": "Zugriff auf den Benutzer-Autostart-Registrierungsschlüssel fehlgeschlagen"
+  "set_autostart_err_io": "Zugriff auf den Benutzer-Autostart-Registrierungsschlüssel fehlgeschlagen",
+  "skin_win11_native": "Windows 11 Nativ",
+  "skin_crisp_opaque": "Klares Vollton (RDP)",
+  "skin_fluent_ocean": "Fluent Ozean",
+  "skin_high_contrast_dark": "Windows Hoher Kontrast (Dunkel)",
+  "skin_high_contrast_light": "Windows Hoher Kontrast (Hell)"
 }

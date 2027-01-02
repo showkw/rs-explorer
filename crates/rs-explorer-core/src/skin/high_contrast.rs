@@ -8,6 +8,12 @@ use crate::skin::{BackdropKind, SkinMetrics, SkinPalette, ThemeSkin};
 
 /// Built-in identifier for the dynamically synthesized Windows High Contrast skin.
 pub const HIGH_CONTRAST_SKIN_ID: &str = "windows-high-contrast";
+/// Canonical author tag for the dynamically synthesized Windows High Contrast skin.
+pub const HIGH_CONTRAST_AUTHOR: &str = "Windows System";
+/// Canonical untranslated name for dark Windows High Contrast themes (localized via `display_name`).
+pub const HIGH_CONTRAST_DARK_NAME: &str = "Windows High Contrast (Dark)";
+/// Canonical untranslated name for light Windows High Contrast themes (localized via `display_name`).
+pub const HIGH_CONTRAST_LIGHT_NAME: &str = "Windows High Contrast (Light)";
 
 /// Snapshot of Windows system colors (`0x00BBGGRR` Win32 `COLORREF` values from `GetSysColor`)
 /// used to synthesize an accessible high-contrast [`ThemeSkin`].
@@ -363,11 +369,11 @@ pub fn build_high_contrast_skin_from_colors(colors: HighContrastColors) -> Theme
     ThemeSkin {
         id: HIGH_CONTRAST_SKIN_ID.to_string(),
         name: if is_dark {
-            "Windows High Contrast (Dark)".to_string()
+            HIGH_CONTRAST_DARK_NAME.to_string()
         } else {
-            "Windows High Contrast (Light)".to_string()
+            HIGH_CONTRAST_LIGHT_NAME.to_string()
         },
-        author: "Windows System".to_string(),
+        author: HIGH_CONTRAST_AUTHOR.to_string(),
         version: "1.0.0".to_string(),
         backdrop: BackdropKind::Opaque,
         metrics: SkinMetrics::default(),

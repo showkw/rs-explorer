@@ -138,7 +138,7 @@ impl ExplorerTheme {
 
         Self {
             skin_id: skin.id.clone(),
-            skin_name: skin.name.clone(),
+            skin_name: skin.display_name().to_string(),
             is_dark,
             ui_font: skin.metrics.ui_font.clone().into(),
             icon_font: skin.metrics.icon_font.clone().into(),

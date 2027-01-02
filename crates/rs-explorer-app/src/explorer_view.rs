@@ -352,6 +352,7 @@ impl ExplorerApp {
 
 impl Render for ExplorerApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_clipboard_status();
         self.integrations.drop_zones.clear();
         let active_loc = self.workspace.active_tab().location.clone();
         let active_title = self.display_title_for_location(&active_loc);

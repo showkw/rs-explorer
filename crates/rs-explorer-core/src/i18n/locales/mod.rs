@@ -424,6 +424,11 @@ fn parse_locale_json(locale: UiLocale, raw: &str) -> UiStrings {
         set_autostart_err_path: take(&mut m, "set_autostart_err_path"),
         set_autostart_err_conflict: take(&mut m, "set_autostart_err_conflict"),
         set_autostart_err_io: take(&mut m, "set_autostart_err_io"),
+        skin_win11_native: take(&mut m, "skin_win11_native"),
+        skin_crisp_opaque: take(&mut m, "skin_crisp_opaque"),
+        skin_fluent_ocean: take(&mut m, "skin_fluent_ocean"),
+        skin_high_contrast_dark: take(&mut m, "skin_high_contrast_dark"),
+        skin_high_contrast_light: take(&mut m, "skin_high_contrast_light"),
     };
 
     assert!(

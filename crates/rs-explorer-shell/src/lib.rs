@@ -28,8 +28,11 @@ pub use ole_dnd::{
     is_valid_drop_destination_strict, resolve_drop_target_dir, start_ole_drag_files,
 };
 pub use ops::{
-    ClipboardMode, TerminalLaunchPlan, build_terminal_launch_plan, resolve_system32_exe,
-    resolve_windows_applet_path,
+    ClipboardClearOutcome, ClipboardMode, CutClipboardClaimToken, TerminalLaunchPlan,
+    build_terminal_launch_plan, claim_cut_clipboard_seq, claim_cut_clipboard_seq_with_job_token,
+    clear_clipboard_if_seq_matches, clipboard_has_files, clipboard_sequence_number,
+    is_cut_clipboard_seq_claimed, paste_clipboard_files_if_matches, reconcile_cut_clipboard,
+    release_cut_clipboard_seq, resolve_system32_exe, resolve_windows_applet_path,
 };
 pub use shell_ext::{CreateShellNewArgs, apply_embedded_window_icon};
 pub use shellguard::{

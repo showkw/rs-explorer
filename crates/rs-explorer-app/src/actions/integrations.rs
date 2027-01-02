@@ -79,6 +79,7 @@ impl ExplorerApp {
         cx: &mut Context<Self>,
     ) -> Subscription {
         let hwnd = extract_hwnd(window);
+        self.transfer.window_hwnd = hwnd;
         if hwnd != 0 {
             // Clear per-window `PKEY_AppUserModel_*` properties right before window destruction
             // per MSDN `SHGetPropertyStoreForWindow` remarks (zero multi-window leak).

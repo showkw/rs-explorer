@@ -355,3 +355,196 @@ fn gate_15_workspace_hygiene_and_iron_laws() {
         );
     }
 }
+
+/// Gate 12: Async Cut -> Paste (`TransferKind::Move`) must consume and clear the Windows system
+/// clipboard (`CF_HDROP`) atomically by sequence number so neither the toolbar nor blank-area
+/// context menu offers a stale Paste that errors on missing source files, while never wiping a
+/// newer user clipboard write made concurrently.
+#[test]
+fn gate12_cut_paste_clears_clipboard_atomically_and_protects_newer_writes() {
+    use std::fs;
+    use std::time::{Duration, Instant};
+
+    use rs_explorer_core::transfer::{TransferEvent, TransferKind, TransferManager};
+    use rs_explorer_e2e::ClipboardTextRestoreGuard;
+    use rs_explorer_shell::{
+        ClipboardClearOutcome, ClipboardMode, ShellEvent, ShellRequest, ShellWorker,
+        claim_cut_clipboard_seq, clipboard_has_files, is_cut_clipboard_seq_claimed,
+    };
+    use tempfile::tempdir;
+
+    let recv = |w: &ShellWorker| {
+        w.receiver()
+            .recv_timeout(Duration::from_secs(5))
+            .expect("expected shell event within 5s")
+    };
+
+    let mut clip_guard = ClipboardTextRestoreGuard::capture();
+    let Some(init_seq) = clip_guard.current_expected_seq() else {
+        eprintln!("[gate12] skipped live clipboard write to protect user clipboard data");
+        return;
+    };
+
+    let src_dir = tempdir().expect("src tempdir");
+    let dst_dir = tempdir().expect("dst tempdir");
+    let file_a = src_dir.path().join("cut_gate12.txt");
+    let file_b = src_dir.path().join("newer_copy_gate12.txt");
+    fs::write(&file_a, b"cut-payload").expect("write file_a");
+    fs::write(&file_b, b"copy-payload").expect("write file_b");
+
+    let worker = ShellWorker::spawn();
+    let xfer = TransferManager::spawn();
+
+    // 1. Cut file_a into real Windows CF_HDROP clipboard using in-lock expected_seq guard.
+    worker.send(ShellRequest::ClipboardWrite {
+        write_id: 1,
+        hwnd: 0,
+        paths: vec![file_a.clone()],
+        mode: ClipboardMode::Cut,
+        expected_seq: Some(init_seq),
+    });
+    let write_seq = match recv(&worker) {
+        ShellEvent::ClipboardWritten {
+            write_id: 1,
+            mode: ClipboardMode::Cut,
+            seq,
+            ..
+        } => seq,
+        ShellEvent::ClipboardWriteFailed { .. } => return,
+        other => panic!("expected ClipboardWritten(Cut), got {other:?}"),
+    };
+    clip_guard.record_confirmed_sequence(write_seq);
+    if !clip_guard.still_owns_clipboard()
+        || !clip_guard.verify_hdrop_matches(std::slice::from_ref(&file_a))
+    {
+        return;
+    }
+    assert!(clipboard_has_files());
+
+    // 2. ReadClipboardForPaste captures final post-render seq and claims it process-wide.
+    worker.send(ShellRequest::ReadClipboardForPaste {
+        hwnd: 0,
+        target_dir: dst_dir.path().to_path_buf(),
+        after_write_id: None,
+    });
+    let (sources, mode, clip_seq) = match recv(&worker) {
+        ShellEvent::ClipboardPasteReady {
+            sources,
+            mode,
+            clipboard_seq,
+            ..
+        } => (sources, mode, clipboard_seq),
+        other => panic!("expected ClipboardPasteReady, got {other:?}"),
+    };
+    if clip_seq != write_seq || sources != vec![file_a.clone()] {
+        return;
+    }
+    assert_eq!(mode, ClipboardMode::Cut);
+    assert!(claim_cut_clipboard_seq(clip_seq));
+    assert!(!claim_cut_clipboard_seq(clip_seq));
+
+    // 3. Execute async Move transfer (the exact production Ctrl+V path).
+    let job_id = xfer.enqueue(TransferKind::Move, sources, dst_dir.path().to_path_buf());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut completed = 0usize;
+    while Instant::now() < deadline {
+        if let Ok(TransferEvent::Finished {
+            job_id: done_id,
+            completed_items,
+            errors,
+            ..
+        }) = xfer.receiver().recv_timeout(Duration::from_millis(100))
+            && done_id == job_id
+        {
+            assert!(errors.is_empty(), "unexpected move errors: {errors:?}");
+            completed = completed_items;
+            break;
+        }
+    }
+    assert_eq!(completed, 1);
+    assert!(!file_a.exists());
+    assert!(dst_dir.path().join("cut_gate12.txt").is_file());
+
+    // 4. Reconcile clipboard atomically -> CF_HDROP cleared and process-wide claim released.
+    if clip_guard.still_owns_clipboard() {
+        worker.send(ShellRequest::ReconcileCutClipboard {
+            hwnd: 0,
+            expected_seq: clip_seq,
+            full_consume: true,
+        });
+        let new_seq = match recv(&worker) {
+            ShellEvent::ClipboardClearCompleted {
+                expected_seq,
+                outcome: Ok(ClipboardClearOutcome::Cleared { new_seq }),
+            } if expected_seq == clip_seq => new_seq,
+            other => panic!("expected ClipboardClearCompleted(Cleared), got {other:?}"),
+        };
+        clip_guard.record_confirmed_sequence(new_seq);
+        assert!(
+            !is_cut_clipboard_seq_claimed(clip_seq),
+            "process-wide cut claim must release after reconciliation"
+        );
+        if clip_guard.still_owns_clipboard() {
+            assert!(
+                !clipboard_has_files(),
+                "CF_HDROP must be cleared after Cut-Paste Move completes"
+            );
+        }
+    }
+
+    // 5. Sequence guard check: a stale ReconcileCutClipboard must NEVER wipe a newer Copy.
+    if let Some(before_copy_seq) = clip_guard.current_expected_seq()
+        && clip_guard.still_owns_clipboard()
+    {
+        worker.send(ShellRequest::ClipboardWrite {
+            write_id: 2,
+            hwnd: 0,
+            paths: vec![file_b.clone()],
+            mode: ClipboardMode::Copy,
+            expected_seq: Some(before_copy_seq),
+        });
+        let copy_seq = match recv(&worker) {
+            ShellEvent::ClipboardWritten {
+                write_id: 2,
+                mode: ClipboardMode::Copy,
+                seq,
+                ..
+            } => seq,
+            ShellEvent::ClipboardWriteFailed { .. } => return,
+            other => panic!("expected ClipboardWritten(Copy), got {other:?}"),
+        };
+        clip_guard.record_confirmed_sequence(copy_seq);
+        if clip_guard.still_owns_clipboard() {
+            worker.send(ShellRequest::ReconcileCutClipboard {
+                hwnd: 0,
+                expected_seq: clip_seq,
+                full_consume: true,
+            });
+            assert!(matches!(
+                recv(&worker),
+                ShellEvent::ClipboardClearCompleted {
+                    outcome: Ok(ClipboardClearOutcome::SkippedChanged),
+                    ..
+                }
+            ));
+            worker.send(ShellRequest::ReadClipboardForPaste {
+                hwnd: 0,
+                target_dir: dst_dir.path().to_path_buf(),
+                after_write_id: None,
+            });
+            match recv(&worker) {
+                ShellEvent::ClipboardPasteReady {
+                    sources,
+                    mode,
+                    clipboard_seq,
+                    ..
+                } if clipboard_seq == copy_seq => {
+                    assert_eq!(mode, ClipboardMode::Copy);
+                    assert_eq!(sources, vec![file_b]);
+                    assert!(clipboard_has_files());
+                }
+                _ => {}
+            }
+        }
+    }
+}

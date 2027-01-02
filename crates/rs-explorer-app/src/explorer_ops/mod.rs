@@ -14,7 +14,7 @@ use gpui::{Context, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::sort::SortColumn;
-use rs_explorer_shell::{ClipboardMode, ShellRequest};
+use rs_explorer_shell::ShellRequest;
 use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
@@ -500,43 +500,6 @@ impl ExplorerApp {
             field.focus_with_selection(0..end, window, cx);
         });
         cx.notify();
-    }
-
-    pub fn clipboard_write_paths(&self, paths: Vec<PathBuf>, mode: ClipboardMode, window: &Window) {
-        if !paths.is_empty() {
-            self.shell_worker.send(ShellRequest::ClipboardWrite {
-                hwnd: extract_hwnd(window),
-                paths,
-                mode,
-            });
-        }
-    }
-
-    pub fn copy_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let paths = self.selected_path_vec();
-        if !self.cut_paths.is_empty() {
-            self.cut_paths.clear();
-            cx.notify();
-        }
-        self.clipboard_write_paths(paths, ClipboardMode::Copy, window);
-    }
-
-    pub fn cut_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let paths = self.selected_path_vec();
-        self.cut_paths = paths.iter().cloned().collect();
-        self.clipboard_write_paths(paths, ClipboardMode::Cut, window);
-        cx.notify();
-    }
-
-    pub fn paste_here(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
-        if self.workspace.active_tab().is_virtual() {
-            return;
-        }
-        let target_dir = self.workspace.active_tab().current_path.clone();
-        self.shell_worker.send(ShellRequest::ReadClipboardForPaste {
-            hwnd: extract_hwnd(window),
-            target_dir,
-        });
     }
 
     pub fn delete_selected(

@@ -51,7 +51,7 @@ impl ExplorerApp {
             .unwrap_or(0);
         let next = &self.skins[(cur_idx + 1) % self.skins.len()];
         self.config.skin_id = next.id.clone();
-        self.toast_message = Some((current_strings().skin_switched(&next.name), false));
+        self.toast_message = Some((current_strings().skin_switched(next.display_name()), false));
         self.persist_config();
         cx.notify();
     }
@@ -318,7 +318,7 @@ impl ExplorerApp {
             self.config.skin_id = skin_id;
             self.persist_config();
             let s = current_strings();
-            let name = self.active_skin().name.clone();
+            let name = self.active_skin().display_name().to_string();
             self.toast_message = Some((s.skin_switched(&name), false));
             cx.notify();
         }

@@ -327,7 +327,7 @@ pub fn render_toolbar(
                             "cmd-paste",
                             fluent_icons::PASTE,
                             &icon_font,
-                            !is_virtual,
+                            !is_virtual && app.transfer.can_paste_files(),
                             theme,
                             cx.listener(|this, _, window, cx| this.paste_here(window, cx)),
                         ))

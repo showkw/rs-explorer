@@ -389,7 +389,7 @@ pub(super) fn build_skin_items(
                 "skin-opt",
                 ix,
                 fluent_icons::PALETTE,
-                sk.name.clone(),
+                sk.display_name().to_string(),
                 checked,
                 icon_font,
                 theme,

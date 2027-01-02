@@ -42,6 +42,7 @@ pub enum ContextMenuTarget {
     },
     Background {
         dir: PathBuf,
+        can_paste: bool,
     },
     ThisPc {
         expanded: bool,
@@ -95,7 +96,11 @@ pub fn render_context_menu(
         .map(|items| select_promoted_layer1_items(items, is_background))
         .unwrap_or_default();
 
-    let has_quick_bar = !matches!(state.target, ContextMenuTarget::ThisPc { .. });
+    let has_quick_bar = match &state.target {
+        ContextMenuTarget::ThisPc { .. } => false,
+        ContextMenuTarget::Background { can_paste, .. } => *can_paste,
+        _ => true,
+    };
     let mut content_h = if has_quick_bar {
         QUICK_BAR_H + EXT_SEP_H
     } else {
@@ -348,7 +353,7 @@ pub fn render_context_menu(
             );
             content_h += EXT_ROW_H * 2.0;
         }
-        ContextMenuTarget::Background { dir } => {
+        ContextMenuTarget::Background { dir, .. } => {
             rows.extend(build_background_rows(dir, &icon_font, theme, cx));
             content_h += EXT_ROW_H * 6.0;
         }

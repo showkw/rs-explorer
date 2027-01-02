@@ -510,3 +510,76 @@ fn gate_10_grid_thumbnail_worker_and_generation_cancellation() {
     assert!(px.width > 0 && px.height > 0);
     assert_eq!(px.bgra.len(), (px.width * px.height * 4) as usize);
 }
+
+/// Gate 11: Built-in skin names must localize cleanly across all 7 UI languages with zero
+/// untranslated CJK leakage in non-CJK locales, while custom or user-renamed JSON overrides
+/// keep their authored display names verbatim.
+#[test]
+fn gate11_builtin_skin_names_localize_across_all_seven_languages() {
+    use rs_explorer_core::i18n::{UiLocale, strings_for};
+    use rs_explorer_core::skin::high_contrast::{
+        HIGH_CONTRAST_AUTHOR, HIGH_CONTRAST_DARK_NAME, HIGH_CONTRAST_LIGHT_NAME,
+        HIGH_CONTRAST_SKIN_ID,
+    };
+    use rs_explorer_core::skin::{builtin_skins, windows11_native_skin};
+
+    let builtins = builtin_skins();
+    assert!(builtins.len() >= 3);
+
+    let mut hc_dark = windows11_native_skin();
+    hc_dark.id = HIGH_CONTRAST_SKIN_ID.to_string();
+    hc_dark.author = HIGH_CONTRAST_AUTHOR.to_string();
+    hc_dark.name = HIGH_CONTRAST_DARK_NAME.to_string();
+
+    let mut hc_light = hc_dark.clone();
+    hc_light.name = HIGH_CONTRAST_LIGHT_NAME.to_string();
+
+    for locale in UiLocale::ALL {
+        let s = strings_for(locale);
+        for sk in builtins
+            .iter()
+            .chain(std::iter::once(&hc_dark))
+            .chain(std::iter::once(&hc_light))
+        {
+            let label = sk.display_name_for(s);
+            assert!(
+                !label.trim().is_empty(),
+                "skin '{}' localized to empty label for {locale:?}",
+                sk.id
+            );
+            if matches!(locale, UiLocale::EnUs | UiLocale::DeDe | UiLocale::RuRu) {
+                assert!(
+                    !label
+                        .chars()
+                        .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c)),
+                    "skin '{}' leaked CJK characters in {locale:?}: {label}",
+                    sk.id
+                );
+            }
+        }
+        // Verify English vs Simplified Chinese produce distinct translations for every built-in skin.
+        if locale == UiLocale::EnUs {
+            let zh = strings_for(UiLocale::ZhCn);
+            for sk in builtins
+                .iter()
+                .chain(std::iter::once(&hc_dark))
+                .chain(std::iter::once(&hc_light))
+            {
+                assert_ne!(
+                    sk.display_name_for(s),
+                    sk.display_name_for(zh),
+                    "skin '{}' must have distinct en-US and zh-CN translations",
+                    sk.id
+                );
+            }
+        }
+    }
+
+    // Custom renamed override on built-in id must stay verbatim across all locales.
+    let mut custom_override = windows11_native_skin();
+    custom_override.name = "Contoso Studio Theme".to_string();
+    for locale in UiLocale::ALL {
+        let s = strings_for(locale);
+        assert_eq!(custom_override.display_name_for(s), "Contoso Studio Theme");
+    }
+}

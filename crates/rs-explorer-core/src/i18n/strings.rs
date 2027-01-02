@@ -397,4 +397,9 @@ pub struct UiStrings {
     pub set_autostart_err_path: &'static str,
     pub set_autostart_err_conflict: &'static str,
     pub set_autostart_err_io: &'static str,
+    pub skin_win11_native: &'static str,
+    pub skin_crisp_opaque: &'static str,
+    pub skin_fluent_ocean: &'static str,
+    pub skin_high_contrast_dark: &'static str,
+    pub skin_high_contrast_light: &'static str,
 }

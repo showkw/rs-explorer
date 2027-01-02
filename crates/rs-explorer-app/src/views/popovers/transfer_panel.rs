@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
     StatefulInteractiveElement, Styled, div, prelude::*, px,
@@ -17,16 +19,54 @@ pub struct TransferUiState {
     pub active: Option<TransferProgress>,
     pub collapsed: bool,
     pub apply_all: bool,
+    /// Owning window HWND (used for `SetClipboardData` when trimming partial Cut batches).
+    pub window_hwnd: isize,
+    /// Maps in-flight Cut-Paste `TransferManager` job IDs to their claimed Win32 clipboard seq.
+    pub pending_cut_clipboard: HashMap<u64, u32>,
+    /// Last observed Win32 clipboard sequence number (`GetClipboardSequenceNumber`).
+    pub clipboard_seq: u32,
+    /// Cached `IsClipboardFormatAvailable(CF_HDROP)` state for `clipboard_seq`.
+    pub clipboard_has_files: bool,
+    /// Number of queued `ShellRequest::ClipboardWrite` calls still in flight on `ShellWorker`.
+    pub pending_clipboard_writes: u32,
+    /// Monotonic identifier for the most recent `ClipboardWrite` issued by this window.
+    pub latest_clipboard_write_id: u64,
+    /// Exact in-lock clipboard sequence number belonging to this window's active Cut payload.
+    pub cut_clipboard_seq: Option<u32>,
+    /// Sequence number currently being asynchronously reconciled on `ShellWorker`.
+    pub pending_clear_clipboard_seq: Option<u32>,
+    /// Sequence number of this window's own active Cut payload awaiting `Trimmed` reconciliation
+    /// so an intermediate `render()` snapshot cannot drop `cut_paths` before the callback arrives.
+    pub pending_reconcile_owned_cut: Option<u32>,
 }
 
 impl TransferUiState {
     #[must_use]
     pub fn spawn() -> Self {
+        let clipboard_seq = rs_explorer_shell::clipboard_sequence_number();
+        let clipboard_has_files = rs_explorer_shell::clipboard_has_files();
         Self {
             manager: TransferManager::spawn(),
             active: None,
             collapsed: false,
             apply_all: false,
+            window_hwnd: 0,
+            pending_cut_clipboard: HashMap::new(),
+            clipboard_seq,
+            clipboard_has_files,
+            pending_clipboard_writes: 0,
+            latest_clipboard_write_id: 0,
+            cut_clipboard_seq: None,
+            pending_clear_clipboard_seq: None,
+            pending_reconcile_owned_cut: None,
+        }
+    }
+}
+
+impl Drop for TransferUiState {
+    fn drop(&mut self) {
+        for (_, seq) in self.pending_cut_clipboard.drain() {
+            rs_explorer_shell::release_cut_clipboard_seq(seq);
         }
     }
 }

@@ -373,5 +373,10 @@
   "set_tray_failed": "システムトレイアイコンを登録できなかったため常駐を無効にしました",
   "set_autostart_err_path": "実行パスが非対応か Windows スタートアップの 260 文字上限を超えています",
   "set_autostart_err_conflict": "スタートアップ項目 RSExplorer は別のアプリまたは別インストールが使用中のため変更しませんでした",
-  "set_autostart_err_io": "ユーザー スタートアップ レジストリの読み書きに失敗しました"
+  "set_autostart_err_io": "ユーザー スタートアップ レジストリの読み書きに失敗しました",
+  "skin_win11_native": "Windows 11 ネイティブ",
+  "skin_crisp_opaque": "クリア単色 (RDP最適化)",
+  "skin_fluent_ocean": "ディープオーシャン",
+  "skin_high_contrast_dark": "Windows ハイコントラスト (ダーク)",
+  "skin_high_contrast_light": "Windows ハイコントラスト (ライト)"
 }

@@ -40,8 +40,8 @@ use crate::context_menu::show_native_context_menu;
 use crate::native_menu::{NativeMenuSession, prepare_native_menu_session};
 use crate::ops::{
     ClipboardMode, FileOpOutcome, create_folder, open_in_terminal, open_path,
-    paste_clipboard_files, read_clipboard_files, rename_path, show_properties,
-    write_clipboard_files,
+    paste_clipboard_files, read_clipboard_files_with_seq, reconcile_cut_clipboard, rename_path,
+    show_properties, write_clipboard_files_checked,
 };
 use crate::shell_ext::{
     compress_to_zip, create_bmp_file, create_empty_zip, create_shell_new_file, create_shortcut,
@@ -117,6 +117,9 @@ fn run_sta_loop(
     #[cfg(windows)]
     let _com_guard = ComStaGuard::init();
     let mut active_menu: Option<(u64, NativeMenuSession)> = None;
+    // Tracks `(write_id, Some(seq))` on successful `ClipboardWrite` or `(write_id, None)` on
+    // failure so dependent `ReadClipboardForPaste { after_write_id }` only pastes that exact batch.
+    let mut last_write_result: Option<(u64, Option<u32>)> = None;
 
     while let Ok(queued) = req_rx.recv() {
         let QueuedRequest { req, _guard } = queued;
@@ -128,7 +131,7 @@ fn run_sta_loop(
         if shutdown.load(Ordering::Acquire) && !is_mutating_request(&req) {
             continue;
         }
-        let event = handle_request(req, &mut active_menu);
+        let event = handle_request(req, &mut active_menu, &mut last_write_result);
         drop(_guard);
         if let Some(evt) = event {
             let _ = evt_tx.send(evt);
@@ -140,6 +143,7 @@ fn run_sta_loop(
 fn handle_request(
     req: ShellRequest,
     active_menu: &mut Option<(u64, NativeMenuSession)>,
+    last_write_result: &mut Option<(u64, Option<u32>)>,
 ) -> Option<ShellEvent> {
     let s = rs_explorer_core::i18n::current_strings();
     match req {
@@ -416,16 +420,38 @@ fn handle_request(
                 message: e.to_string(),
             }),
         },
-        ShellRequest::ClipboardWrite { hwnd, paths, mode } => {
+        ShellRequest::ClipboardWrite {
+            write_id,
+            hwnd,
+            paths,
+            mode,
+            expected_seq,
+        } => {
             let count = paths.len();
-            match write_clipboard_files(hwnd, &paths, mode) {
-                Ok(()) => info_evt(
-                    s.clipboard_items(count, matches!(mode, ClipboardMode::Cut)),
-                    None,
-                ),
-                Err(e) => Some(ShellEvent::Error {
-                    message: e.to_string(),
-                }),
+            match write_clipboard_files_checked(hwnd, &paths, mode, expected_seq) {
+                Ok(Some(seq)) => {
+                    *last_write_result = Some((write_id, Some(seq)));
+                    Some(ShellEvent::ClipboardWritten {
+                        write_id,
+                        mode,
+                        seq,
+                        message: s.clipboard_items(count, matches!(mode, ClipboardMode::Cut)),
+                    })
+                }
+                Ok(None) => {
+                    *last_write_result = Some((write_id, None));
+                    Some(ShellEvent::ClipboardWriteFailed {
+                        write_id,
+                        message: "clipboard changed concurrently".to_string(),
+                    })
+                }
+                Err(e) => {
+                    *last_write_result = Some((write_id, None));
+                    Some(ShellEvent::ClipboardWriteFailed {
+                        write_id,
+                        message: e.to_string(),
+                    })
+                }
             }
         }
         ShellRequest::Paste { hwnd, target_dir } => {
@@ -444,20 +470,46 @@ fn handle_request(
                 }),
             }
         }
-        ShellRequest::ReadClipboardForPaste { hwnd, target_dir } => {
-            match read_clipboard_files(hwnd) {
-                Ok((sources, _)) if sources.is_empty() => {
+        ShellRequest::ReadClipboardForPaste {
+            hwnd,
+            target_dir,
+            after_write_id,
+        } => {
+            let required_seq = match (after_write_id, *last_write_result) {
+                (Some(dep_id), Some((last_id, None))) if dep_id == last_id => return None,
+                (Some(dep_id), Some((last_id, Some(seq)))) if dep_id == last_id => Some(seq),
+                _ => None,
+            };
+            match read_clipboard_files_with_seq(hwnd) {
+                Ok((_, _, seq)) if required_seq.is_some_and(|exp| seq != exp) => None,
+                Ok((sources, _, _)) if sources.is_empty() => {
                     info_evt(s.msg_clipboard_empty.to_string(), None)
                 }
-                Ok((sources, mode)) => Some(ShellEvent::ClipboardPasteReady {
+                Ok((sources, mode, clipboard_seq)) => Some(ShellEvent::ClipboardPasteReady {
                     sources,
                     mode,
                     target_dir,
+                    clipboard_seq,
                 }),
                 Err(e) => Some(ShellEvent::Error {
                     message: e.to_string(),
                 }),
             }
+        }
+        ShellRequest::ReconcileCutClipboard {
+            hwnd,
+            expected_seq,
+            full_consume,
+        } => {
+            let outcome = reconcile_cut_clipboard(hwnd, expected_seq, full_consume)
+                .map_err(|e| e.to_string());
+            if let Err(ref err) = outcome {
+                log::warn!("清理已完成剪切的剪贴板失败: {err}");
+            }
+            Some(ShellEvent::ClipboardClearCompleted {
+                expected_seq,
+                outcome,
+            })
         }
         ShellRequest::ContextMenu {
             hwnd,

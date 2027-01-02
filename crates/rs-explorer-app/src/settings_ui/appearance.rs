@@ -99,7 +99,7 @@ pub(super) fn render_cards(
                 let id = sk.id.clone();
                 seg_pill(
                     ("set-skin", ix),
-                    sk.name.clone(),
+                    sk.display_name().to_string(),
                     sk.id == active_id,
                     theme,
                     cx.listener(move |this, _, _, cx| {

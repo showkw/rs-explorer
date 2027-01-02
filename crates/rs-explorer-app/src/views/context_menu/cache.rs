@@ -121,10 +121,10 @@ impl PromotedMenuCache {
 /// matching `render_context_menu` so initial anchor locking reserves pixel-exact headroom.
 #[must_use]
 pub fn estimate_builtin_layer1_height(target: &ContextMenuTarget) -> f32 {
-    let mut h = if matches!(target, ContextMenuTarget::ThisPc { .. }) {
-        0.0
-    } else {
-        QUICK_BAR_H + EXT_SEP_H
+    let mut h = match target {
+        ContextMenuTarget::ThisPc { .. } => 0.0,
+        ContextMenuTarget::Background { can_paste, .. } if !*can_paste => 0.0,
+        _ => QUICK_BAR_H + EXT_SEP_H,
     };
     match target {
         ContextMenuTarget::Entries {
@@ -476,5 +476,18 @@ mod tests {
             ),
             Some((4, Some(5), false))
         );
+    }
+
+    #[test]
+    fn background_menu_height_omits_quick_bar_when_clipboard_cannot_paste() {
+        let with_paste = estimate_builtin_layer1_height(&ContextMenuTarget::Background {
+            dir: std::path::PathBuf::from(r"C:\Temp"),
+            can_paste: true,
+        });
+        let without_paste = estimate_builtin_layer1_height(&ContextMenuTarget::Background {
+            dir: std::path::PathBuf::from(r"C:\Temp"),
+            can_paste: false,
+        });
+        assert!((with_paste - without_paste - (QUICK_BAR_H + EXT_SEP_H)).abs() < 0.01);
     }
 }

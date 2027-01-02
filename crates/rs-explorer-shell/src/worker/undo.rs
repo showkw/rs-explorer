@@ -6,7 +6,7 @@ use rs_explorer_core::transfer::{FileIdentity, query_path_identity};
 
 use crate::ShellError;
 use crate::native_menu::NativeMenuItem;
-use crate::ops::{ClipboardMode, FileOpOutcome, delete_paths};
+use crate::ops::{ClipboardClearOutcome, ClipboardMode, FileOpOutcome, delete_paths};
 use crate::worker::recycle::{RecycledItem, RestoredRecycleItem};
 
 /// Distinguishes user-initiated renames from Undo/Redo replays so the UI updates its undo/redo
@@ -88,10 +88,25 @@ pub enum ShellEvent {
         expected_dir: Option<PathBuf>,
         path: PathBuf,
     },
+    ClipboardWritten {
+        write_id: u64,
+        mode: ClipboardMode,
+        seq: u32,
+        message: String,
+    },
+    ClipboardWriteFailed {
+        write_id: u64,
+        message: String,
+    },
     ClipboardPasteReady {
         sources: Vec<PathBuf>,
         mode: ClipboardMode,
         target_dir: PathBuf,
+        clipboard_seq: u32,
+    },
+    ClipboardClearCompleted {
+        expected_seq: u32,
+        outcome: Result<ClipboardClearOutcome, String>,
     },
     ContextMenuReady {
         session_id: u64,

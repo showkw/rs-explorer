@@ -143,9 +143,11 @@ pub enum ShellRequest {
         refresh_dir: PathBuf,
     },
     ClipboardWrite {
+        write_id: u64,
         hwnd: isize,
         paths: Vec<PathBuf>,
         mode: ClipboardMode,
+        expected_seq: Option<u32>,
     },
     Paste {
         hwnd: isize,
@@ -154,6 +156,16 @@ pub enum ShellRequest {
     ReadClipboardForPaste {
         hwnd: isize,
         target_dir: PathBuf,
+        /// Optional `write_id` this queued Paste depends on; cancelled if that write failed.
+        after_write_id: Option<u64>,
+    },
+    /// Reconcile (empty on full move, or trim moved items on partial move) the Windows clipboard
+    /// only if `GetClipboardSequenceNumber()` still equals `expected_seq`, releasing the
+    /// process-wide cut claim unconditionally.
+    ReconcileCutClipboard {
+        hwnd: isize,
+        expected_seq: u32,
+        full_consume: bool,
     },
     ContextMenu {
         hwnd: isize,

@@ -373,5 +373,10 @@
   "set_tray_failed": "无法挂载系统托盘图标，已自动关闭后台常驻",
   "set_autostart_err_path": "当前安装路径不受支持或超过 Windows 启动项 260 字符限制",
   "set_autostart_err_conflict": "检测到启动项 RSExplorer 已被其他程序或另一份安装占用，已跳过修改",
-  "set_autostart_err_io": "读写当前用户启动项注册表失败"
+  "set_autostart_err_io": "读写当前用户启动项注册表失败",
+  "skin_win11_native": "Windows 11 原生",
+  "skin_crisp_opaque": "清爽纯色 (远程优化)",
+  "skin_fluent_ocean": "深海晴空",
+  "skin_high_contrast_dark": "Windows 高对比度 (深色)",
+  "skin_high_contrast_light": "Windows 高对比度 (浅色)"
 }

@@ -125,7 +125,7 @@ pub(super) fn render_quick_bar(
                 .into_any_element()
         }
         ContextMenuTarget::ThisPc { .. } => div().into_any_element(),
-        ContextMenuTarget::Background { .. } => div()
+        ContextMenuTarget::Background { can_paste, .. } if *can_paste => div()
             .h(px(QUICK_BAR_H))
             .w_full()
             .flex_none()
@@ -145,6 +145,7 @@ pub(super) fn render_quick_bar(
                 }),
             ))
             .into_any_element(),
+        ContextMenuTarget::Background { .. } => div().into_any_element(),
     }
 }
 
@@ -375,7 +376,7 @@ pub(super) fn build_modern_verb_rows(
     }
     let invoke_paths = match target {
         ContextMenuTarget::Entries { paths, .. } => paths.clone(),
-        ContextMenuTarget::Background { dir } => vec![dir.clone()],
+        ContextMenuTarget::Background { dir, .. } => vec![dir.clone()],
         _ => return (Vec::new(), 0.0),
     };
     let mut out = Vec::new();

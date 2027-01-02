@@ -65,6 +65,7 @@ pub(crate) fn is_mutating_request(req: &crate::worker::ShellRequest) -> bool {
             | ShellRequest::RedoRecycle { .. }
             | ShellRequest::RedoCreate { .. }
             | ShellRequest::Paste { .. }
+            | ShellRequest::ReconcileCutClipboard { .. }
     )
 }
 

@@ -22,6 +22,8 @@
   - **四层 CI/本地自动化安全套件**：新增 6 门禁红队单测 `e2e_redteam_gates.rs`、隔离红队对抗语料与 `EnumProcessModules` DLL 劫持检测 `e2e_redteam_corpus.rs`、Windows 原生 **LibAFL** 模糊测试工程（`fuzz/`）、5 项 **Kani** 形式化证明与 **Miri** UB 校验（`verify/mod.rs`）、`unsafe` 热点零边界门禁（`scripts/check-unsafe-inventory.ps1`）、Semgrep 规则集 `.semgrep/rs-explorer-security.yml`、离线规则校验 `scripts/check-redteam-rules.ps1`、Sysinternals Procmon 日志分析脚本 `scripts/procmon/analyze-procmon-csv.ps1`、统一安全套件 `scripts/security-suite.ps1` 及 `.github/workflows/security-sast.yml`。
 
 ### 新增（Added）
+- **内置皮肤名称 7 语实时本地化**：将全部内置皮肤（`Windows 11 原生`、`清爽纯色 (远程优化)`、`深海晴空` 以及系统 `Windows 高对比度 (深色/浅色)`）显示名外置至全部 7 语 JSON 词典（380 项一致词条），通过 `ThemeSkin::display_name()` / `display_name_for()` 在设置页、标题栏换肤浮层与切换提示中随语言免重启即时切换，同时原样保留第三方或用户自定义的 JSON 皮肤名称，并固化为永久 E2E 回归门禁 Gate 11（`e2e_regression_gates.rs`）。
+- **剪切粘贴自动消费剪贴板与实时粘贴门控**：剪切并异步移动完成后，经基于 `GetClipboardSequenceNumber()` 防竞态校验的 `ClearClipboardIfUnchanged` 原子清空系统 `CF_HDROP` 剪贴板（绝不误清传输期间用户新复制的内容）；同步为顶部工具栏「粘贴」按钮与空白处右键快捷粘贴栏接入实时 `CF_HDROP` 可用性检测（无文件可贴时自动置灰/隐藏并保持右键零跳动高度），外部清空或改写剪贴板时自动恢复已剪切项半透明状态，并沉淀为永久 E2E 门禁 Gate 12（`e2e_platform_gates.rs`）。
 - **零跳动右键菜单、沙箱隔离图标视图实时缩略图与英文主版 + 全套简体中文双语文档**：
   - **零跳动 Layer-1 右键菜单（`0.0px` 绝不移位）**：首帧按预留高度计算并锁定 `(left, top)` 锚点（`compute_locked_menu_geometry`），叠加按目标类型缓存的 `PromotedMenuCache`（`views/context_menu/cache.rs`、`menu_ops.rs`），第 2 次起以完整终态高度与真实图标瞬开且无缝衔接提前点击，彻底根治异步扩展到达后向上顶起菜单导致误点的原生顽疾。
   - **沙箱隔离图片/视频/PDF 图标视图实时缩略图**：在 `shellguard/thumb_worker.rs` 新增独立 `--shellguard` 隔离异步缩略图工作线程（64 项可视优先队列 + 切目录瞬间代际取消），经 `IconKey::Thumbnail` 接入 `IconCache`（256 项有界 GPU 缓存）与 `icon_grid.rs`（全视图 `ObjectFit::Contain` 原比例渲染），并沉淀 E2E Gate 10 永久防回归门禁。

@@ -104,10 +104,15 @@ impl ExplorerApp {
         if self.workspace.active_tab().is_virtual() {
             return;
         }
+        self.sync_clipboard_status();
+        let can_paste = self.transfer.can_paste_files();
         let dir = self.workspace.active_tab().current_path.clone();
         self.open_gpui_menu(
             position,
-            ContextMenuTarget::Background { dir: dir.clone() },
+            ContextMenuTarget::Background {
+                dir: dir.clone(),
+                can_paste,
+            },
             None,
             vec![dir.clone()],
             true,

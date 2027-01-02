@@ -3,8 +3,8 @@ use gpui::Context;
 use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::loader::LoadEvent;
 use rs_explorer_core::search::SearchEvent;
-use rs_explorer_core::transfer::{TransferEvent, TransferKind};
-use rs_explorer_shell::{ClipboardMode, ShellEvent};
+use rs_explorer_core::transfer::TransferEvent;
+use rs_explorer_shell::ShellEvent;
 use rs_explorer_view::TabLocation;
 
 use crate::explorer_view::ExplorerApp;
@@ -200,6 +200,7 @@ impl ExplorerApp {
                                 select_path,
                                 auto_rename,
                             } => {
+                                self.sync_clipboard_status();
                                 self.toast_message = Some((message, false));
                                 if auto_rename && let Some(created) = select_path {
                                     self.pending_rename_path = Some(created);
@@ -282,18 +283,11 @@ impl ExplorerApp {
                             } => {
                                 self.pending_nav_dir = Some((tab_id, expected_dir, path));
                             }
-                            ShellEvent::ClipboardPasteReady {
-                                sources,
-                                mode,
-                                target_dir,
-                            } => {
-                                let kind = match mode {
-                                    ClipboardMode::Copy => TransferKind::Copy,
-                                    ClipboardMode::Cut => TransferKind::Move,
-                                };
-                                self.transfer.collapsed = false;
-                                self.transfer.apply_all = false;
-                                self.transfer.manager.enqueue(kind, sources, target_dir);
+                            evt @ (ShellEvent::ClipboardWritten { .. }
+                            | ShellEvent::ClipboardWriteFailed { .. }
+                            | ShellEvent::ClipboardPasteReady { .. }
+                            | ShellEvent::ClipboardClearCompleted { .. }) => {
+                                self.handle_clipboard_shell_event(evt);
                             }
                             ShellEvent::ContextMenuReady { session_id, items } => {
                                 self.handle_context_menu_ready(session_id, items);

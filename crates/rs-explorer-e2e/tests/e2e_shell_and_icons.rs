@@ -85,85 +85,101 @@ fn e2e_shell_worker_ops_clipboard_and_real_icons() {
     let copied = dst_dir.path().join("clip_copy_e2e.txt");
 
     let mut clip_guard = ClipboardTextRestoreGuard::capture();
-    if clip_guard.can_safely_test() {
+    if let Some(init_seq) = clip_guard.current_expected_seq() {
         worker.send(ShellRequest::ClipboardWrite {
+            write_id: 1,
             hwnd: 0,
             paths: vec![sample.clone()],
             mode: ClipboardMode::Copy,
+            expected_seq: Some(init_seq),
         });
-        assert!(matches!(
-            wait_shell_event(&worker, Duration::from_secs(5)),
-            ShellEvent::Info { .. }
-        ));
-        clip_guard.record_expected_sequence();
-
-        if clip_guard.still_owns_clipboard()
-            && clip_guard.verify_hdrop_matches(std::slice::from_ref(&sample))
-        {
-            worker.send(ShellRequest::Paste {
-                hwnd: 0,
-                target_dir: dst_dir.path().to_path_buf(),
-            });
-            assert!(matches!(
-                wait_shell_event(&worker, Duration::from_secs(10)),
-                ShellEvent::Info { .. }
-            ));
-            assert!(copied.is_file(), "copied file must exist in target_dir");
-            assert_eq!(
-                fs::read(&copied).expect("read copied"),
-                b"rs-explorer-clipboard-copy-payload"
-            );
-            assert!(sample.is_file(), "source file must remain after Copy");
-        } else {
-            fs::write(&copied, b"fallback-target").expect("write copied fixture");
+        match wait_shell_event(&worker, Duration::from_secs(5)) {
+            ShellEvent::ClipboardWritten { seq: copy_seq, .. } => {
+                clip_guard.record_confirmed_sequence(copy_seq);
+                if let Some((outcome, _)) = rs_explorer_shell::paste_clipboard_files_if_matches(
+                    0,
+                    dst_dir.path(),
+                    copy_seq,
+                    ClipboardMode::Copy,
+                    std::slice::from_ref(&sample),
+                )
+                .expect("verified copy paste")
+                {
+                    assert_eq!(outcome, rs_explorer_shell::ops::FileOpOutcome::Completed(1));
+                    assert!(copied.is_file(), "copied file must exist in target_dir");
+                    assert_eq!(
+                        fs::read(&copied).expect("read copied"),
+                        b"rs-explorer-clipboard-copy-payload"
+                    );
+                    assert!(sample.is_file(), "source file must remain after Copy");
+                } else {
+                    fs::write(&copied, b"fallback-target").expect("write copied fixture");
+                }
+            }
+            ShellEvent::ClipboardWriteFailed { .. } => {
+                fs::write(&copied, b"fallback-target").expect("write copied fixture");
+            }
+            other => panic!("expected ClipboardWritten or ClipboardWriteFailed, got {other:?}"),
         }
 
-        // 4. Real Windows CF_HDROP Cut (Move) -> Paste across directories.
+        // 4. Real Windows CF_HDROP Cut (Move) -> single-read verified Paste across directories.
         let movable = src_dir.path().join("clip_cut_e2e.txt");
         fs::write(&movable, b"rs-explorer-clipboard-move-payload").expect("write movable");
-        if clip_guard.still_owns_clipboard() {
+        if let Some(before_cut_seq) = clip_guard.current_expected_seq()
+            && clip_guard.still_owns_clipboard()
+        {
             worker.send(ShellRequest::ClipboardWrite {
+                write_id: 2,
                 hwnd: 0,
                 paths: vec![movable.clone()],
                 mode: ClipboardMode::Cut,
+                expected_seq: Some(before_cut_seq),
             });
-            assert!(matches!(
-                wait_shell_event(&worker, Duration::from_secs(5)),
-                ShellEvent::Info { .. }
-            ));
-            clip_guard.record_expected_sequence();
-
-            if clip_guard.still_owns_clipboard()
-                && clip_guard.verify_hdrop_matches(std::slice::from_ref(&movable))
+            if let ShellEvent::ClipboardWritten { seq: cut_seq, .. } =
+                wait_shell_event(&worker, Duration::from_secs(5))
             {
-                worker.send(ShellRequest::Paste {
-                    hwnd: 0,
-                    target_dir: dst_dir.path().to_path_buf(),
-                });
-                assert!(matches!(
-                    wait_shell_event(&worker, Duration::from_secs(10)),
-                    ShellEvent::Info { .. }
-                ));
-                let moved = dst_dir.path().join("clip_cut_e2e.txt");
-                assert!(moved.is_file(), "moved file must exist in target_dir");
-                assert!(
-                    !movable.exists(),
-                    "source file must be removed after Cut+Paste"
-                );
+                clip_guard.record_confirmed_sequence(cut_seq);
+                if let Some((outcome, cleared_seq)) =
+                    rs_explorer_shell::paste_clipboard_files_if_matches(
+                        0,
+                        dst_dir.path(),
+                        cut_seq,
+                        ClipboardMode::Cut,
+                        std::slice::from_ref(&movable),
+                    )
+                    .expect("verified cut paste")
+                {
+                    assert_eq!(outcome, rs_explorer_shell::ops::FileOpOutcome::Completed(1));
+                    let moved = dst_dir.path().join("clip_cut_e2e.txt");
+                    assert!(moved.is_file(), "moved file must exist in target_dir");
+                    assert!(
+                        !movable.exists(),
+                        "source file must be removed after Cut+Paste"
+                    );
+                    if let Some(new_seq) = cleared_seq {
+                        clip_guard.record_confirmed_sequence(new_seq);
+                        if clip_guard.still_owns_clipboard() {
+                            assert!(
+                                !rs_explorer_shell::clipboard_has_files(),
+                                "Cut+Paste must consume and clear CF_HDROP from the Windows clipboard"
+                            );
+                        }
+                    }
 
-                // 4b. Real Win32 `SHFileOperationW(FO_DELETE)` silent permanent deletion.
-                let outcome = rs_explorer_shell::ops::delete_paths_with_ui(
-                    0,
-                    std::slice::from_ref(&moved),
-                    true,
-                    false,
-                )
-                .expect("real Win32 FO_DELETE must succeed");
-                assert_eq!(outcome, rs_explorer_shell::ops::FileOpOutcome::Completed(1));
-                assert!(
-                    !moved.exists(),
-                    "deleted sandbox file must be removed from disk"
-                );
+                    // 4b. Real Win32 `SHFileOperationW(FO_DELETE)` silent permanent deletion.
+                    let outcome = rs_explorer_shell::ops::delete_paths_with_ui(
+                        0,
+                        std::slice::from_ref(&moved),
+                        true,
+                        false,
+                    )
+                    .expect("real Win32 FO_DELETE must succeed");
+                    assert_eq!(outcome, rs_explorer_shell::ops::FileOpOutcome::Completed(1));
+                    assert!(
+                        !moved.exists(),
+                        "deleted sandbox file must be removed from disk"
+                    );
+                }
             }
         }
     } else {

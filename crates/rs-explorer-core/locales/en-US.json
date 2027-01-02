@@ -373,5 +373,10 @@
   "set_tray_failed": "Unable to mount system tray icon; background residency disabled",
   "set_autostart_err_path": "Executable path is unsupported or exceeds the Windows 260-char Run-key limit",
   "set_autostart_err_conflict": "Startup entry RSExplorer belongs to another app or installation; left unchanged",
-  "set_autostart_err_io": "Failed to read or update the per-user Windows startup registry key"
+  "set_autostart_err_io": "Failed to read or update the per-user Windows startup registry key",
+  "skin_win11_native": "Windows 11 Native",
+  "skin_crisp_opaque": "Crisp Solid (RDP)",
+  "skin_fluent_ocean": "Fluent Ocean",
+  "skin_high_contrast_dark": "Windows High Contrast (Dark)",
+  "skin_high_contrast_light": "Windows High Contrast (Light)"
 }

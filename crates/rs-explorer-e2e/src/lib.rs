@@ -277,6 +277,7 @@ pub fn spawn_desktop_app_custom(
 pub struct ClipboardTextRestoreGuard {
     captured_ok: bool,
     has_unpreserved_formats: bool,
+    captured_seq: u32,
     saved_formats: Vec<(u32, Vec<u8>)>,
     expected_seq_after_test: Option<u32>,
 }
@@ -287,13 +288,15 @@ impl ClipboardTextRestoreGuard {
     pub fn capture() -> Self {
         use windows::Win32::Foundation::HGLOBAL;
         use windows::Win32::System::DataExchange::{
-            CloseClipboard, EnumClipboardFormats, GetClipboardData, OpenClipboard,
+            CloseClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardSequenceNumber,
+            OpenClipboard,
         };
         use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 
         let mut saved_formats = Vec::new();
         let mut has_unpreserved_formats = false;
         let mut captured_ok = false;
+        let mut captured_seq = 0u32;
 
         // SAFETY: Standard clipboard open/enumerate/close on test thread.
         if unsafe { OpenClipboard(None) }.is_ok() {
@@ -335,6 +338,9 @@ impl ClipboardTextRestoreGuard {
                 let _ = unsafe { GlobalUnlock(hg) };
                 saved_formats.push((fmt, bytes));
             }
+            // Capture final sequence inside the clipboard lock after any delayed-render reads.
+            // SAFETY: Clipboard is still open by this thread.
+            captured_seq = unsafe { GetClipboardSequenceNumber() };
             // SAFETY: Matching `OpenClipboard`.
             let _ = unsafe { CloseClipboard() };
         }
@@ -342,6 +348,7 @@ impl ClipboardTextRestoreGuard {
         Self {
             captured_ok,
             has_unpreserved_formats,
+            captured_seq,
             saved_formats,
             expected_seq_after_test: None,
         }
@@ -352,6 +359,25 @@ impl ClipboardTextRestoreGuard {
     #[must_use]
     pub const fn can_safely_test(&self) -> bool {
         self.captured_ok && !self.has_unpreserved_formats
+    }
+
+    /// Record an exact in-lock confirmed sequence number returned by a clipboard write/clear so
+    /// a concurrent external user copy can never be misattributed to the test.
+    pub fn record_confirmed_sequence(&mut self, seq: u32) {
+        self.expected_seq_after_test = Some(seq);
+    }
+
+    /// Return the exact expected clipboard sequence number required before the next test mutation,
+    /// or `None` if clipboard contents were not losslessly captured.
+    #[must_use]
+    pub const fn current_expected_seq(&self) -> Option<u32> {
+        if !self.can_safely_test() {
+            return None;
+        }
+        match self.expected_seq_after_test {
+            Some(seq) => Some(seq),
+            None => Some(self.captured_seq),
+        }
     }
 
     /// Record the clipboard sequence number right after the test mutates the clipboard.
@@ -416,7 +442,12 @@ impl ClipboardTextRestoreGuard {
                 // SAFETY: Stateless Win32 query.
                 unsafe { GetClipboardSequenceNumber() == expected }
             }
-            None => self.can_safely_test(),
+            None => {
+                // Protect against an external user copy between `capture()` and first test write.
+                // SAFETY: Stateless Win32 query.
+                self.can_safely_test()
+                    && unsafe { GetClipboardSequenceNumber() == self.captured_seq }
+            }
         }
     }
 }

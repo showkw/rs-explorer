@@ -6,6 +6,12 @@ use std::path::{Path, PathBuf};
 
 /// Built-in default skin id matching native Windows 11 23H2 File Explorer.
 pub const DEFAULT_SKIN_ID: &str = "windows11-native";
+/// Built-in opaque skin id optimized for remote desktop / crisp contrast.
+pub const CRISP_SKIN_ID: &str = "windows-crisp";
+/// Built-in deep-ocean blue accent skin id.
+pub const OCEAN_SKIN_ID: &str = "fluent-ocean";
+/// Canonical author tag for built-in skins shipped with `rs-explorer`.
+pub const BUILTIN_SKIN_AUTHOR: &str = "rs-explorer";
 
 /// Window backdrop preference controllable per skin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -84,6 +90,43 @@ pub struct ThemeSkin {
     pub metrics: SkinMetrics,
     pub light: SkinPalette,
     pub dark: SkinPalette,
+}
+
+impl ThemeSkin {
+    /// Localized display name for built-in skins across all 7 UI languages, while preserving
+    /// any user-authored or renamed custom JSON skin name verbatim.
+    #[must_use]
+    pub fn display_name_for(&self, strings: &crate::i18n::UiStrings) -> &str {
+        if self.author == BUILTIN_SKIN_AUTHOR {
+            match (self.id.as_str(), self.name.as_str()) {
+                (DEFAULT_SKIN_ID, "Windows 11 Native" | "Windows 11 原生") => {
+                    return strings.skin_win11_native;
+                }
+                (CRISP_SKIN_ID, "Crisp Solid (RDP)" | "清爽纯色 (远程优化)") => {
+                    return strings.skin_crisp_opaque;
+                }
+                (OCEAN_SKIN_ID, "Fluent Ocean" | "深海晴空") => {
+                    return strings.skin_fluent_ocean;
+                }
+                _ => {}
+            }
+        } else if self.author == high_contrast::HIGH_CONTRAST_AUTHOR
+            && self.id == high_contrast::HIGH_CONTRAST_SKIN_ID
+        {
+            match self.name.as_str() {
+                high_contrast::HIGH_CONTRAST_DARK_NAME => return strings.skin_high_contrast_dark,
+                high_contrast::HIGH_CONTRAST_LIGHT_NAME => return strings.skin_high_contrast_light,
+                _ => {}
+            }
+        }
+        &self.name
+    }
+
+    /// Localized display name resolved for the currently active UI language.
+    #[must_use]
+    pub fn display_name(&self) -> &str {
+        self.display_name_for(crate::i18n::current_strings())
+    }
 }
 
 /// Parse `#RRGGBB` or `#RRGGBBAA` into packed `0xRRGGBBAA` u32.
@@ -177,8 +220,8 @@ pub fn ensure_theme_template(themes_dir: &Path) {
 pub fn windows11_native_skin() -> ThemeSkin {
     ThemeSkin {
         id: DEFAULT_SKIN_ID.to_string(),
-        name: "Windows 11 原生".to_string(),
-        author: "rs-explorer".to_string(),
+        name: "Windows 11 Native".to_string(),
+        author: BUILTIN_SKIN_AUTHOR.to_string(),
         version: "1.0.0".to_string(),
         backdrop: BackdropKind::MicaAlt,
         metrics: SkinMetrics::default(),
@@ -243,8 +286,8 @@ pub fn windows11_native_skin() -> ThemeSkin {
 
 fn windows_crisp_opaque_skin() -> ThemeSkin {
     let mut skin = windows11_native_skin();
-    skin.id = "windows-crisp".to_string();
-    skin.name = "清爽纯色 (远程优化)".to_string();
+    skin.id = CRISP_SKIN_ID.to_string();
+    skin.name = "Crisp Solid (RDP)".to_string();
     skin.backdrop = BackdropKind::Opaque;
     skin.light.window_bg = "#F3F3F3FF".into();
     skin.light.titlebar_bg = "#E7EAEEFF".into();
@@ -257,8 +300,8 @@ fn windows_crisp_opaque_skin() -> ThemeSkin {
 
 fn fluent_ocean_skin() -> ThemeSkin {
     let mut skin = windows11_native_skin();
-    skin.id = "fluent-ocean".to_string();
-    skin.name = "深海晴空".to_string();
+    skin.id = OCEAN_SKIN_ID.to_string();
+    skin.name = "Fluent Ocean".to_string();
     skin.light.accent = "#0F6CBDFF".into();
     skin.light.row_selected_bg = "#CBE6FFBA".into();
     skin.dark.window_bg = "#0F1722DC".into();
@@ -306,5 +349,76 @@ mod tests {
             all.iter()
                 .any(|s| s.id == "community-nord" && s.name == "Nord 社区皮肤")
         );
+    }
+
+    #[test]
+    fn builtin_skins_localize_across_all_seven_languages_while_preserving_custom_names() {
+        use crate::i18n::{UiLocale, strings_for};
+
+        let builtins = builtin_skins();
+        assert_eq!(builtins.len(), 3);
+
+        let mut hc_dark = windows11_native_skin();
+        hc_dark.id = high_contrast::HIGH_CONTRAST_SKIN_ID.to_string();
+        hc_dark.author = high_contrast::HIGH_CONTRAST_AUTHOR.to_string();
+        hc_dark.name = high_contrast::HIGH_CONTRAST_DARK_NAME.to_string();
+
+        let mut hc_light = hc_dark.clone();
+        hc_light.name = high_contrast::HIGH_CONTRAST_LIGHT_NAME.to_string();
+
+        let en = strings_for(UiLocale::EnUs);
+        assert_eq!(builtins[0].display_name_for(en), "Windows 11 Native");
+        assert_eq!(builtins[1].display_name_for(en), "Crisp Solid (RDP)");
+        assert_eq!(builtins[2].display_name_for(en), "Fluent Ocean");
+        assert_eq!(hc_dark.display_name_for(en), "Windows High Contrast (Dark)");
+        assert_eq!(
+            hc_light.display_name_for(en),
+            "Windows High Contrast (Light)"
+        );
+
+        let zh = strings_for(UiLocale::ZhCn);
+        assert_eq!(builtins[0].display_name_for(zh), "Windows 11 原生");
+        assert_eq!(builtins[1].display_name_for(zh), "清爽纯色 (远程优化)");
+        assert_eq!(builtins[2].display_name_for(zh), "深海晴空");
+        assert_eq!(hc_dark.display_name_for(zh), "Windows 高对比度 (深色)");
+        assert_eq!(hc_light.display_name_for(zh), "Windows 高对比度 (浅色)");
+
+        // All 7 locales must return non-empty names and non-CJK locales must never leak Han chars.
+        for locale in UiLocale::ALL {
+            let s = strings_for(locale);
+            for sk in builtins
+                .iter()
+                .chain(std::iter::once(&hc_dark))
+                .chain(std::iter::once(&hc_light))
+            {
+                let label = sk.display_name_for(s);
+                assert!(!label.trim().is_empty(), "empty skin label in {locale:?}");
+                if matches!(locale, UiLocale::EnUs | UiLocale::DeDe | UiLocale::RuRu) {
+                    assert!(
+                        !label
+                            .chars()
+                            .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c)),
+                        "CJK leaked into {locale:?} skin label: {label}"
+                    );
+                }
+            }
+        }
+
+        // Legacy serialized template names still localize cleanly across languages.
+        let mut legacy = windows11_native_skin();
+        legacy.name = "Windows 11 原生".to_string();
+        assert_eq!(legacy.display_name_for(en), "Windows 11 Native");
+
+        // User-renamed override (even sharing id + author) and custom skins keep custom names.
+        let mut renamed_override = windows11_native_skin();
+        renamed_override.name = "My Custom Win11".to_string();
+        assert_eq!(renamed_override.display_name_for(en), "My Custom Win11");
+        assert_eq!(renamed_override.display_name_for(zh), "My Custom Win11");
+
+        let mut custom = windows11_native_skin();
+        custom.id = "community-nord".to_string();
+        custom.author = "community".to_string();
+        custom.name = "Nord Aurora".to_string();
+        assert_eq!(custom.display_name_for(zh), "Nord Aurora");
     }
 }
