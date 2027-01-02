@@ -36,8 +36,10 @@ pub struct OtaInstallOptions {
     pub separate_process: bool,
 }
 
+#[cfg(windows)]
 struct ProcessInstallGuard;
 
+#[cfg(windows)]
 impl ProcessInstallGuard {
     fn acquire() -> Result<Self, OtaError> {
         if PROCESS_INSTALL_LOCK.swap(true, Ordering::AcqRel) {
@@ -49,6 +51,7 @@ impl ProcessInstallGuard {
     }
 }
 
+#[cfg(windows)]
 impl Drop for ProcessInstallGuard {
     fn drop(&mut self) {
         PROCESS_INSTALL_LOCK.store(false, Ordering::Release);
@@ -61,6 +64,7 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
+#[cfg(windows)]
 fn remove_existing_regular_non_reparse(path: &Path) -> Result<(), OtaError> {
     if is_reparse_point_path(path) {
         return Err(OtaError::Launch(format!(

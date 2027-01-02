@@ -233,15 +233,18 @@ fn detects_install_mode_strictly_by_isolated_install_dirs() {
         detect_install_mode_with_dirs(&portable_exe, Some(&msi_dir), Some(&setup_dir)),
         InstallMode::Portable
     );
-    assert!(is_local_disk_path_clean(Path::new(
-        r"C:\Users\Contoso\a.exe"
-    )));
-    assert!(!is_local_disk_path_clean(Path::new(
-        r"\\attacker\share\a.exe"
-    )));
-    assert!(!is_local_disk_path_clean(Path::new(
-        r"C:\Users\..\evil\a.exe"
-    )));
+    #[cfg(windows)]
+    {
+        assert!(is_local_disk_path_clean(Path::new(
+            r"C:\Users\Contoso\a.exe"
+        )));
+        assert!(!is_local_disk_path_clean(Path::new(
+            r"\\attacker\share\a.exe"
+        )));
+        assert!(!is_local_disk_path_clean(Path::new(
+            r"C:\Users\..\evil\a.exe"
+        )));
+    }
 }
 
 #[test]
