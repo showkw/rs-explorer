@@ -1,6 +1,7 @@
 mod engine;
 mod ops;
 mod path_util;
+mod runner;
 mod scan;
 #[cfg(test)]
 mod tests;
@@ -109,6 +110,17 @@ pub struct TransferProgress {
     pub conflict: Option<TransferConflict>,
 }
 
+pub use ops::{FileIdentity, query_path_identity};
+
+/// A single top-level item that transferred cleanly without replacing or merging into existing data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TopLevelTransfer {
+    pub src: PathBuf,
+    pub dst: PathBuf,
+    pub is_dir: bool,
+    pub dst_identity: Option<FileIdentity>,
+}
+
 /// Events emitted asynchronously from [`TransferManager`] to the UI event bridge.
 #[derive(Debug, Clone)]
 pub enum TransferEvent {
@@ -122,6 +134,10 @@ pub enum TransferEvent {
         skipped_items: usize,
         cancelled: bool,
         errors: Vec<String>,
+        /// Top-level non-replacing, non-merging completed transfers safe to record for undo/redo.
+        completed_top_level: Vec<TopLevelTransfer>,
+        /// `true` when any item replaced existing data, merged into an existing dir, or exceeded cap.
+        undo_incomplete: bool,
     },
 }
 
@@ -130,6 +146,9 @@ pub(crate) struct TransferJob {
     pub kind: TransferKind,
     pub sources: Vec<PathBuf>,
     pub target_dir: PathBuf,
+    /// Optional per-source verified identity preconditions (used by Undo/Redo Move so externally
+    /// swapped or unrelated files/directories at the old path are NEVER moved).
+    pub expected_source_ids: HashMap<PathBuf, FileIdentity>,
     _active_guard: TransferActiveGuard,
 }
 
@@ -264,7 +283,7 @@ impl TransferManager {
                         .get(&job.job_id)
                         .cloned()
                         .unwrap_or_else(|| Arc::new(JobControl::new()));
-                    engine::run_transfer_job(job, &ctrl, &evt_tx);
+                    runner::run_transfer_job(job, &ctrl, &evt_tx);
                     worker_controls
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -287,6 +306,18 @@ impl TransferManager {
     }
 
     pub fn enqueue(&self, kind: TransferKind, sources: Vec<PathBuf>, target_dir: PathBuf) -> u64 {
+        self.enqueue_with_identities(kind, sources, target_dir, HashMap::new())
+    }
+
+    /// Enqueue a transfer with explicit per-source [`FileIdentity`] preconditions (used by Undo/Redo
+    /// Move so replaced/unrelated files are rejected cleanly instead of being moved).
+    pub fn enqueue_with_identities(
+        &self,
+        kind: TransferKind,
+        sources: Vec<PathBuf>,
+        target_dir: PathBuf,
+        expected_source_ids: HashMap<PathBuf, FileIdentity>,
+    ) -> u64 {
         let job_id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let ctrl = Arc::new(JobControl::new());
         self.controls
@@ -298,6 +329,7 @@ impl TransferManager {
             kind,
             sources,
             target_dir,
+            expected_source_ids,
             _active_guard: TransferActiveGuard::enter(),
         });
         job_id

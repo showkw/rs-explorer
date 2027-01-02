@@ -132,9 +132,10 @@ pub fn create_shell_new_file(args: &CreateShellNewArgs) -> Result<PathBuf, Shell
     }
 }
 
-/// Spawn a detached `rs-explorer` window opened at `dir`.
+/// Spawn a detached `rs-explorer` window opened at `dir`, explicitly bypassing single-instance IPC.
 pub fn open_new_window(exe: &Path, dir: &Path) -> Result<(), ShellError> {
     Command::new(exe)
+        .arg("--new-window")
         .arg(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

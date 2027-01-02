@@ -160,3 +160,112 @@ pub(crate) fn modified_unix_secs(meta: &fs::Metadata) -> Option<i64> {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_secs() as i64)
 }
+
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileIdentity {
+    pub(crate) volume_serial: u32,
+    pub(crate) index_high: u32,
+    pub(crate) index_low: u32,
+    pub(crate) size_high: u32,
+    pub(crate) size_low: u32,
+    pub(crate) write_high: u32,
+    pub(crate) write_low: u32,
+}
+
+#[cfg(not(windows))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileIdentity {
+    pub(crate) len: u64,
+    pub(crate) modified: Option<std::time::SystemTime>,
+}
+
+impl FileIdentity {
+    /// True when both snapshots refer to the same NTFS file/directory object (same volume + index),
+    /// ignoring mtime changes inside directories while still catching directory swaps/recreations.
+    #[cfg(windows)]
+    #[must_use]
+    pub const fn same_object(&self, other: &Self) -> bool {
+        self.volume_serial == other.volume_serial
+            && self.index_high == other.index_high
+            && self.index_low == other.index_low
+    }
+
+    #[cfg(not(windows))]
+    #[must_use]
+    pub const fn same_object(&self, other: &Self) -> bool {
+        self.len == other.len
+    }
+}
+
+#[cfg(windows)]
+pub(crate) struct HandleGuard(pub(crate) windows::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl Drop for HandleGuard {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: Valid Win32 handle opened by `CreateFileW`.
+            let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn query_file_identity(
+    handle: windows::Win32::Foundation::HANDLE,
+) -> std::io::Result<FileIdentity> {
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: `handle` is valid and `info` is writable stack storage.
+    unsafe { GetFileInformationByHandle(handle, &mut info) }
+        .map_err(|_| std::io::Error::last_os_error())?;
+    Ok(FileIdentity {
+        volume_serial: info.dwVolumeSerialNumber,
+        index_high: info.nFileIndexHigh,
+        index_low: info.nFileIndexLow,
+        size_high: info.nFileSizeHigh,
+        size_low: info.nFileSizeLow,
+        write_high: info.ftLastWriteTime.dwHighDateTime,
+        write_low: info.ftLastWriteTime.dwLowDateTime,
+    })
+}
+
+/// Snapshot the on-disk identity & content version of `path` (supporting both files and directories
+/// via `FILE_FLAG_BACKUP_SEMANTICS`) without following symlinks/junctions.
+#[cfg(windows)]
+pub fn query_path_identity(path: &Path) -> std::io::Result<FileIdentity> {
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    use windows::core::PCWSTR;
+
+    let wide = to_win32_wide(path);
+    // SAFETY: Opens existing file or directory without following reparse points solely to query identity.
+    let handle = unsafe {
+        CreateFileW(
+            PCWSTR(wide.as_ptr()),
+            FILE_READ_ATTRIBUTES.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            None,
+        )
+    }
+    .map_err(|_| std::io::Error::last_os_error())?;
+    let guard = HandleGuard(handle);
+    query_file_identity(guard.0)
+}
+
+#[cfg(not(windows))]
+pub fn query_path_identity(path: &Path) -> std::io::Result<FileIdentity> {
+    let meta = fs::symlink_metadata(path)?;
+    Ok(FileIdentity {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    })
+}

@@ -58,6 +58,8 @@ pub(crate) fn is_mutating_request(req: &crate::worker::ShellRequest) -> bool {
             | ShellRequest::ExtractArchive { .. }
             | ShellRequest::Rename { .. }
             | ShellRequest::Delete { .. }
+            | ShellRequest::UndoRecycle { .. }
+            | ShellRequest::RedoCreate { .. }
             | ShellRequest::Paste { .. }
     )
 }

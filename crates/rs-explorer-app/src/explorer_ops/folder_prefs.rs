@@ -107,7 +107,15 @@ impl ExplorerApp {
 
     /// Move selection along the actual grouped `DisplayRow` visual order (skipping group headers
     /// and collapsed groups) and scroll the `uniform_list` to the exact display slot.
-    pub(crate) fn move_grouped_selection(&mut self, delta: isize, extend: bool) -> bool {
+    /// Move keyboard focus along visible (expanded) grouped `DisplayRow` items, supporting plain
+    /// replace, `Shift` range extend, and `Ctrl` focus-only movement without landing on collapsed rows.
+    pub(crate) fn move_grouped_focus(
+        &mut self,
+        delta: isize,
+        jump_edge: Option<bool>,
+        extend: bool,
+        keep_selection: bool,
+    ) -> bool {
         let tab = self.workspace.active_tab();
         let rows = build_display_rows(
             &tab.all_entries,
@@ -129,18 +137,28 @@ impl ExplorerApp {
         let cur_pos = tab
             .focused_index
             .and_then(|f| visual.iter().position(|&(_, vr)| vr == f));
-        let next_pos = match cur_pos {
-            Some(pos) => (pos as isize + delta).clamp(0, (visual.len() - 1) as isize) as usize,
-            None => {
-                if delta >= 0 {
-                    0
-                } else {
-                    visual.len() - 1
+        let next_pos = match jump_edge {
+            Some(false) => 0,
+            Some(true) => visual.len() - 1,
+            None => match cur_pos {
+                Some(pos) => (pos as isize + delta).clamp(0, (visual.len() - 1) as isize) as usize,
+                None => {
+                    if delta >= 0 {
+                        0
+                    } else {
+                        visual.len() - 1
+                    }
                 }
-            }
+            },
         };
         let (target_slot, target_vis) = visual[next_pos];
         let tab_mut = self.workspace.active_tab_mut();
+        if keep_selection {
+            tab_mut.focused_index = Some(target_vis);
+            self.list_scroll_handle
+                .scroll_to_item(target_slot, ScrollStrategy::Nearest);
+            return true;
+        }
         if extend {
             let anchor_pos = tab_mut
                 .anchor_index

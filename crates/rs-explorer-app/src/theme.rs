@@ -39,6 +39,7 @@ pub mod fluent_icons {
     pub const LINK_COPY: &str = "\u{E71B}";
     pub const SORT: &str = "\u{E8CB}";
     pub const OPEN_NEW_TAB: &str = "\u{E8A7}";
+    pub const OPEN_NEW_WINDOW: &str = "\u{E8A7}";
     pub const FOLDER_OPEN: &str = "\u{E838}";
     pub const EXTRACT: &str = "\u{E8DE}";
     pub const CHROME_MIN: &str = "\u{E921}";

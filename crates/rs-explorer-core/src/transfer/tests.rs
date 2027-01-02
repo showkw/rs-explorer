@@ -161,7 +161,8 @@ fn resolves_conflicts_apply_to_all_and_rejects_self_descendant_cycle() {
     assert_eq!(fs::read(b.join("doc1.txt")).unwrap(), b"old-1");
     assert_eq!(fs::read(b.join("doc1 (2).txt")).unwrap(), b"new-1");
 
-    // Replace overwrites existing destination cleanly.
+    // Replace overwrites existing destination cleanly AND marks `undo_incomplete = true` so
+    // lossy overwrites are never recorded as safely undoable deletions.
     let id_rep = mgr.enqueue(TransferKind::Copy, vec![a.join("doc1.txt")], b.clone());
     loop {
         match mgr.receiver().recv().expect("event") {
@@ -174,8 +175,19 @@ fn resolves_conflicts_apply_to_all_and_rejects_self_descendant_cycle() {
                     },
                 );
             }
-            TransferEvent::Finished { job_id, errors, .. } if job_id == id_rep => {
+            TransferEvent::Finished {
+                job_id,
+                errors,
+                completed_top_level,
+                undo_incomplete,
+                ..
+            } if job_id == id_rep => {
                 assert!(errors.is_empty(), "{errors:?}");
+                assert!(
+                    undo_incomplete,
+                    "Replace overwrite must mark undo_incomplete"
+                );
+                assert!(completed_top_level.is_empty());
                 break;
             }
             _ => {}
@@ -320,4 +332,48 @@ fn deep_directory_tree_transfers_iteratively_beyond_max_path() {
     // Clean up extended-length trees cleanly before TempDir drops.
     let _ = fs::remove_dir_all(long_path(&src_root).as_ref());
     let _ = fs::remove_dir_all(long_path(&dst_root).as_ref());
+}
+
+#[test]
+fn move_with_expected_identity_refuses_externally_replaced_source() {
+    use super::query_path_identity;
+    use std::collections::HashMap;
+
+    let root = tempdir().expect("tempdir");
+    let src_dir = root.path().join("src");
+    let dst_dir = root.path().join("dst");
+    fs::create_dir_all(&src_dir).expect("mkdir src");
+    fs::create_dir_all(&dst_dir).expect("mkdir dst");
+    let target = src_dir.join("note.txt");
+    fs::write(&target, b"original-v1").expect("write v1");
+    let old_id = query_path_identity(&target).expect("query id");
+
+    // External app replaces the file with completely different user content.
+    fs::write(&target, b"unrelated-newer-user-file-v2").expect("write v2");
+
+    let mut expected = HashMap::new();
+    expected.insert(target.clone(), old_id);
+    let mgr = TransferManager::spawn();
+    let job_id = mgr.enqueue_with_identities(
+        TransferKind::Move,
+        vec![target.clone()],
+        dst_dir.clone(),
+        expected,
+    );
+    match wait_finished(&mgr, job_id) {
+        TransferEvent::Finished {
+            completed_items,
+            errors,
+            ..
+        } => {
+            assert_eq!(completed_items, 0);
+            assert!(!errors.is_empty(), "expected identity mismatch error");
+        }
+        _ => panic!("expected Finished"),
+    }
+    assert_eq!(
+        fs::read(&target).expect("read untouched"),
+        b"unrelated-newer-user-file-v2"
+    );
+    assert!(!dst_dir.join("note.txt").exists());
 }

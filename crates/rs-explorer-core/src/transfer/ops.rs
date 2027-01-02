@@ -6,8 +6,9 @@ use std::sync::atomic::Ordering;
 use crate::i18n::current_strings;
 
 use super::JobControl;
+pub use super::path_util::{FileIdentity, query_path_identity};
 #[cfg(windows)]
-use super::path_util::to_win32_wide;
+use super::path_util::{HandleGuard, query_file_identity, to_win32_wide};
 pub(crate) use super::path_util::{
     TEMP_SEQ, is_link_or_junction, is_same_or_descendant, long_path, modified_unix_secs,
     normalize_compare_path, same_parent_dir, unique_copy_destination,
@@ -169,61 +170,6 @@ fn atomic_publish_staged_file(
     Ok(())
 }
 
-#[cfg(windows)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FileIdentity {
-    volume_serial: u32,
-    index_high: u32,
-    index_low: u32,
-    size_high: u32,
-    size_low: u32,
-    write_high: u32,
-    write_low: u32,
-}
-
-#[cfg(not(windows))]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FileIdentity {
-    len: u64,
-    modified: Option<std::time::SystemTime>,
-}
-
-/// Snapshot the on-disk identity & content version of `path` without following symlinks/junctions.
-#[cfg(windows)]
-pub(crate) fn query_path_identity(path: &Path) -> io::Result<FileIdentity> {
-    use windows::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
-        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-    };
-    use windows::core::PCWSTR;
-
-    let wide = to_win32_wide(path);
-    // SAFETY: Opens existing path without following reparse points solely to query its identity.
-    let handle = unsafe {
-        CreateFileW(
-            PCWSTR(wide.as_ptr()),
-            FILE_READ_ATTRIBUTES.0,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            None,
-            OPEN_EXISTING,
-            FILE_FLAG_OPEN_REPARSE_POINT,
-            None,
-        )
-    }
-    .map_err(|_| io::Error::last_os_error())?;
-    let guard = HandleGuard(handle);
-    query_file_identity(guard.0)
-}
-
-#[cfg(not(windows))]
-pub(crate) fn query_path_identity(path: &Path) -> io::Result<FileIdentity> {
-    let meta = fs::symlink_metadata(path)?;
-    Ok(FileIdentity {
-        len: meta.len(),
-        modified: meta.modified().ok(),
-    })
-}
-
 /// Ensure a conflict-confirmed replacement target has not been modified or swapped by another
 /// process since confirmation. Returns `Ok(true)` when it still matches `expected_dst`, `Ok(false)`
 /// when the old target vanished (so caller should publish with fail-if-exists), or `Err` on change.
@@ -240,39 +186,6 @@ fn verify_replace_target_unchanged(
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e),
     }
-}
-
-#[cfg(windows)]
-struct HandleGuard(windows::Win32::Foundation::HANDLE);
-
-#[cfg(windows)]
-impl Drop for HandleGuard {
-    fn drop(&mut self) {
-        if !self.0.is_invalid() {
-            // SAFETY: Valid Win32 handle opened by `CreateFileW`.
-            let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
-        }
-    }
-}
-
-#[cfg(windows)]
-fn query_file_identity(handle: windows::Win32::Foundation::HANDLE) -> io::Result<FileIdentity> {
-    use windows::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
-    };
-    let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    // SAFETY: `handle` is valid and `info` is writable stack storage.
-    unsafe { GetFileInformationByHandle(handle, &mut info) }
-        .map_err(|_| io::Error::last_os_error())?;
-    Ok(FileIdentity {
-        volume_serial: info.dwVolumeSerialNumber,
-        index_high: info.nFileIndexHigh,
-        index_low: info.nFileIndexLow,
-        size_high: info.nFileSizeHigh,
-        size_low: info.nFileSizeLow,
-        write_high: info.ftLastWriteTime.dwHighDateTime,
-        write_low: info.ftLastWriteTime.dwLowDateTime,
-    })
 }
 
 /// Lock the source file against concurrent writes/renames/deletions (`FILE_SHARE_READ` only) while

@@ -18,7 +18,8 @@ pub use native_menu::NativeMenuItem;
 pub use ops::ClipboardMode;
 pub use shell_ext::{CreateShellNewArgs, apply_embedded_window_icon};
 pub use worker::{
-    RenameOrigin, ShellEvent, ShellRequest, ShellWorker, wait_for_in_flight_mutations,
+    RenameOrigin, ShellEvent, ShellRequest, ShellWorker, UndoRecycleItem,
+    wait_for_in_flight_mutations,
 };
 
 /// Errors emitted by Windows Shell integration operations.

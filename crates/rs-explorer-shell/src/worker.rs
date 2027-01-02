@@ -1,3 +1,5 @@
+mod undo;
+
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,9 +10,11 @@ use std::thread;
 use crate::worker_guard::ComStaGuard;
 pub use crate::worker_guard::wait_for_in_flight_mutations;
 use crate::worker_guard::{MutationGuard, is_mutating_request};
+pub use undo::{RenameOrigin, ShellEvent, UndoRecycleItem};
+use undo::{created_item_event, err_only, info_evt};
 
 use crate::context_menu::show_native_context_menu;
-use crate::native_menu::{NativeMenuItem, NativeMenuSession, prepare_native_menu_session};
+use crate::native_menu::{NativeMenuSession, prepare_native_menu_session};
 use crate::ops::{
     ClipboardMode, FileOpOutcome, create_folder, delete_paths, open_in_terminal, open_path,
     paste_clipboard_files, read_clipboard_files, rename_path, show_properties,
@@ -19,18 +23,9 @@ use crate::ops::{
 use crate::shell_ext::{
     CreateShellNewArgs, compress_to_zip, create_bmp_file, create_empty_zip, create_shell_new_file,
     create_shortcut, create_text_file, extract_archive, is_navigable_shortcut_target,
-    open_folder_options, open_network_drive_dialog, open_new_shortcut_wizard, open_new_window,
-    open_with_dialog, pin_quick_access, resolve_shortcut_target, run_as_admin,
+    open_folder_options, open_network_drive_dialog, open_new_shortcut_wizard, open_with_dialog,
+    pin_quick_access, resolve_shortcut_target, run_as_admin,
 };
-
-/// Distinguishes user-initiated renames from Undo/Redo replays so the UI updates its undo/redo
-/// stacks strictly after the Windows filesystem confirms the rename succeeded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RenameOrigin {
-    Normal,
-    Undo,
-    Redo,
-}
 
 /// Requests executed on the dedicated Windows COM STA worker thread.
 #[derive(Debug)]
@@ -68,7 +63,21 @@ pub enum ShellRequest {
     },
     OpenNewWindow {
         exe: PathBuf,
-        dir: PathBuf,
+        dir: Option<PathBuf>,
+        virtual_loc: Option<String>,
+        detach_tab_id: Option<u64>,
+    },
+    UndoRecycle {
+        op_id: u64,
+        hwnd: isize,
+        items: Vec<UndoRecycleItem>,
+        refresh_dir: PathBuf,
+    },
+    RedoCreate {
+        op_id: u64,
+        path: PathBuf,
+        is_dir: bool,
+        refresh_dir: PathBuf,
     },
     CreateFolder {
         dir: PathBuf,
@@ -154,50 +163,6 @@ pub enum ShellRequest {
         session_id: u64,
     },
     Shutdown,
-}
-
-/// Asynchronous results emitted back to the UI thread.
-#[derive(Debug, Clone)]
-pub enum ShellEvent {
-    Info {
-        message: String,
-        refresh_dir: Option<PathBuf>,
-        select_path: Option<PathBuf>,
-        auto_rename: bool,
-    },
-    Renamed {
-        from: PathBuf,
-        to: PathBuf,
-        origin: RenameOrigin,
-        message: String,
-        refresh_dir: Option<PathBuf>,
-    },
-    QuickAccessChanged {
-        message: String,
-    },
-    /// Emitted when opening a `.lnk` shortcut that resolves to an existing directory so
-    /// `rs-explorer` navigates internally instead of spawning Windows `explorer.exe`.
-    NavigateToDir {
-        tab_id: u64,
-        expected_dir: Option<PathBuf>,
-        path: PathBuf,
-    },
-    ClipboardPasteReady {
-        sources: Vec<PathBuf>,
-        mode: ClipboardMode,
-        target_dir: PathBuf,
-    },
-    ContextMenuReady {
-        session_id: u64,
-        items: Vec<NativeMenuItem>,
-    },
-    ContextMenuFailed {
-        session_id: u64,
-        message: String,
-    },
-    Error {
-        message: String,
-    },
 }
 
 struct QueuedRequest {
@@ -287,39 +252,6 @@ fn run_sta_loop(
     drop(active_menu);
 }
 
-fn err_only(res: Result<(), crate::ShellError>) -> Option<ShellEvent> {
-    res.err().map(|e| ShellEvent::Error {
-        message: e.to_string(),
-    })
-}
-
-fn info_evt(message: String, refresh_dir: Option<PathBuf>) -> Option<ShellEvent> {
-    Some(ShellEvent::Info {
-        message,
-        refresh_dir,
-        select_path: None,
-        auto_rename: false,
-    })
-}
-
-fn created_file_event(res: Result<PathBuf, crate::ShellError>, dir: PathBuf) -> Option<ShellEvent> {
-    match res {
-        Ok(created) => Some(ShellEvent::Info {
-            message: created
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
-            refresh_dir: Some(dir),
-            select_path: Some(created),
-            auto_rename: true,
-        }),
-        Err(e) => Some(ShellEvent::Error {
-            message: e.to_string(),
-        }),
-    }
-}
-
 fn handle_request(
     req: ShellRequest,
     active_menu: &mut Option<(u64, NativeMenuSession)>,
@@ -367,31 +299,44 @@ fn handle_request(
         ShellRequest::RunAsAdmin { hwnd, path } => err_only(run_as_admin(hwnd, &path)),
         ShellRequest::ShowProperties { hwnd, path } => err_only(show_properties(hwnd, &path)),
         ShellRequest::OpenTerminal { dir } => err_only(open_in_terminal(&dir)),
-        ShellRequest::OpenNewWindow { exe, dir } => err_only(open_new_window(&exe, &dir)),
-        ShellRequest::CreateFolder { dir, base_name } => match create_folder(&dir, &base_name) {
-            Ok(created) => Some(ShellEvent::Info {
-                message: s
-                    .created_folder(&created.file_name().unwrap_or_default().to_string_lossy()),
-                refresh_dir: Some(dir),
-                select_path: Some(created),
-                auto_rename: true,
-            }),
+        ShellRequest::OpenNewWindow {
+            exe,
+            dir,
+            virtual_loc,
+            detach_tab_id,
+        } => match undo::spawn_new_window_ext(&exe, dir.as_deref(), virtual_loc.as_deref()) {
+            Ok(()) => detach_tab_id.map(|tab_id| ShellEvent::DetachedTabSpawned { tab_id }),
             Err(e) => Some(ShellEvent::Error {
                 message: e.to_string(),
             }),
         },
+        ShellRequest::UndoRecycle {
+            op_id,
+            hwnd,
+            items,
+            refresh_dir,
+        } => Some(undo::execute_undo_recycle(op_id, hwnd, &items, refresh_dir)),
+        ShellRequest::RedoCreate {
+            op_id,
+            path,
+            is_dir,
+            refresh_dir,
+        } => Some(undo::execute_redo_create(op_id, path, is_dir, refresh_dir)),
+        ShellRequest::CreateFolder { dir, base_name } => {
+            created_item_event(create_folder(&dir, &base_name), dir, true)
+        }
         ShellRequest::CreateTextFile { dir, base_stem } => {
-            created_file_event(create_text_file(&dir, &base_stem), dir)
+            created_item_event(create_text_file(&dir, &base_stem), dir, false)
         }
         ShellRequest::CreateBmpFile { dir, base_stem } => {
-            created_file_event(create_bmp_file(&dir, &base_stem), dir)
+            created_item_event(create_bmp_file(&dir, &base_stem), dir, false)
         }
         ShellRequest::CreateEmptyZip { dir, base_stem } => {
-            created_file_event(create_empty_zip(&dir, &base_stem), dir)
+            created_item_event(create_empty_zip(&dir, &base_stem), dir, false)
         }
         ShellRequest::CreateShellNew(args) => {
             let dir = args.dir.clone();
-            created_file_event(create_shell_new_file(&args), dir)
+            created_item_event(create_shell_new_file(&args), dir, false)
         }
         ShellRequest::OpenNewShortcutWizard { dir } => match open_new_shortcut_wizard(&dir) {
             Ok(()) => None,

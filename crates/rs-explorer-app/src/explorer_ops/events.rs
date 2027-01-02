@@ -37,6 +37,10 @@ impl ExplorerApp {
         let watch_rx = self.watcher.as_ref().map(|w| w.receiver().clone());
         let xfer_rx = self.transfer.manager.receiver().clone();
 
+        if let Some(ref server) = self.ipc_server {
+            self.spawn_ipc_listener(server.receiver().clone(), cx);
+        }
+
         let mut live = LiveChannels {
             load: true,
             search: true,
@@ -191,19 +195,55 @@ impl ExplorerApp {
                                     self.pending_rename_path = Some(created);
                                 }
                                 if let Some(dir) = refresh_dir {
-                                    if let Some(query) = self
-                                        .workspace
-                                        .active_tab()
-                                        .deep_search_query()
-                                        .map(str::to_string)
-                                    {
-                                        self.start_deep_search(&query, cx);
-                                    } else if !self.workspace.active_tab().is_virtual()
-                                        && self.workspace.active_tab().current_path == dir
-                                    {
-                                        self.trigger_active_reload();
-                                    }
+                                    self.reload_if_showing_dir(&dir, cx);
                                 }
+                            }
+                            ShellEvent::Created {
+                                path,
+                                is_dir,
+                                identity,
+                                message,
+                                refresh_dir,
+                            } => {
+                                self.toast_message = Some((message, false));
+                                self.record_created_item(path.clone(), is_dir, identity);
+                                self.pending_rename_path = Some(path);
+                                self.reload_if_showing_dir(&refresh_dir, cx);
+                            }
+                            ShellEvent::DetachedTabSpawned { tab_id } => {
+                                self.pending_close_tab_ids.push(tab_id);
+                            }
+                            ShellEvent::UndoRecycled {
+                                op_id,
+                                succeeded_paths,
+                                skipped_modified,
+                                error,
+                                refresh_dir,
+                            } => {
+                                self.handle_undo_recycled(
+                                    op_id,
+                                    succeeded_paths,
+                                    skipped_modified,
+                                    error,
+                                    refresh_dir,
+                                );
+                            }
+                            ShellEvent::RedoCreated {
+                                op_id,
+                                path,
+                                is_dir,
+                                identity,
+                                error,
+                                refresh_dir,
+                            } => {
+                                self.handle_redo_created(
+                                    op_id,
+                                    path,
+                                    is_dir,
+                                    identity,
+                                    error,
+                                    refresh_dir,
+                                );
                             }
                             ShellEvent::Renamed {
                                 from,
@@ -215,18 +255,7 @@ impl ExplorerApp {
                                 self.handle_rename_confirmed(from, to, origin);
                                 self.toast_message = Some((message, false));
                                 if let Some(dir) = refresh_dir {
-                                    if let Some(query) = self
-                                        .workspace
-                                        .active_tab()
-                                        .deep_search_query()
-                                        .map(str::to_string)
-                                    {
-                                        self.start_deep_search(&query, cx);
-                                    } else if !self.workspace.active_tab().is_virtual()
-                                        && self.workspace.active_tab().current_path == dir
-                                    {
-                                        self.trigger_active_reload();
-                                    }
+                                    self.reload_if_showing_dir(&dir, cx);
                                 }
                             }
                             ShellEvent::QuickAccessChanged { message } => {
@@ -273,7 +302,7 @@ impl ExplorerApp {
                                 }
                             }
                             ShellEvent::Error { message } => {
-                                self.undo_in_flight = false;
+                                self.clear_rename_undo_lock_on_error();
                                 self.toast_message = Some((message, true));
                             }
                         }
@@ -521,72 +550,18 @@ impl ExplorerApp {
         }
     }
 
-    fn handle_transfer_event(&mut self, evt: TransferEvent) {
-        let s = current_strings();
-        match evt {
-            TransferEvent::Progress(mut prog) => {
-                // Always trust authoritative control state so queued pre-pause snapshots cannot
-                // revert a Pause button click back to running.
-                prog.paused = self.transfer.manager.is_paused(prog.job_id);
-                self.transfer.active = Some(prog);
-            }
-            TransferEvent::Finished {
-                job_id,
-                kind,
-                target_dir,
-                source_dirs,
-                completed_items,
-                skipped_items,
-                cancelled,
-                errors,
-            } => {
-                if self
-                    .transfer
-                    .active
-                    .as_ref()
-                    .is_some_and(|cur| cur.job_id == job_id)
-                {
-                    self.transfer.active = None;
-                    self.transfer.apply_all = false;
-                }
-                if kind == TransferKind::Move
-                    && !cancelled
-                    && errors.is_empty()
-                    && skipped_items == 0
-                {
-                    self.cut_paths.clear();
-                }
-                if cancelled {
-                    self.toast_message = Some((s.xfer_cancelled.to_string(), false));
-                } else if let Some(first_err) = errors.first() {
-                    self.toast_message = Some((first_err.clone(), true));
-                } else if completed_items > 0 || skipped_items > 0 {
-                    let mut parts = Vec::new();
-                    if completed_items > 0 {
-                        let tmpl = match kind {
-                            TransferKind::Copy => s.xfer_done_copy,
-                            TransferKind::Move => s.xfer_done_move,
-                        };
-                        parts.push(tmpl.replace("{count}", &completed_items.to_string()));
-                    }
-                    if skipped_items > 0 {
-                        parts.push(
-                            s.xfer_skipped_items
-                                .replace("{count}", &skipped_items.to_string()),
-                        );
-                    }
-                    self.toast_message =
-                        Some((parts.join(" · "), skipped_items > 0 && completed_items == 0));
-                }
-                let active_tab = self.workspace.active_tab();
-                if !active_tab.is_virtual()
-                    && !active_tab.is_deep_search()
-                    && (active_tab.current_path == target_dir
-                        || source_dirs.contains(&active_tab.current_path))
-                {
-                    self.trigger_active_reload();
-                }
-            }
+    fn reload_if_showing_dir(&mut self, dir: &std::path::Path, cx: &mut Context<Self>) {
+        if let Some(query) = self
+            .workspace
+            .active_tab()
+            .deep_search_query()
+            .map(str::to_string)
+        {
+            self.start_deep_search(&query, cx);
+        } else if !self.workspace.active_tab().is_virtual()
+            && self.workspace.active_tab().current_path == dir
+        {
+            self.trigger_active_reload();
         }
     }
 }

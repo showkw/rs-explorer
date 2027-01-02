@@ -210,7 +210,11 @@ pub fn render_home_view(
                                 this.selected_home_item = Some((target.clone(), true));
                                 this.refresh_preview_for_selection(cx);
                                 if event.click_count >= 2 {
-                                    this.navigate_active_tab(target.clone(), window, cx);
+                                    if event.modifiers.alt {
+                                        this.show_properties_for(target.clone(), window);
+                                    } else {
+                                        this.navigate_active_tab(target.clone(), window, cx);
+                                    }
                                 } else {
                                     cx.notify();
                                 }
@@ -494,7 +498,11 @@ fn render_recent_table(
                         this.selected_home_item = Some((target.clone(), is_dir));
                         this.refresh_preview_for_selection(cx);
                         if event.click_count >= 2 {
-                            this.open_entry_path(target.clone(), is_dir, window, cx);
+                            if event.modifiers.alt {
+                                this.show_properties_for(target.clone(), window);
+                            } else {
+                                this.open_entry_path(target.clone(), is_dir, window, cx);
+                            }
                         } else {
                             cx.notify();
                         }

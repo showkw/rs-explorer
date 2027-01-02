@@ -260,6 +260,7 @@ pub fn spawn_desktop_app_custom(
         cmd.arg(dir);
     }
     cmd.env("APPDATA", isolated_appdata);
+    cmd.env("RS_EXPLORER_NO_IPC", "1");
     if let Some(lang) = lang_override {
         cmd.env("RS_EXPLORER_LANG", lang);
     }

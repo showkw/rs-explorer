@@ -27,11 +27,13 @@ pub struct MarqueeState {
     pub active: bool,
 }
 
-/// Active titlebar tab drag-reordering state.
+/// Active titlebar tab drag-reordering & vertical detach state.
 #[derive(Debug, Clone, Copy)]
 pub struct TabDragState {
     pub tab_idx: usize,
     pub start_x: f32,
+    pub start_y: f32,
+    pub current_y: f32,
     pub active: bool,
 }
 
@@ -69,11 +71,13 @@ impl ExplorerApp {
         });
     }
 
-    pub fn begin_tab_drag(&mut self, tab_idx: usize, start_x: f32) {
+    pub fn begin_tab_drag(&mut self, tab_idx: usize, start_x: f32, start_y: f32) {
         if self.workspace.tabs().len() > 1 {
             self.drag.dragging_tab = Some(TabDragState {
                 tab_idx,
                 start_x,
+                start_y,
+                current_y: start_y,
                 active: false,
             });
         }
@@ -146,8 +150,10 @@ impl ExplorerApp {
                 return;
             }
             let cur_x: f32 = event.position.x.into();
+            let cur_y: f32 = event.position.y.into();
+            td.current_y = cur_y;
             let delta = cur_x - td.start_x;
-            if !td.active && delta.abs() >= 14.0 {
+            if !td.active && (delta.abs() >= 14.0 || (cur_y - td.start_y).abs() >= 24.0) {
                 td.active = true;
             }
             if td.active {
@@ -186,7 +192,7 @@ impl ExplorerApp {
         }
     }
 
-    pub fn handle_drag_mouse_up(&mut self, cx: &mut Context<Self>) {
+    pub fn handle_drag_mouse_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut changed = false;
         if self.drag.resizing_col.take().is_some() {
             changed = true;
@@ -201,8 +207,13 @@ impl ExplorerApp {
             self.persist_config();
             cx.notify();
         }
-        if self.drag.dragging_tab.take().is_some() {
-            cx.notify();
+        if let Some(td) = self.drag.dragging_tab.take() {
+            // Dragging a tab vertically below the 38px titlebar strip detaches it into a new window.
+            if td.active && td.current_y - td.start_y > 48.0 && self.workspace.tabs().len() > 1 {
+                self.detach_tab_to_new_window(td.tab_idx, window, cx);
+            } else {
+                cx.notify();
+            }
         }
         if self.drag.marquee.is_some() {
             self.finish_marquee_select(cx);

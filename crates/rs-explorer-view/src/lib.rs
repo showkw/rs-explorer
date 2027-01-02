@@ -2,6 +2,7 @@ pub mod breadcrumb;
 pub mod grouping;
 pub mod location;
 pub mod tab;
+mod tab_nav;
 pub mod workspace;
 
 pub use breadcrumb::{

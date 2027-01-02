@@ -212,9 +212,9 @@ pub fn render_active_popover(
                         false,
                         &icon_font,
                         theme,
-                        cx.listener(|this, _, _, cx| {
+                        cx.listener(|this, _, window, cx| {
                             this.active_popover = None;
-                            this.undo_last_action(cx);
+                            this.undo_last_action(window, cx);
                         }),
                     )
                     .into_any_element(),
@@ -433,6 +433,21 @@ pub fn render_active_popover(
                 .into_any_element(),
             ];
             if tab_count > 1 {
+                list.push(
+                    pop_row(
+                        "tm-detach",
+                        fluent_icons::OPEN_NEW_WINDOW,
+                        s.tab_move_new_window.to_string(),
+                        false,
+                        &icon_font,
+                        theme,
+                        cx.listener(move |this, _, window, cx| {
+                            this.active_popover = None;
+                            this.detach_tab_to_new_window(idx, window, cx);
+                        }),
+                    )
+                    .into_any_element(),
+                );
                 list.push(
                     pop_row(
                         "tm-others",

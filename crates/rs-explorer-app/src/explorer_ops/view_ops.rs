@@ -66,6 +66,9 @@ impl ExplorerApp {
             return;
         }
         let ks = &event.keystroke;
+        if self.handle_special_list_key(ks, window, cx) {
+            return;
+        }
         if ks.modifiers.control || ks.modifiers.alt || ks.modifiers.platform {
             return;
         }
@@ -109,24 +112,6 @@ impl ExplorerApp {
                 self.grid_scroll_handle
                     .scroll_to_item(grid_row, ScrollStrategy::Nearest);
             }
-        }
-    }
-
-    pub(crate) fn move_selection(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
-        if self.workspace.active_tab().is_virtual() {
-            return;
-        }
-        if self.config.view_mode == ViewMode::Details && self.config.group_by != GroupBy::None {
-            if self.move_grouped_selection(delta, extend) {
-                self.refresh_preview_for_selection(cx);
-                cx.notify();
-            }
-            return;
-        }
-        if let Some(row) = self.workspace.active_tab_mut().move_focus(delta, extend) {
-            self.scroll_to_visible_row(row);
-            self.refresh_preview_for_selection(cx);
-            cx.notify();
         }
     }
 

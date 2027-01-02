@@ -2,6 +2,7 @@ mod about;
 mod appearance;
 mod general_files;
 mod search_data;
+mod shortcuts;
 
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
@@ -112,7 +113,7 @@ pub fn render_settings_view(
             }
             SettingsSection::Shortcuts => {
                 let mut v = vec![section_heading(s.set_nav_shortcuts, theme)];
-                v.extend(search_data::render_shortcuts_cards(theme));
+                v.extend(shortcuts::render_shortcuts_cards(theme));
                 v
             }
             SettingsSection::Data => {

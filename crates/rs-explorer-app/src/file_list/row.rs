@@ -138,7 +138,11 @@ pub(super) fn render_row(
                             && !event.modifiers.control
                             && !event.modifiers.shift
                         {
-                            this.open_entry_path(entry_path.clone(), is_dir, window, cx);
+                            if event.modifiers.alt {
+                                this.show_properties_for(entry_path.clone(), window);
+                            } else {
+                                this.open_entry_path(entry_path.clone(), is_dir, window, cx);
+                            }
                         }
                         cx.notify();
                     }),

@@ -1,22 +1,21 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-
-use crossbeam_channel::Sender;
 
 use crate::i18n::current_strings;
 
 use super::ops::{
     CopyError, FileIdentity, copy_or_move_file_native, is_link_or_junction, is_same_or_descendant,
-    long_path, modified_unix_secs, normalize_compare_path, query_path_identity, same_parent_dir,
+    long_path, modified_unix_secs, normalize_compare_path, query_path_identity,
     try_atomic_same_volume_move, unique_copy_destination,
 };
-use super::scan::{ProgressTracker, scan_entry_totals};
+use super::scan::ProgressTracker;
 use super::{
-    ConflictAction, ConflictDecision, JobControl, TransferConflict, TransferEvent, TransferJob,
-    TransferKind,
+    ConflictAction, ConflictDecision, JobControl, TopLevelTransfer, TransferConflict, TransferKind,
 };
+
+const MAX_UNDO_TOP_LEVEL: usize = 1024;
 
 struct DirFrame {
     src_dir: PathBuf,
@@ -29,13 +28,16 @@ enum EnterDir {
     Frame(DirFrame),
 }
 
-struct ExecCtx<'a> {
-    kind: TransferKind,
-    global_conflict: Option<ConflictAction>,
-    dir_stats: HashMap<String, (usize, u64)>,
-    errors: Vec<String>,
-    tracker: ProgressTracker<'a>,
-    ctrl: &'a JobControl,
+pub(super) struct ExecCtx<'a> {
+    pub(super) kind: TransferKind,
+    pub(super) global_conflict: Option<ConflictAction>,
+    pub(super) dir_stats: HashMap<String, (usize, u64)>,
+    pub(super) expected_source_ids: HashMap<PathBuf, FileIdentity>,
+    pub(super) errors: Vec<String>,
+    pub(super) completed_top_level: Vec<TopLevelTransfer>,
+    pub(super) undo_incomplete: bool,
+    pub(super) tracker: ProgressTracker<'a>,
+    pub(super) ctrl: &'a JobControl,
 }
 
 impl<'a> ExecCtx<'a> {
@@ -71,7 +73,52 @@ impl<'a> ExecCtx<'a> {
         decision.action
     }
 
-    fn transfer_file(&mut self, src: &Path, initial_dst: PathBuf, file_size: u64) -> bool {
+    pub(super) fn verify_expected_source(&mut self, src: &Path, is_dir: bool) -> bool {
+        let Some(expected_id) = self.expected_source_ids.get(src) else {
+            return true;
+        };
+        let matches = query_path_identity(src).ok().is_some_and(|cur| {
+            if is_dir {
+                cur.same_object(expected_id)
+            } else {
+                cur == *expected_id
+            }
+        });
+        if !matches {
+            self.errors.push(format!(
+                "{}: {}",
+                current_strings().xfer_err_dst_changed,
+                src.display()
+            ));
+        }
+        matches
+    }
+
+    pub(super) fn record_top_level(&mut self, src: PathBuf, dst: PathBuf, is_dir: bool) {
+        if self.completed_top_level.len() >= MAX_UNDO_TOP_LEVEL {
+            self.undo_incomplete = true;
+            return;
+        }
+        let dst_identity = query_path_identity(&dst).ok();
+        if dst_identity.is_none() {
+            self.undo_incomplete = true;
+            return;
+        }
+        self.completed_top_level.push(TopLevelTransfer {
+            src,
+            dst,
+            is_dir,
+            dst_identity,
+        });
+    }
+
+    pub(super) fn transfer_file(
+        &mut self,
+        src: &Path,
+        initial_dst: PathBuf,
+        file_size: u64,
+        is_top_level: bool,
+    ) -> bool {
         if self.ctrl.wait_if_paused_or_cancelled() {
             return false;
         }
@@ -143,11 +190,20 @@ impl<'a> ExecCtx<'a> {
         );
         self.tracker.emit_throttled();
 
+        if is_top_level && !self.verify_expected_source(src, false) {
+            return false;
+        }
+
         if self.kind == TransferKind::Move {
             match try_atomic_same_volume_move(src, &dst, replace, expected_dst) {
                 Ok(true) => {
                     self.tracker.completed_items += 1;
                     self.tracker.record_bytes(file_size);
+                    if replace {
+                        self.undo_incomplete = true;
+                    } else if is_top_level {
+                        self.record_top_level(src.to_path_buf(), dst, false);
+                    }
                     return true;
                 }
                 Ok(false) => {}
@@ -172,6 +228,11 @@ impl<'a> ExecCtx<'a> {
         match res {
             Ok(()) => {
                 self.tracker.completed_items += 1;
+                if replace {
+                    self.undo_incomplete = true;
+                } else if is_top_level {
+                    self.record_top_level(src.to_path_buf(), dst, false);
+                }
                 true
             }
             Err(CopyError::Cancelled) => false,
@@ -190,6 +251,9 @@ impl<'a> ExecCtx<'a> {
         dir_bytes: u64,
     ) -> EnterDir {
         if self.ctrl.wait_if_paused_or_cancelled() {
+            return EnterDir::Done(false);
+        }
+        if !self.verify_expected_source(src_dir, true) {
             return EnterDir::Done(false);
         }
         let mut target_dir = dst_dir;
@@ -307,7 +371,7 @@ impl<'a> ExecCtx<'a> {
             let child_dst = target_dir.join(entry.file_name());
             if meta.is_dir() {
                 pending_subdirs.push((child_src, child_dst));
-            } else if !self.transfer_file(&child_src, child_dst, meta.len()) {
+            } else if !self.transfer_file(&child_src, child_dst, meta.len(), false) {
                 all_children_ok = false;
             }
         }
@@ -321,7 +385,7 @@ impl<'a> ExecCtx<'a> {
 
     /// Iteratively copy or move a directory tree using an explicit heap stack (post-order source
     /// cleanup on Move) so arbitrarily deep Windows extended paths never risk stack overflow.
-    fn transfer_dir(
+    pub(super) fn transfer_dir(
         &mut self,
         src_dir: &Path,
         dst_dir: PathBuf,
@@ -376,150 +440,4 @@ impl<'a> ExecCtx<'a> {
         }
         true
     }
-}
-
-pub(crate) fn run_transfer_job(
-    job: TransferJob,
-    ctrl: &JobControl,
-    evt_tx: &Sender<TransferEvent>,
-) {
-    let mut source_dirs = Vec::new();
-    let mut seen_dirs = HashSet::new();
-    for src in &job.sources {
-        if let Some(parent) = src.parent() {
-            let key = normalize_compare_path(parent);
-            if seen_dirs.insert(key) {
-                source_dirs.push(parent.to_path_buf());
-            }
-        }
-    }
-
-    let mut ctx = ExecCtx {
-        kind: job.kind,
-        global_conflict: None,
-        dir_stats: HashMap::new(),
-        errors: Vec::new(),
-        tracker: ProgressTracker::new(&job, evt_tx, ctrl),
-        ctrl,
-    };
-
-    ctx.tracker.total_items = job.sources.len().max(1);
-    ctx.tracker.current_item = job
-        .sources
-        .first()
-        .and_then(|p| p.file_name())
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    ctx.tracker.emit(None);
-
-    if let Ok(target_meta) = fs::symlink_metadata(long_path(&job.target_dir).as_ref())
-        && is_link_or_junction(&target_meta)
-    {
-        ctx.errors.push(format!(
-            "{}: {}",
-            current_strings().xfer_err_reparse_dst,
-            job.target_dir.display()
-        ));
-        let _ = evt_tx.send(TransferEvent::Finished {
-            job_id: job.job_id,
-            kind: job.kind,
-            target_dir: job.target_dir,
-            source_dirs,
-            completed_items: 0,
-            skipped_items: 0,
-            cancelled: ctrl.is_cancelled(),
-            errors: ctx.errors,
-        });
-        return;
-    }
-
-    let mut plan: Vec<(PathBuf, PathBuf, bool, usize, u64)> = Vec::with_capacity(job.sources.len());
-    ctx.tracker.total_items = 0;
-
-    for src in &job.sources {
-        if ctrl.wait_if_paused_or_cancelled() {
-            break;
-        }
-        let Ok(meta) = fs::symlink_metadata(long_path(src).as_ref()) else {
-            ctx.errors.push(format!(
-                "{}: {}",
-                current_strings().xfer_err_not_found,
-                src.display()
-            ));
-            continue;
-        };
-        if is_link_or_junction(&meta) {
-            ctx.tracker.skipped_items += 1;
-            continue;
-        }
-        let is_dir = meta.is_dir();
-        if is_dir && is_same_or_descendant(src, &job.target_dir) {
-            ctx.errors.push(format!(
-                "{}: {}",
-                current_strings().xfer_err_self_cycle,
-                src.display()
-            ));
-            continue;
-        }
-        let Some(name_os) = src.file_name() else {
-            continue;
-        };
-        let name = name_os.to_string_lossy().into_owned();
-        let same_dir = same_parent_dir(src, &job.target_dir);
-        if same_dir && job.kind == TransferKind::Move {
-            ctx.tracker.skipped_items += 1;
-            continue;
-        }
-        let dst = if same_dir && job.kind == TransferKind::Copy {
-            unique_copy_destination(&job.target_dir, &name, is_dir)
-        } else {
-            job.target_dir.join(&name)
-        };
-
-        if is_dir
-            && job.kind == TransferKind::Move
-            && fs::symlink_metadata(long_path(&dst).as_ref()).is_err()
-        {
-            match try_atomic_same_volume_move(src, &dst, false, None) {
-                Ok(true) => {
-                    ctx.tracker.total_items += 1;
-                    ctx.tracker.completed_items += 1;
-                    ctx.tracker.current_item = name;
-                    ctx.tracker.emit_throttled();
-                    continue;
-                }
-                Ok(false) => {}
-                Err(e) => {
-                    ctx.errors.push(format!("{}: {e}", src.display()));
-                    continue;
-                }
-            }
-        }
-
-        let (items, bytes) = scan_entry_totals(src, ctrl, &mut ctx.tracker, &mut ctx.dir_stats);
-        plan.push((src.clone(), dst, is_dir, items, bytes));
-    }
-
-    ctx.tracker.emit(None);
-
-    for (src, dst, is_dir, items, bytes) in plan {
-        if ctrl.wait_if_paused_or_cancelled() {
-            break;
-        }
-        if is_dir {
-            ctx.transfer_dir(&src, dst, items, bytes);
-        } else {
-            ctx.transfer_file(&src, dst, bytes);
-        }
-    }
-
-    let _ = evt_tx.send(TransferEvent::Finished {
-        job_id: job.job_id,
-        kind: job.kind,
-        target_dir: job.target_dir,
-        source_dirs,
-        completed_items: ctx.tracker.completed_items,
-        skipped_items: ctx.tracker.skipped_items,
-        cancelled: ctrl.is_cancelled(),
-        errors: ctx.errors,
-    });
 }

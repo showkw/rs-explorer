@@ -11,25 +11,19 @@ use rs_explorer_core::config::{AppConfig, RightPaneMode, ViewMode};
 use rs_explorer_core::entry::{DriveInfo, QuickAccessItem, RecentFileItem};
 use rs_explorer_core::fs_win::default_start_directory;
 use rs_explorer_core::i18n::current_strings;
+use rs_explorer_core::ipc::IpcServer;
 use rs_explorer_core::loader::DirectoryLoader;
 use rs_explorer_core::search::{SearchEngine, SearchOptions, SearchScope};
 use rs_explorer_core::skin::{ThemeSkin, windows11_native_skin};
 use rs_explorer_core::watcher::DirectoryWatcher;
 use rs_explorer_core::win_profile::{OneDriveFolder, ShellNewEntry, WslDistro};
-use rs_explorer_shell::{ShellRequest, ShellWorker};
+use rs_explorer_shell::ShellWorker;
 use rs_explorer_view::{ExplorerWorkspace, TabLocation};
 
-use crate::actions::{
-    CancelInlineEdit, CloseTab, CopySelected, CutSelected, DeleteSelected, FocusAddressBar,
-    FocusSearch, GoBack, GoForward, GoUp, MoveDown, MoveUp, NewFolder, NewTab, NextTab,
-    OpenContainingFolder, OpenSelected, OpenSettings, OpenTerminal, PasteFiles,
-    PermanentDeleteSelected, PrevTab, RedoAction, Refresh, SelectAll, SelectDown, SelectUp,
-    ShowProperties, StartRename, ToggleDetailsPane, ToggleHidden, TogglePreviewPane,
-    ToggleQuickLook, ToggleSearchPanel, UndoAction,
-};
+use crate::actions::wire_explorer_actions;
 use crate::explorer_ops::folder_prefs::restore_startup_tabs;
 use crate::explorer_ops::marquee_ops::DragUiState;
-use crate::explorer_ops::undo_ops::UndoEntry;
+use crate::explorer_ops::undo_ops::{UndoEntry, UndoInFlight};
 use crate::file_list::{render_file_list, render_quick_look};
 use crate::icon_cache::IconCache;
 use crate::input::TextField;
@@ -59,6 +53,10 @@ pub struct ExplorerApp {
     pub watcher: Option<DirectoryWatcher>,
     pub shell_worker: ShellWorker,
     pub transfer: TransferUiState,
+    pub ipc_server: Option<IpcServer>,
+    pub pending_ipc_opens: Vec<Option<PathBuf>>,
+    pub pending_close_tab_ids: Vec<u64>,
+    pub is_default_folder_handler: bool,
     pub icon_cache: IconCache,
     pub quick_access: Vec<QuickAccessItem>,
     pub recent_files: Vec<RecentFileItem>,
@@ -96,7 +94,8 @@ pub struct ExplorerApp {
     pub pending_nav_dir: Option<(u64, Option<PathBuf>, PathBuf)>,
     pub undo_stack: Vec<UndoEntry>,
     pub redo_stack: Vec<UndoEntry>,
-    pub undo_in_flight: bool,
+    pub undo_in_flight: Option<UndoInFlight>,
+    pub next_undo_op_id: u64,
     pub cut_paths: HashSet<PathBuf>,
     pub collapsed_groups: HashSet<String>,
     pub quick_look_open: bool,
@@ -126,6 +125,8 @@ impl ExplorerApp {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         initial_arg: Option<PathBuf>,
+        initial_virtual: Option<String>,
+        ipc_server: Option<IpcServer>,
         config_path: PathBuf,
         config: AppConfig,
         themes_dir: PathBuf,
@@ -137,13 +138,22 @@ impl ExplorerApp {
         // Never synchronously probe paths on the UI thread; open Home by default like Windows 11
         // File Explorer, or open a CLI path directly with async fallback if unreachable.
         let fallback_dir = default_start_directory();
-        let has_cli_arg = initial_arg.is_some();
-        let (initial_location, allow_startup_fallback) = match initial_arg {
-            Some(path) => {
+        let has_cli_arg = initial_arg.is_some() || initial_virtual.is_some();
+        let (initial_location, allow_startup_fallback) = match (initial_arg, initial_virtual) {
+            (Some(path), _) => {
                 let allow = path != fallback_dir;
                 (TabLocation::Directory(path), allow)
             }
-            None => {
+            (None, Some(vloc)) => {
+                let loc = match vloc.as_str() {
+                    "this_pc" => TabLocation::ThisPc,
+                    "network" => TabLocation::Network,
+                    "linux" => TabLocation::Linux,
+                    _ => TabLocation::Home,
+                };
+                (loc, false)
+            }
+            (None, None) => {
                 if config.startup_open_last_path
                     && let Some(ref last) = config.last_path
                 {
@@ -258,6 +268,10 @@ impl ExplorerApp {
             watcher,
             shell_worker,
             transfer: TransferUiState::spawn(),
+            ipc_server,
+            pending_ipc_opens: Vec::new(),
+            pending_close_tab_ids: Vec::new(),
+            is_default_folder_handler: false,
             icon_cache: IconCache::new(),
             quick_access: Vec::new(),
             recent_files: Vec::new(),
@@ -295,7 +309,8 @@ impl ExplorerApp {
             pending_nav_dir: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
-            undo_in_flight: false,
+            undo_in_flight: None,
+            next_undo_op_id: 1,
             cut_paths: HashSet::new(),
             collapsed_groups: HashSet::new(),
             quick_look_open: false,
@@ -322,6 +337,7 @@ impl ExplorerApp {
         app.sync_sidebar_expand_to_current();
         app.sync_watcher_and_title(window);
         app.spawn_event_bridge(cx);
+        app.refresh_default_folder_handler_async(cx);
         app.focus_handle.focus(window, cx);
         app
     }
@@ -342,6 +358,8 @@ impl Render for ExplorerApp {
         if let Some((src_tab_id, expected_dir, target_dir)) = self.pending_nav_dir.take() {
             self.apply_pending_lnk_nav(src_tab_id, expected_dir, target_dir, window, cx);
         }
+        self.flush_pending_ipc_opens(window, cx);
+        self.flush_pending_detached_tabs(window, cx);
         self.sync_window_size(window);
 
         let theme =
@@ -381,7 +399,7 @@ impl Render for ExplorerApp {
         let autocomplete_overlay = render_address_autocomplete(self, &theme, cx);
         let marquee_overlay = self.render_marquee_overlay(&theme);
 
-        div()
+        let root = div()
             .key_context("Explorer")
             .track_focus(&self.focus_handle)
             .relative()
@@ -406,8 +424,8 @@ impl Render for ExplorerApp {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, cx| {
-                    this.handle_drag_mouse_up(cx);
+                cx.listener(|this, _: &MouseUpEvent, window, cx| {
+                    this.handle_drag_mouse_up(window, cx);
                 }),
             )
             .on_mouse_down(
@@ -417,142 +435,9 @@ impl Render for ExplorerApp {
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Forward),
                 cx.listener(|this, _: &MouseDownEvent, window, cx| this.go_forward(window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &NewTab, window, cx| this.open_new_tab(window, cx)))
-            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                let idx = this.workspace.active_index();
-                this.close_tab_at(idx, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
-                this.cycle_tab(1, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &PrevTab, window, cx| {
-                this.cycle_tab(-1, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &GoBack, window, cx| this.go_back(window, cx)))
-            .on_action(cx.listener(|this, _: &GoForward, window, cx| this.go_forward(window, cx)))
-            .on_action(cx.listener(|this, _: &GoUp, window, cx| this.go_up(window, cx)))
-            .on_action(
-                cx.listener(|this, _: &Refresh, window, cx| this.refresh_active_tab(window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &FocusAddressBar, window, cx| {
-                this.begin_address_edit(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
-                this.dismiss_context_menu(cx);
-                this.search_input
-                    .update(cx, |f, cx| f.focus_and_select_all(window, cx));
-            }))
-            .on_action(cx.listener(|this, _: &ToggleSearchPanel, window, cx| {
-                this.dismiss_context_menu(cx);
-                this.search_panel_open = !this.search_panel_open;
-                if this.search_panel_open {
-                    this.search_input
-                        .update(cx, |f, cx| f.focus_and_select_all(window, cx));
-                } else {
-                    this.focus_list(window, cx);
-                }
-                cx.notify();
-            }))
-            .on_action(cx.listener(|this, _: &OpenContainingFolder, window, cx| {
-                this.open_selected_containing_folder(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &CancelInlineEdit, window, cx| {
-                this.dismiss_context_menu(cx);
-                this.drag.marquee = None;
-                this.drag.dragging_tab = None;
-                this.quick_look_open = false;
-                this.editing_address = false;
-                this.renaming_path = None;
-                if this.workspace.active_tab().is_deep_search() {
-                    this.clear_search(window, cx);
-                } else {
-                    this.focus_list(window, cx);
-                    cx.notify();
-                }
-            }))
-            .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
-                if this.context_menu.is_none() {
-                    this.move_selection(-1, false, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
-                if this.context_menu.is_none() {
-                    this.move_selection(1, false, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
-                if this.context_menu.is_none() {
-                    this.move_selection(-1, true, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &SelectDown, _, cx| {
-                if this.context_menu.is_none() {
-                    this.move_selection(1, true, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
-                if this.context_menu.is_none() {
-                    this.workspace.active_tab_mut().select_all();
-                    cx.notify();
-                }
-            }))
-            .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {
-                if this.context_menu.is_some() {
-                    return;
-                }
-                if this.workspace.active_tab().is_virtual() {
-                    if let Some((path, is_dir)) = this.selected_home_item.clone() {
-                        this.open_entry_path(path, is_dir, window, cx);
-                    }
-                } else if let Some(entry) = this.workspace.active_tab().focused_entry().cloned() {
-                    let is_dir = entry.is_dir();
-                    this.open_entry_path(entry.path, is_dir, window, cx);
-                }
-            }))
-            .on_action(
-                cx.listener(|this, _: &NewFolder, window, cx| this.create_new_folder(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &StartRename, window, cx| this.start_rename(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &CopySelected, window, cx| this.copy_selected(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &CutSelected, window, cx| this.cut_selected(window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &PasteFiles, window, cx| this.paste_here(window, cx)))
-            .on_action(cx.listener(|this, _: &DeleteSelected, window, cx| {
-                this.delete_selected(false, window, cx);
-            }))
-            .on_action(
-                cx.listener(|this, _: &PermanentDeleteSelected, window, cx| {
-                    this.delete_selected(true, window, cx);
-                }),
-            )
-            .on_action(cx.listener(|this, _: &ShowProperties, window, cx| {
-                this.show_properties(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ToggleHidden, _, cx| this.toggle_hidden(cx)))
-            .on_action(
-                cx.listener(|this, _: &TogglePreviewPane, _, cx| this.toggle_preview_pane(cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &ToggleDetailsPane, _, cx| this.toggle_details_pane(cx)),
-            )
-            .on_action(cx.listener(|this, _: &UndoAction, _, cx| this.undo_last_action(cx)))
-            .on_action(cx.listener(|this, _: &RedoAction, _, cx| this.redo_last_action(cx)))
-            .on_action(cx.listener(|this, _: &OpenTerminal, _, _| {
-                let dir = this.workspace.active_tab().current_path.clone();
-                this.shell_worker.send(ShellRequest::OpenTerminal { dir });
-            }))
-            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
-                this.toggle_settings_tab(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ToggleQuickLook, _, cx| {
-                this.toggle_quick_look(cx);
-            }))
+            );
+
+        wire_explorer_actions(root, cx)
             .child(titlebar)
             .child(toolbar)
             .when(

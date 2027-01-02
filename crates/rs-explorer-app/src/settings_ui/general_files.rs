@@ -69,6 +69,40 @@ pub(super) fn render_general_cards(
         ));
     }
 
+    if matches_filter(
+        query,
+        s.set_single_instance_title,
+        s.set_single_instance_desc,
+    ) {
+        cards.push(setting_card(
+            fluent_icons::OPEN_NEW_WINDOW,
+            s.set_single_instance_title,
+            s.set_single_instance_desc,
+            toggle_btn(
+                "set-single-instance-toggle",
+                app.config.single_instance,
+                theme,
+                cx.listener(|this, _, _, cx| this.toggle_single_instance(cx)),
+            ),
+            theme,
+        ));
+    }
+
+    if matches_filter(query, s.set_win_e_title, s.set_win_e_desc) {
+        cards.push(setting_card(
+            fluent_icons::SHIELD,
+            s.set_win_e_title,
+            s.set_win_e_desc,
+            toggle_btn(
+                "set-win-e-toggle",
+                app.is_default_folder_handler,
+                theme,
+                cx.listener(|this, _, _, cx| this.toggle_default_folder_handler(cx)),
+            ),
+            theme,
+        ));
+    }
+
     cards
 }
 

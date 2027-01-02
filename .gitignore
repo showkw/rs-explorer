@@ -18,7 +18,8 @@ desktop.ini
 *.profraw
 *.perf
 
-# Local release outputs & CodeGraph index
+# Local release outputs, CodeGraph index & Git worktrees
 /dist/
 /.codegraph/
+/.worktrees/
 

@@ -363,7 +363,11 @@ pub fn build_grid_card(
                     .select_row(row_idx, sel_mode);
                 this.refresh_preview_for_selection(cx);
                 if event.click_count >= 2 && !event.modifiers.control && !event.modifiers.shift {
-                    this.open_entry_path(entry_path.clone(), is_dir, window, cx);
+                    if event.modifiers.alt {
+                        this.show_properties_for(entry_path.clone(), window);
+                    } else {
+                        this.open_entry_path(entry_path.clone(), is_dir, window, cx);
+                    }
                 }
                 cx.notify();
             }),

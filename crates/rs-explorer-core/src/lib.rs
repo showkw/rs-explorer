@@ -4,6 +4,7 @@ mod device_watch;
 pub mod entry;
 pub mod fs_win;
 pub mod i18n;
+pub mod ipc;
 pub mod loader;
 pub mod preview;
 pub mod search;

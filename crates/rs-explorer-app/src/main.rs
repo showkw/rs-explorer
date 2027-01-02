@@ -15,8 +15,6 @@ mod titlebar;
 mod toolbar;
 mod views;
 
-use std::path::PathBuf;
-
 use gpui::{
     App, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions, point,
     prelude::*, px, size,
@@ -24,6 +22,7 @@ use gpui::{
 use gpui_platform::application;
 use rs_explorer_core::config::{default_config_path, load_or_inherit_config_from};
 use rs_explorer_core::i18n::{UiLocale, set_runtime_locale};
+use rs_explorer_core::ipc::{IpcServer, parse_startup_args, try_forward_to_running_instance};
 use rs_explorer_core::skin::{BackdropKind, default_themes_dir, load_all_skins};
 
 use crate::actions::bind_keys;
@@ -32,9 +31,29 @@ use crate::explorer_view::ExplorerApp;
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
-    let initial_path = std::env::args_os().nth(1).map(PathBuf::from);
+    let (initial_path, force_new_window, initial_virtual) = parse_startup_args(std::env::args_os());
     let config_path = default_config_path();
     let config = load_or_inherit_config_from(&config_path);
+    let ipc_disabled = std::env::var("RS_EXPLORER_NO_IPC").as_deref() == Ok("1");
+    let want_primary_ipc = !ipc_disabled && !force_new_window && config.single_instance;
+    // Atomic single-instance election via `FILE_FLAG_FIRST_PIPE_INSTANCE`:
+    // secondary windows (`--new-window`) NEVER bind the primary pipe, and simultaneous cold starts
+    // atomically elect one winner while the loser forwards its path and exits cleanly after ACK.
+    let ipc_server = if want_primary_ipc {
+        match IpcServer::start_default() {
+            Some(server) => Some(server),
+            None => {
+                if initial_virtual.is_none()
+                    && try_forward_to_running_instance(initial_path.as_deref())
+                {
+                    return;
+                }
+                None
+            }
+        }
+    } else {
+        None
+    };
     if let Some(ref lang_tag) = config.language {
         set_runtime_locale(Some(UiLocale::from_tag(lang_tag)));
     }
@@ -97,6 +116,8 @@ fn main() {
             cx.new(|cx| {
                 ExplorerApp::new(
                     initial_path,
+                    initial_virtual,
+                    ipc_server,
                     config_path,
                     config,
                     themes_dir,

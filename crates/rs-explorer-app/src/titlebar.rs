@@ -154,7 +154,11 @@ pub fn render_titlebar(
                                 MouseButton::Left,
                                 cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                                     this.switch_tab(ix, window, cx);
-                                    this.begin_tab_drag(ix, ev.position.x.into());
+                                    this.begin_tab_drag(
+                                        ix,
+                                        ev.position.x.into(),
+                                        ev.position.y.into(),
+                                    );
                                 }),
                             )
                             .on_mouse_down(

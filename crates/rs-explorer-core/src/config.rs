@@ -112,6 +112,8 @@ pub struct AppConfig {
     pub folder_views: HashMap<String, FolderViewPref>,
     /// Recent deep search queries surfaced in the Search Query Studio (max 12 items).
     pub search_history: Vec<String>,
+    /// Reuse existing window via local Named Pipe IPC when launched externally (default `true`).
+    pub single_instance: bool,
 }
 
 impl Default for AppConfig {
@@ -157,6 +159,7 @@ impl Default for AppConfig {
             favorites: Vec::new(),
             folder_views: HashMap::new(),
             search_history: Vec::new(),
+            single_instance: true,
         }
     }
 }

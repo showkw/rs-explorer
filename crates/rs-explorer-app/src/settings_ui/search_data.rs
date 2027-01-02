@@ -1,4 +1,4 @@
-use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, div, prelude::*, px};
+use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, div};
 use rs_explorer_core::i18n::current_strings;
 use rs_explorer_core::search::{SearchScope, cached_index_dir};
 
@@ -123,72 +123,6 @@ pub(super) fn render_search_cards(
     }
 
     cards
-}
-
-pub(super) fn render_shortcuts_cards(theme: &ExplorerTheme) -> Vec<AnyElement> {
-    let s = current_strings();
-    let rows: &[(&str, &str)] = &[
-        ("Ctrl + T / Ctrl + W", s.tab_close),
-        ("Ctrl + Tab / Ctrl + Shift + Tab", "Next / Previous Tab"),
-        ("Alt + ← / Alt + → / Alt + ↑", s.this_pc),
-        ("F5 / Ctrl + R", s.ctx_refresh),
-        ("Ctrl + L / Alt + D", s.address_placeholder),
-        ("Ctrl + F / Ctrl + E", s.search_panel_title),
-        ("Ctrl + Shift + F / Ctrl + K", s.search_panel_title),
-        ("Ctrl + Enter", s.search_open_location),
-        ("Ctrl + ,", s.cmd_settings),
-        ("Ctrl + Shift + N", s.cmd_new_folder),
-        ("F2", s.ctx_rename),
-        ("Ctrl + C / X / V / Z / Y", s.ctx_copy),
-        ("Delete / Shift + Delete", s.ctx_delete),
-        ("Alt + Enter", s.cmd_properties),
-        ("Alt + P / Alt + Shift + P", s.cmd_preview_pane),
-        ("Space", s.quick_look_title),
-        ("Ctrl + H", s.set_show_hidden_title),
-        ("Ctrl + Shift + T", s.ctx_open_terminal),
-        ("Ctrl + Wheel", s.cmd_view),
-    ];
-
-    vec![
-        div()
-            .w_full()
-            .rounded(px(8.0))
-            .bg(theme.surface_bg)
-            .border_1()
-            .border_color(theme.border_subtle)
-            .flex()
-            .flex_col()
-            .children(rows.iter().enumerate().map(|(ix, &(keys, desc))| {
-                div()
-                    .px_4()
-                    .py_2()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .when(ix > 0, |el| {
-                        el.border_t_1().border_color(theme.border_subtle)
-                    })
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .text_color(theme.text_primary)
-                            .child(desc),
-                    )
-                    .child(
-                        div()
-                            .px_2()
-                            .py_0p5()
-                            .rounded(px(4.0))
-                            .bg(theme.input_bg)
-                            .border_1()
-                            .border_color(theme.border)
-                            .text_size(px(11.5))
-                            .text_color(theme.text_secondary)
-                            .child(keys),
-                    )
-            }))
-            .into_any_element(),
-    ]
 }
 
 pub(super) fn render_data_cards(
